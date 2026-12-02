@@ -19,6 +19,17 @@ class Role(str, Enum):
     COMPLIANCE="COMPLIANCE"
     RESEARCH="RESEARCH"
     ADMIN="ADMIN"
+    FOREST_HEADQUARTERS="FOREST_HEADQUARTERS"
+    FOREST_SUPERVISOR="FOREST_SUPERVISOR"
+    FOREST_FIELD="FOREST_FIELD"
+    FOREST_CONTROL_ROOM="FOREST_CONTROL_ROOM"
+    FOREST_IT="FOREST_IT"
+    FOREST_SCIENCE="FOREST_SCIENCE"
+
+FOREST_ROLES=frozenset({
+    Role.FOREST_HEADQUARTERS, Role.FOREST_SUPERVISOR, Role.FOREST_FIELD,
+    Role.FOREST_CONTROL_ROOM, Role.FOREST_IT, Role.FOREST_SCIENCE,
+})
 
 ROLE_PERMISSIONS={
     Role.PRODUCER: {"lot:create","lot:read","audit:read:self","evidence:create","network:create","network:read","journey:create","journey:read","journey:advance"},
@@ -34,11 +45,11 @@ ROLE_PERMISSIONS={
     Role.ADMIN: {"*"},
 }
 
-for _role in Role:
+for _role in ROLE_PERMISSIONS:
     if _role != Role.ADMIN:
         ROLE_PERMISSIONS[_role].update({"journey:create","journey:read","journey:advance","work:create","work:read","work:update","work:outcome"})
 
-for _role in Role:
+for _role in ROLE_PERMISSIONS:
     if _role != Role.ADMIN:
         ROLE_PERMISSIONS[_role].update({"transaction:handover","transaction:accept","transaction:settlement"})
 
@@ -49,6 +60,10 @@ class Principal:
     role:Role
 
 def allowed(principal:Principal, permission:str)->bool:
+    if principal.role in FOREST_ROLES:
+        return permission == "forest:context:read"
+    if permission.startswith("forest:"):
+        return False
     permissions=ROLE_PERMISSIONS.get(principal.role,set())
     return "*" in permissions or permission in permissions
 
@@ -63,7 +78,7 @@ def issue_token(principal:Principal, expires_minutes:int=60)->str:
     payload={"sub":principal.user_id,"org":principal.organization_id,"role":principal.role.value,"iat":now,"exp":now+timedelta(minutes=expires_minutes)}
     return jwt.encode(payload,JWT_SECRET,algorithm=JWT_ALGORITHM)
 
-def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
+def _decode_principal(credentials:HTTPAuthorizationCredentials | None)->Principal:
     if credentials is None: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Authentication required")
     try:
         payload=jwt.decode(
@@ -83,8 +98,20 @@ def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))-
     except (jwt.InvalidTokenError,KeyError,ValueError,TypeError,OverflowError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid authentication token")
 
+def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
+    principal = _decode_principal(credentials)
+    if principal.role in FOREST_ROLES:
+        raise HTTPException(status_code=403, detail="Application domain access denied")
+    return principal
+
+def current_forest_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
+    principal = _decode_principal(credentials)
+    if principal.role not in FOREST_ROLES:
+        raise HTTPException(status_code=403, detail="Application domain access denied")
+    return principal
+
 def require_permission(permission:str):
     def dependency(principal:Principal=Depends(current_principal))->Principal:
         if not allowed(principal,permission): raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Permission denied")
         return principal
-    return dependency
+    return Depends(dependency)
