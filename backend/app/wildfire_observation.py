@@ -52,6 +52,8 @@ def make_observation_router(engine, *, simulation: bool):
             raise HTTPException(403, "Simulation intake disabled")
         if principal.role not in _SUBMIT_ROLES:
             raise HTTPException(403, "Submission not permitted")
+        if payload.client_event_id.startswith("signed:"):
+            raise HTTPException(422, "Reserved event identifier")
         observed = payload.observed_at.astimezone(timezone.utc).isoformat()
         canonical = {"kind": payload.kind, "observed_at": observed, "note": payload.note, "simulated": True}
         digest = sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
