@@ -66,8 +66,20 @@ def issue_token(principal:Principal, expires_minutes:int=60)->str:
 def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
     if credentials is None: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Authentication required")
     try:
-        payload=jwt.decode(credentials.credentials,JWT_SECRET,algorithms=[JWT_ALGORITHM])
-        return Principal(str(payload["sub"]),str(payload["org"]),Role(str(payload["role"])))
+        payload=jwt.decode(
+            credentials.credentials,JWT_SECRET,algorithms=[JWT_ALGORITHM],
+            options={"require":["sub","org","role","iat","exp"]},
+        )
+        for claim in ("sub","org","role"):
+            value=payload[claim]
+            if not isinstance(value,str) or not value or value.strip()!=value:
+                raise ValueError("Invalid identity claim")
+        for claim in ("iat","exp"):
+            if type(payload[claim]) is not int:
+                raise ValueError("Invalid timestamp claim")
+        if payload["exp"]<=payload["iat"]:
+            raise ValueError("Invalid token lifetime")
+        return Principal(payload["sub"],payload["org"],Role(payload["role"]))
     except (jwt.InvalidTokenError,KeyError,ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid authentication token")
 
