@@ -2,7 +2,9 @@ from datetime import datetime, timezone
 from sqlalchemy import create_engine, String, DateTime, Float, JSON, ForeignKey, Boolean
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
-DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./aranya.db")
+from .runtime_config import load_runtime
+RUNTIME = load_runtime(os.environ)
+DATABASE_URL = RUNTIME.database_url
 engine_kwargs={}
 if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"]={"check_same_thread":False}
@@ -175,6 +177,8 @@ class EvidenceObjectRecord(Base):
 
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
-    if not DATABASE_URL.startswith("sqlite") and os.getenv("ARANYA_ALLOW_CREATE_ALL","false").lower() != "true":
+    if RUNTIME.managed:
+        return
+    if not DATABASE_URL.startswith("sqlite") and not RUNTIME.allow_create_all:
         return
     Base.metadata.create_all(engine)
