@@ -33,6 +33,9 @@ app.include_router(transaction_router)
 app.include_router(evidence_objects_router)
 app.include_router(make_forest_router(engine))
 app.include_router(make_observation_router(engine, simulation=RUNTIME.simulation))
+if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
+    from .virtual_signed_intake import make_signed_router
+    app.include_router(make_signed_router(engine, simulation=True))
 init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
