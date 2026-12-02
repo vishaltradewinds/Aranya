@@ -1,0 +1,16 @@
+# Departmental context — migration and read-authority increment
+
+Status: tested in isolated software fixtures; draft PR #2. No deployment, production database modification, account creation or operational permission grant.
+
+## Implementation
+- Explicit additive Alembic revision 0002_forest_context follows 0001_aranya_initial (identified in main commit 3d9328e64a9c70416508cf3a01a7e84ffad4e562). The initial migration uses mutable Base.metadata.create_all; this increment does not change that revision or add its tables to Base. Avoid unreviewed Alembic autogenerate until the baseline metadata reconciliation is complete.
+- forest_units uses a composite organization/unit key, same-organization parent FK and self-parent check. Unit kind is configurable; no state-specific hierarchy, authentic data or inferred permissions. Cycles beyond direct self-parent are not yet prevented; no hierarchy traversal is used for authorization.
+- forest_context_grants defaults to inactive; a direct explicit active unit grant is required. User and unit references exist; a mismatched user organization is rejected in the read query, not yet by a composite database FK. No grant-management endpoints are enabled.
+- GET /api/v1/forest/units/{unit_id}/context is registered on the existing FastAPI app, using the forest-only principal dependency. It returns only unit ID, name and kind if the current user, role, organization type FOREST_DEPARTMENT, organization membership, unit and direct grant all match and are active as applicable. Unknown and inaccessible unit records return the same 404. No inherited authority or operational privileges. Parameterized query; no external integration.
+- Apply migrations before using the new endpoint, including development databases. Legacy create_all does not create these tables. No schema changes were applied to a deployed database.
+
+## Acceptance evidence
+24 new tests passed; 38 prior isolated authority tests rerun and passed (62/62 total). New tests execute the actual additive migration using Alembic Operations on a disposable SQLite fixture with foreign keys enabled, then exercise the actual new router via FastAPI TestClient. Cases include cross-organization IDs, role mismatch, absent user, revoked or deleted grants, inactive unit/user, default-inactive grants, legacy roles, missing credentials, cross-organization parent FK and a maliciously mismatched stored grant. All three new code/test Git blob hashes were compared with the exact local tested files and matched. Main router wiring was read back but not executed in a full checkout. These are not native PostgreSQL/PostGIS results or a replay of the full remote migration graph.
+
+## Next gates
+Native PostgreSQL disposable migration replay, legacy upgrade and schema drift checks; reconcile metadata and explicit migrations; composite user/organization grant constraints, cycle/parent integrity and administration, row-level security and least-privilege DB roles, scope-specific operational action grants, transactional authorization for writes, and full application regression. No complete domain isolation or release readiness claimed. Existing unauthenticated legacy AI interpretation and record-level security issues remain open. Software-only scope remains: synthetic fixtures, no terrain/forest data, hardware, placement or calibration dependencies.
