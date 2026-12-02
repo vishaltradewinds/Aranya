@@ -9,6 +9,7 @@ from typing import Optional
 from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord,engine,RUNTIME
 from .schema_readiness import check_database
 from .forest_context import make_forest_router
+from .wildfire_observation import make_observation_router
 from fastapi.responses import JSONResponse
 from .state import LotStatus,can_transition
 from .evidence import EvidenceType, EvidenceStatus as EvidenceLevel
@@ -31,6 +32,7 @@ app.include_router(work_router)
 app.include_router(transaction_router)
 app.include_router(evidence_objects_router)
 app.include_router(make_forest_router(engine))
+app.include_router(make_observation_router(engine, simulation=RUNTIME.simulation))
 init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
