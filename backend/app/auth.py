@@ -80,7 +80,7 @@ def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))-
         if payload["exp"]<=payload["iat"]:
             raise ValueError("Invalid token lifetime")
         return Principal(payload["sub"],payload["org"],Role(payload["role"]))
-    except (jwt.InvalidTokenError,KeyError,ValueError):
+    except (jwt.InvalidTokenError,KeyError,ValueError,TypeError,OverflowError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Invalid authentication token")
 
 def require_permission(permission:str):
