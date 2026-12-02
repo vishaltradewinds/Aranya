@@ -6,7 +6,9 @@ from enum import Enum
 from uuid import uuid4
 from datetime import datetime,timezone
 from typing import Optional
-from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord
+from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord,engine,RUNTIME
+from .schema_readiness import check_database
+from fastapi.responses import JSONResponse
 from .state import LotStatus,can_transition
 from .evidence import EvidenceType, EvidenceStatus as EvidenceLevel
 from .regulatory import RuleRegistry,MP_BASELINE_RULES,RegulatoryStatus,RegulatoryContext
@@ -46,7 +48,10 @@ class EvidenceVerifyIn(BaseModel):
     status:EvidenceLevel
     verifier_note:str=Field(min_length=1)
 @app.on_event("startup")
-def startup(): init_db()
+def startup():
+    init_db()
+    if RUNTIME.managed:
+        check_database(engine, managed=True)
 def to_lot(r):
     return Lot(id=r.id,producer_id=r.producer_id,product=r.product,species=r.species,quantity_kg=r.quantity_kg,origin_state=r.origin_state,origin_district=r.origin_district,source_type=r.source_type,evidence_status=EvidenceStatus(r.evidence_status),regulatory_status=LotStatus(r.regulatory_status),status=LotStatus(r.status),created_at=r.created_at)
 def audit(db,action,entity_id,actor,data):
@@ -54,6 +59,18 @@ def audit(db,action,entity_id,actor,data):
 class AIRequest(BaseModel):
     message: str = Field(min_length=1)
     context: dict = {}
+
+@app.get("/health/live")
+def health_live():
+    return {"status":"ok"}
+
+@app.get("/health/ready")
+def health_ready():
+    try:
+        check_database(engine, managed=RUNTIME.managed)
+    except Exception:
+        return JSONResponse(status_code=503, content={"status":"not_ready"})
+    return {"status":"ready"}
 
 @app.get("/health")
 def health(): return {"status":"ok","service":"aranya-api","version":"0.6.0","persistence":"sqlalchemy","regulatory_gate":True,"ai_mode":"local-first"}
