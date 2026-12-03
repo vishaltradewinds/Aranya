@@ -7,7 +7,7 @@ from alembic.operations import Operations
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 from sqlalchemy.exc import IntegrityError
 from app.virtual_edge import DEVICES, DeviceKey, ReceiptError, send_set
 from app.virtual_signed_intake import make_signed_router
@@ -127,3 +127,28 @@ def test_active_key_without_valid_provenance_denied(multi,mutation):
     with engine.connect() as db:
         assert db.execute(text('SELECT count(*) FROM virtual_signed_events')).scalar_one()==10
     assert len(run(c,keys['b'],field,'b')['receipts'])==5
+
+
+def test_rebuilt_sqlite_constraints_preserved(multi):
+    """0009 explicitly reinstates the reflected unnamed device-role CHECK."""
+    engine,*_=multi
+    with engine.connect() as c:
+        checks=inspect(c).get_check_constraints('virtual_device_keys')
+        by_name={row['name']:row['sqltext'] for row in checks}
+        assert "device IN ('camera-01','gas-01','weather-01')" in by_name['ck_virtual_device_role']
+        assert 'set_id IS NOT NULL OR active = false' in by_name['ck_virtual_device_set_required']
+        assert any('sequence BETWEEN 1 AND 10000' in row['sqltext']
+            for row in inspect(c).get_check_constraints('virtual_signed_events'))
+        assert not c.exec_driver_sql('PRAGMA foreign_key_check').first()
+    # Prove rebuilt constraints reject invalid data, including both bounds of
+    # the receipt sequence domain; rollback ensures historical rows survive.
+    for statement in (
+        "UPDATE virtual_device_keys SET device='unrecognized-device' WHERE set_id IS NULL",
+        "UPDATE virtual_signed_events SET sequence=0 WHERE sequence=1",
+        "UPDATE virtual_signed_events SET sequence=10001 WHERE sequence=1",
+    ):
+        with pytest.raises(IntegrityError):
+            with engine.begin() as c:
+                c.execute(text(statement))
+    with engine.connect() as c:
+        assert c.execute(text('SELECT count(*) FROM virtual_signed_events')).scalar_one()==5
