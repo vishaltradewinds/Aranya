@@ -120,9 +120,12 @@ def run(page, tokens):
             raise RuntimeError('Review state not persisted')
         step = 'dossier review refreshed notice'
         expect(page.get_by_text('Review requested; dossier remains draft',exact=True)).to_be_visible()
-        step = 'dossier review refreshed disabled control'
-        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_be_visible()
-        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
+        step = 'dossier review refreshed state visible'
+        expect(browser_dossier.locator('[data-review-state="requested"]')).to_have_text('Review requested — dossier remains draft.')
+        expect(browser_dossier.locator('[data-review-state="requested"]')).to_be_visible()
+        step = 'dossier review repeated action unavailable'
+        expect(browser_dossier.get_by_role('button',name='Request review',exact=True)).to_have_count(0)
+        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_have_count(0)
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
         disconnected(page)
         step = 'field cannot review'
