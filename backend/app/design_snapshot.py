@@ -4,6 +4,7 @@ import json
 from fastapi import HTTPException
 from .hierarchy_bom import SiteDesign,site_design
 from .oem_qualification import QualificationIn,qualification_snapshot
+from .dossier_diagnostics import diagnostic_snapshot
 
 CONTRACT='ARANYA-ASU-DESIGN/1'
 
@@ -45,16 +46,24 @@ def export_snapshot(row,org,unit):
         if canonical(expected)!=canonical(design):
             raise ValueError('Calculation mismatch')
         qualification=None
+        diagnostics=None
         if 'qualification' in body:
             qualification=body['qualification']
             declared=QualificationIn.model_validate_json(canonical(qualification['declaration']))
             rebuilt=qualification_snapshot(inputs,declared,design['input_sha256'],canonical)
             if canonical(rebuilt)!=canonical(qualification):
                 raise ValueError('Qualification declaration mismatch')
+        if 'diagnostics' in body:
+            if qualification is None:
+                raise ValueError('Missing qualification declaration')
+            diagnostics=body['diagnostics']
+            expected_diagnostics=diagnostic_snapshot(inputs,declared,qualification,diagnostics['selected_candidate_indices'])
+            if canonical(expected_diagnostics)!=canonical(diagnostics):
+                raise ValueError('Diagnostic evidence mismatch')
     except HTTPException:
         raise
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
         raise HTTPException(409,'Engineering snapshot integrity failure') from None
     return {'contract':CONTRACT,'dossier_id':row['id'],'dossier_sha256':row['digest'],
-            'unit_id':unit,'engineering':design,**({'qualification':qualification} if qualification is not None else {}),'simulated':True,
+            'unit_id':unit,'engineering':design,**({'qualification':qualification} if qualification is not None else {}),**({'diagnostics':diagnostics} if diagnostics is not None else {}),'simulated':True,
             'procurement_authorized_inr':0,'physical_activation_authorized':False}
