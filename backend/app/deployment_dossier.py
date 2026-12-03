@@ -4,13 +4,14 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .hierarchy_bom import SiteDesign
 from .design_snapshot import snapshot, export_snapshot, canonical
 from .oem_qualification import QualificationIn, qualification_snapshot
+from .dossier_diagnostics import diagnostic_snapshot
 
 _AUTH = '''SELECT 1 FROM forest_dossier_grants d
 JOIN forest_context_grants g ON g.organization_id=d.organization_id AND g.unit_id=d.unit_id AND g.user_id=d.user_id
@@ -34,6 +35,7 @@ class DraftIn(BaseModel):
     engineering_input_sha256: str | None = Field(default=None,pattern=r'^[0-9a-f]{64}$')
 
     qualification_input: QualificationIn | None = None
+    diagnostic_candidate_indices: list[StrictInt] | None = Field(default=None,min_length=1,max_length=5)
 
     @model_validator(mode='after')
     def engineering_pair(self):
@@ -43,6 +45,8 @@ class DraftIn(BaseModel):
             raise ValueError('Engineering site must match dossier')
         if self.qualification_input is not None and self.engineering_input is None:
             raise ValueError('Qualification requires engineering design')
+        if self.diagnostic_candidate_indices is not None and self.qualification_input is None:
+            raise ValueError('Diagnostics require qualification declarations')
         return self
 
 
@@ -85,7 +89,7 @@ def make_dossier_router(engine, *, simulation: bool):
         with engine.begin() as c:
             p = authorize(c, unit_id, principal)
             document={'organization':p['org'],'unit':p['unit'],'submitter':p['actor'],
-                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256','qualification_input'})}
+                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256','qualification_input','diagnostic_candidate_indices'})}
             if payload.engineering_input is not None:
                 document['engineering']=snapshot(payload.engineering_input,payload.engineering_input_sha256,p['org'],p['unit'],p['actor'])
             if payload.qualification_input is not None:
@@ -94,6 +98,12 @@ def make_dossier_router(engine, *, simulation: bool):
                         payload.engineering_input_sha256,canonical)
                 except ValueError:
                     raise HTTPException(422,'Qualification quantities do not match engineering design') from None
+            if payload.diagnostic_candidate_indices is not None:
+                try:
+                    document['diagnostics']=diagnostic_snapshot(payload.engineering_input,payload.qualification_input,
+                        document['qualification'],payload.diagnostic_candidate_indices)
+                except ValueError:
+                    raise HTTPException(422,'Invalid offline diagnostic candidate selection') from None
             body=json.dumps(document,sort_keys=True,separators=(',',':'),ensure_ascii=True)
             p.update(id=str(uuid4()), key=payload.request_key, payload=body, digest=_digest(body),
                      now=datetime.now(timezone.utc).isoformat())
