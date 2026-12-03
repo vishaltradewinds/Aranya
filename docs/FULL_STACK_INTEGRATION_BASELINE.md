@@ -519,3 +519,37 @@ candidates and the existing immutable dossier without changing
 legacy evidence bytes; then expose a scoped simulated diagnostics
 workflow. Actual OEM assets, gateway acquisition, field validation,
 statutory approvals and procurement remain HOLD.
+
+
+## EFPE-54 — durable signed diagnostic delivery (3 December 2026)
+
+Consolidated verified baseline: 8de9778, application CI 47151249988
+(852 tests passed, 145 warnings; frontend build), native runtime
+47151249847 passed, including independently verified gateway receipt
+mediation and rejection after revocation. Native restricted writer uses
+disposable one-key policies and a trusted separate verifier, not
+production write mediation or SQL-native Ed25519.
+
+The existing private SQLite Outbox now stages an exact signed
+diagnostic envelope in diagnostic_delivery, linked to its retained
+diagnostic_captures parent with foreign keys enabled. This is bounded
+by the existing capture quota; no additional database or private-key
+persistence. Explicit expected gateway/key/public key and replay of
+source bytes required at every attempt. The diagnostic-only path is
+derived from verified scope; telemetry drain never sends diagnostics.
+Only exact canonical server receipt identity, digests, UTC timestamp
+and negative operational/physical flags are accepted. Transient or
+lost responses retain the packet; denied or inconsistent responses
+block until explicit retry. The original capture and signed envelope
+remain retained even after acknowledgement. Local receipt counts are
+not fresh authority checks. Receipt checksums detect corruption but
+do not authenticate the server or prevent a privileged local actor
+from fabricating a plausible acknowledgement; a trusted authenticated
+transport is required. No automatic purge, rekey or physical delivery.
+
+19 new integration cases added against the actual in-process
+diagnostic API, including response loss after commit and restart,
+revocation, replay, forged receipt rejection and corrupted signatures.
+Execution pending at this checkpoint. Native loopback/TLS transport
+and independent verifier integration in the delivery path remain to
+be validated. No production DB, procurement or physical activation.
