@@ -52,7 +52,7 @@ def system():
             c.execute(text("INSERT INTO virtual_device_keys VALUES (:key,'org','beat','field',:dev,:pub,true)"),dict(key=key.key_id,dev=dev,pub=key.private_key.public_key().public_bytes_raw().hex()))
     app=FastAPI()
     for factory in (make_signed_router,make_review_router,make_dossier_router,make_dossier_review_router):
-        app.include_router(factory(engine,simulation=True))
+        app.include_router(factory(engine,simulation=True,legacy_fixture=True) if factory is make_signed_router else factory(engine,simulation=True))
     field={'Authorization':'Bearer '+issue_token(Principal('field','org',Role.FOREST_FIELD))}
     reviewer={'Authorization':'Bearer '+issue_token(Principal('reviewer','org',Role.FOREST_SUPERVISOR))}
     with TestClient(app) as client: yield engine,client,keys,field,reviewer
