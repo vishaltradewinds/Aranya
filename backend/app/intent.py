@@ -33,7 +33,7 @@ class Intent:
 
 _KEYWORDS = {
     IntentType.HAVE: ("mere paas", "i have", "available", "hai", "है", "पास"),
-    IntentType.NEED: ("mujhe chahiye", "i need", "need", "kharid", "buy", "चाहिए", "खरीद"),
+    IntentType.NEED: ("mujhe chahiye", "chahiye", "i need", "need", "kharid", "buy", "चाहिए", "खरीद"),
     IntentType.CAN: ("main kar sakta", "i can", "capacity", "service", "कर सकता", "क्षमता"),
     IntentType.CONNECT: ("judna", "connect", "network", "partner", "जुड़", "नेटवर्क"),
 }
@@ -49,7 +49,7 @@ def _detect_intent(message: str, selected: str | None) -> IntentType:
 
 
 def _quantity(message: str) -> str | None:
-    match = re.search(r"\b\\d+(?:[.,]\\d+)?\\s*(?:kg|kgs|kilo|kilos|kg|kgs|tonne|tonnes|tons?|quintal|litre|litres|units?|truckloads?)?\\b", message.lower())
+    match = re.search(r"\b\d+(?:[.,]\d+)?\s*(?:kgs?|kilos?|tonnes?|tons?|quintals?|litres?|units?|truckloads?)\b", message.lower())
     return match.group(0) if match else None
 
 
