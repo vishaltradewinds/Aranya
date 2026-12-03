@@ -94,3 +94,72 @@ def test_disabled(lab):
     e,_,_=lab; app=FastAPI(); app.include_router(make_dossier_router(e,simulation=False))
     app.dependency_overrides[current_forest_principal]=lambda:Principal('alice','org',Role.FOREST_FIELD)
     assert TestClient(app).post(BASE,json=PAYLOAD).status_code==403
+
+
+def engineering_payload():
+    from app.design_snapshot import input_digest
+    from app.hierarchy_bom import SiteDesign
+    from test_site_design import inputs
+    design=inputs()
+    return {**PAYLOAD,'virtual_site':design['site_reference'],'engineering_input':design,
+        'engineering_input_sha256':input_digest(SiteDesign.model_validate(design),'org','beat','alice')}
+
+
+def test_engineering_snapshot_replay_and_export(lab):
+    e,_,c=lab
+    payload=engineering_payload()
+    r=c.post(BASE,json=payload);assert r.status_code==201,r.text
+    d=r.json();design=d['payload']['engineering']
+    assert design['result']['battery_rated_ah']==125
+    assert design['equipment_qualification']=='HOLD_UNVERIFIED'
+    assert c.post(BASE,json=payload).status_code==200
+    exported=c.get(BASE+'/'+d['id']+'/engineering-export')
+    assert exported.status_code==200,exported.text
+    assert exported.headers['cache-control']=='no-store'
+    assert exported.json()['engineering']==design
+    assert exported.json()['dossier_sha256']==d['digest']
+    assert exported.json()['procurement_authorized_inr']==0
+    assert exported.json()['physical_activation_authorized'] is False
+    assert c.post(BASE+'/'+d['id']+'/request-review',json={'digest':d['digest']}).status_code==200
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==1
+
+
+@pytest.mark.parametrize('mutation',['digest','changed_input','site','missing_digest','forged_output'])
+def test_engineering_rejects_unacknowledged_or_forged_design(lab,mutation):
+    e,_,c=lab;payload=engineering_payload()
+    if mutation=='digest':payload['engineering_input_sha256']='0'*64
+    elif mutation=='changed_input':payload['engineering_input']['installation_inr']=600.0
+    elif mutation=='site':payload['virtual_site']='VIRTUAL-OTHER'
+    elif mutation=='missing_digest':del payload['engineering_input_sha256']
+    else:payload['engineering']={'result':{'procurement_authorized_inr':1}}
+    assert c.post(BASE,json=payload).status_code==(409 if mutation in ('digest','changed_input') else 422)
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==0
+
+
+def test_engineering_export_scope_and_revocation(lab):
+    e,app,c=lab
+    d=c.post(BASE,json=engineering_payload()).json();url=BASE+'/'+d['id']+'/engineering-export'
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('bob','org',Role.FOREST_FIELD)
+    assert c.get(url).status_code==404
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('eve','other',Role.FOREST_FIELD)
+    assert c.get(url).status_code==404
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('alice','org',Role.FOREST_FIELD)
+    with e.begin() as db:db.execute(text('UPDATE forest_dossier_grants SET active=false'))
+    assert c.get(url).status_code==404
+
+
+def test_export_rejects_changed_calculation_even_with_recomputed_outer_digest(lab):
+    import json,hashlib
+    e,_,c=lab
+    d=c.post(BASE,json=engineering_payload()).json()
+    body=d['payload'];body['engineering']['result']['battery_rated_ah']=999
+    raw=json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+    with e.begin() as db:
+        db.execute(text('UPDATE forest_deployment_dossiers SET payload=:p,digest=:d'),dict(p=raw,d=hashlib.sha256(raw.encode()).hexdigest()))
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==409
+
+
+def test_legacy_dossier_export_not_found(lab):
+    _,_,c=lab;d=create(c)
+    assert 'engineering' not in d['payload']
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==404
