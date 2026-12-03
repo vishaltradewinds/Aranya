@@ -1,0 +1,73 @@
+import hashlib
+import importlib.util
+from pathlib import Path
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import create_engine,event,text
+from sqlalchemy.pool import StaticPool
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from app.auth import Principal,Role,current_forest_principal
+from app.dossier_review import make_dossier_review_router
+
+BASE='/api/v1/forest/units/beat/dossier-review'
+BODY='{"virtual_site":"VIRTUAL-DEMO"}'
+DIGEST=hashlib.sha256(BODY.encode()).hexdigest()
+PAYLOAD={'digest':DIGEST,'decision':'READY_FOR_SYNTHETIC_ASSESSMENT','reason':'Synthetic check'}
+
+@pytest.fixture
+def lab():
+    e=create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False})
+    @event.listens_for(e,'connect')
+    def fk(dbapi,_): dbapi.execute('PRAGMA foreign_keys=ON')
+    with e.begin() as c:
+        for stmt in ["CREATE TABLE organizations(id TEXT PRIMARY KEY,org_type TEXT)","CREATE TABLE users(id TEXT PRIMARY KEY,organization_id TEXT,role TEXT,active BOOLEAN)","CREATE TABLE forest_units(organization_id TEXT,id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,id))","CREATE TABLE forest_context_grants(organization_id TEXT,unit_id TEXT,user_id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,unit_id,user_id))","CREATE TABLE forest_deployment_dossiers(organization_id TEXT,unit_id TEXT,id TEXT,submitted_by TEXT,payload TEXT,digest TEXT,review_requested_at TEXT,PRIMARY KEY(organization_id,unit_id,id))","INSERT INTO organizations VALUES ('org','FOREST_DEPARTMENT'),('other','FOREST_DEPARTMENT')","INSERT INTO users VALUES ('reviewer','org','FOREST_SUPERVISOR',true),('other','other','FOREST_SUPERVISOR',true)","INSERT INTO forest_units VALUES ('org','beat',true),('other','beat',true)","INSERT INTO forest_context_grants VALUES ('org','beat','reviewer',true),('other','beat','other',true)"]:
+            c.execute(text(stmt))
+        path=Path(__file__).resolve().parents[1]/'alembic/versions/0007_dossier_review.py'
+        spec=importlib.util.spec_from_file_location('review_migration',path); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        with Operations.context(MigrationContext.configure(c)): m.upgrade()
+        c.execute(text("INSERT INTO forest_dossier_review_grants VALUES ('org','beat','reviewer',true),('other','beat','other',true)"))
+        for i,owner,requested in [('one','submitter','now'),('self','reviewer','now'),('draft','submitter',None)]:
+            c.execute(text("INSERT INTO forest_deployment_dossiers VALUES ('org','beat',:i,:o,:b,:d,:r)"),dict(i=i,o=owner,b=BODY,d=DIGEST,r=requested))
+    app=FastAPI();app.include_router(make_dossier_review_router(e,simulation=True))
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('reviewer','org',Role.FOREST_SUPERVISOR)
+    yield e,app,TestClient(app)
+    e.dispose()
+
+
+def test_queue_decide_replay(lab):
+    _,_,c=lab
+    assert [r['id'] for r in c.get(BASE).json()['items']]==['one']
+    r=c.post(BASE+'/one',json=PAYLOAD);assert r.status_code==201,r.text
+    assert r.json()['phase']=='DRAFT' and not r.json()['physical_activation_authorized']
+    again=c.post(BASE+'/one',json=PAYLOAD);assert again.status_code==200 and again.json()==r.json()
+    assert c.get(BASE).json()['items']==[]
+    assert c.post(BASE+'/one',json={**PAYLOAD,'reason':'Changed'}).status_code==409
+
+@pytest.mark.parametrize('candidate',['self','draft','missing'])
+def test_ineligible(lab,candidate):
+    _,_,c=lab;assert c.post(BASE+'/'+candidate,json=PAYLOAD).status_code==404
+
+@pytest.mark.parametrize('table',['forest_dossier_review_grants','forest_context_grants','forest_units','users'])
+def test_revoked(lab,table):
+    e,_,c=lab
+    with e.begin() as db: db.execute(text('UPDATE '+table+' SET active=false'))
+    assert c.get(BASE).status_code==404 and c.post(BASE+'/one',json=PAYLOAD).status_code==404
+
+
+def test_cross_org(lab):
+    _,app,c=lab;app.dependency_overrides[current_forest_principal]=lambda:Principal('other','other',Role.FOREST_SUPERVISOR)
+    assert c.get(BASE).json()['items']==[] and c.post(BASE+'/one',json=PAYLOAD).status_code==404
+
+
+def test_tampering(lab):
+    e,_,c=lab;assert c.post(BASE+'/one',json={**PAYLOAD,'digest':'a'*64}).status_code==409
+    with e.begin() as db: db.execute(text("UPDATE forest_deployment_dossiers SET payload='{}' WHERE id='one'"))
+    assert c.get(BASE).status_code==409 and c.post(BASE+'/one',json=PAYLOAD).status_code==409
+
+
+def test_invalid_and_disabled(lab):
+    e,_,c=lab;assert c.post(BASE+'/one',json={**PAYLOAD,'decision':'APPROVED'}).status_code==422
+    app=FastAPI();app.include_router(make_dossier_review_router(e,simulation=False));app.dependency_overrides[current_forest_principal]=lambda:Principal('reviewer','org',Role.FOREST_SUPERVISOR)
+    assert TestClient(app).get(BASE).status_code==403
