@@ -97,9 +97,14 @@ def make_signed_router(engine, *, simulation: bool, legacy_fixture: bool = False
             except (ValueError, InvalidSignature):
                 raise HTTPException(401, 'Invalid virtual device credentials') from None
             # Reserve durable receipt before creating any observation. Concurrent identical requests serialize on the unique key.
-            inserted = c.execute(text('''INSERT INTO virtual_signed_events
-                (key_id,run,sequence,payload_hex,signature_hex,payload_sha256)
-                VALUES (:key,:run,:seq,:raw,:sig,:hash) ON CONFLICT (key_id,run,sequence) DO NOTHING'''), p).rowcount
+            p['received_at'] = datetime.now(timezone.utc).isoformat(timespec='microseconds')
+            columns = 'key_id,run,sequence,payload_hex,signature_hex,payload_sha256'
+            values = ':key,:run,:seq,:raw,:sig,:hash'
+            if not legacy_fixture:
+                columns += ',received_at'
+                values += ',:received_at'
+            inserted = c.execute(text(f'INSERT INTO virtual_signed_events ({columns}) VALUES ({values}) '
+                'ON CONFLICT (key_id,run,sequence) DO NOTHING'), p).rowcount
             old = c.execute(text('''SELECT payload_hex,signature_hex,observation_id FROM virtual_signed_events
                 WHERE key_id=:key AND run=:run AND sequence=:seq'''), p).mappings().one()
             if old['payload_hex'] != p['raw'] or old['signature_hex'] != p['sig']:
