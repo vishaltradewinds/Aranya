@@ -311,6 +311,8 @@ def probe_actor_api(owner, passwords):
     from fastapi.testclient import TestClient
     from .auth import Principal, Role, issue_token
     from .deployment_dossier import make_dossier_router
+    from .site_design_api import make_site_design_router
+    from .hierarchy_bom import EQUIPMENT_FUNCTIONS
     from .dossier_review import make_dossier_review_router
     from .forest_context import make_forest_router
     from contextlib import ExitStack
@@ -335,6 +337,7 @@ def probe_actor_api(owner, passwords):
             app.include_router(make_forest_router(db))
             if actor==FIELD:
                 app.include_router(make_dossier_router(db,simulation=True))
+                app.include_router(make_site_design_router(db,simulation=True))
             else:
                 app.include_router(make_dossier_review_router(db,simulation=True))
             clients[actor]=stack.enter_context(TestClient(app))
@@ -350,8 +353,33 @@ def probe_actor_api(owner, passwords):
         call(fc,'GET',other+'/context',field,404)
         call(rc,'GET',other+'/context',reviewer,404)
         checks+=6
-        body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1)
+        # The same actor-bound login must mediate planning and export.
+        # Exact synthetic arithmetic; no new site, hardware or authority.
+        equipment=[dict(function=k,quantity=0,existing_quantity=0) for k in EQUIPMENT_FUNCTIONS]
+        equipment[0]=dict(function='EQ01',quantity=2,existing_quantity=1,watts_per_unit=10.0,
+            hours_per_day=12.0,unit_cost_inr=1000.0,annual_maintenance_inr_per_unit=100.0)
+        inputs=dict(site_reference='VIRTUAL-ACTOR',input_basis='SYNTHETIC_SCENARIO',equipment=equipment,
+            conversion_efficiency=0.8,autonomy_days=2.0,battery_usable_fraction=0.5,
+            battery_derating_fraction=0.8,battery_nominal_voltage_v=12.0)
+        plan=call(fc,'POST',base+'/site-design',field,200,inputs)
+        require(plan['battery_rated_ah']==125 and plan['persisted'] is False and
+            plan['physical_activation_authorized'] is False and plan['procurement_authorized_inr']==0,
+            'Unexpected restricted design result')
+        call(fc,'POST',other+'/site-design',field,404,inputs)
+        call(fc,'POST',base+'/site-design',reviewer,403,inputs)
+        checks+=3
+        body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1,
+            engineering_input=inputs,engineering_input_sha256=plan['input_sha256'])
+        call(fc,'POST',base+'/dossiers',field,409,{**body,'engineering_input_sha256':'0'*64})
         draft=call(fc,'POST',base+'/dossiers',field,201,body)
+        design_path='/'+draft['id']+'/engineering-export'
+        exported=call(fc,'GET',base+'/dossiers'+design_path,field,200)
+        require(exported['engineering']==draft['payload']['engineering'] and
+            exported['dossier_sha256']==draft['digest'] and exported['procurement_authorized_inr']==0,
+            'Restricted design export mismatch')
+        call(fc,'GET',other+'/dossiers'+design_path,field,404)
+        call(rc,'GET',base+'/dossier-review'+design_path,reviewer,404)
+        checks+=4
         require(call(fc,'POST',base+'/dossiers',field,200,body)['id']==draft['id'],'Actor replay mismatch')
         # A forged field-role token with the reviewer identity cannot reach
         # the underlying field grant through the field connection.
@@ -360,6 +388,10 @@ def probe_actor_api(owner, passwords):
         call(fc,'POST',other+'/dossiers',field,404,body)
         require(call(fc,'POST',base+'/dossiers/'+draft['id']+'/request-review',field,200,dict(digest=draft['digest']))['review_requested'],'Review request missing')
         checks+=5
+        independent=call(rc,'GET',base+'/dossier-review'+design_path,reviewer,200)
+        require(independent==exported,'Independent export mismatch')
+        call(rc,'GET',other+'/dossier-review'+design_path,reviewer,404)
+        checks+=2
         queue=call(rc,'GET',base+'/dossier-review',reviewer,200)
         require(any(x['id']==draft['id'] for x in queue['items']),'Actor review queue missing draft')
         review_body=dict(digest=draft['digest'],decision='RETURN_FOR_CORRECTION',reason='Synthetic actor proof')
