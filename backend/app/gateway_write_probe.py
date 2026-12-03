@@ -116,7 +116,11 @@ def attest(verifier,body):
         fields=dict(key_id=KEY,run=cap['scope']['run'],sequence=cap['sequence'],**body,
             payload_sha256=verified['payload_sha256'],capture_sha256=cap['capture_sha256'])
         c.execute(text('INSERT INTO public.'+TABLE+' ('+','.join(FIELDS)+') VALUES ('+
-            ','.join(':'+k for k in FIELDS)+')'),fields)
+            ','.join(':'+k for k in FIELDS)+') ON CONFLICT (key_id,run,sequence) DO NOTHING'),fields)
+        prior=c.execute(text('SELECT '+','.join(FIELDS)+' FROM public.'+TABLE+
+            ' WHERE key_id=:key_id AND run=:run AND sequence=:sequence'),fields).mappings().one()
+        if any(prior[k]!=fields[k] for k in FIELDS):
+            raise ValueError('Attestation identity conflict')
     return {**fields,'received_at':datetime.now(timezone.utc).isoformat()}
 
 def deny_insert(c,fields):
@@ -166,6 +170,8 @@ def run(owner):
             again=client.post(PATH,json=first,headers=h)
             require(again.status_code==200 and again.json()==r.json(),'Restricted replay mismatch')
             require(client.post(BASE.replace('/'+SET+'/','/gateway-decoy/')+'/'+KEY+'/diagnostics',json=first,headers=h).status_code==404,'Cross-set access accepted')
+        from .gateway_tls_acceptance import prove_tls_delivery
+        tls=prove_tls_delivery(writer,verifier,app,h,private)
         second=packet(private,2);next_fields=attest(verifier,second)
         with writer.begin() as holder:
             require(scalar(holder,'SELECT approved_by IS NOT NULL FROM public.forest_gateway_keys WHERE key_id=:k FOR SHARE',{'k':KEY}),'Restricted key lock failed')
@@ -181,8 +187,8 @@ def run(owner):
                 require(client.post(PATH,json=body,headers=h).status_code==401,'Revoked gateway accepted')
         with writer.begin() as c:
             deny_insert(c,next_fields)
-            require(scalar(c,'SELECT count(*) FROM public.forest_gateway_diagnostic_receipts')==1,'Historical receipt changed')
-        return {'restricted_gateway_write':True,'independent_verifier':True,'revoked_attestation_denied':True,
+            require(scalar(c,'SELECT count(*) FROM public.forest_gateway_diagnostic_receipts')==2,'Historical receipt changed')
+        return {**tls,'restricted_gateway_write':True,'independent_verifier':True,'revoked_attestation_denied':True,
             'direct_sql_signature_verification':False,'production_roles_changed':False,'synthetic':True}
     finally:
         writer.dispose();verifier.dispose()
