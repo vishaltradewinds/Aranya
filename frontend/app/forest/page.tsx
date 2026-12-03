@@ -5,6 +5,7 @@ import styles from "./workspace.module.css"
 import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
 import PlanningPanel from "./planning"
+import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 
 type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
@@ -81,6 +82,7 @@ export default function ForestWorkspace() {
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
   const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
   const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
+  const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [spatial, setSpatial] = useState<SpatialSnapshot | null>(null)
   const [errors, setErrors] = useState<string[]>([])
@@ -95,7 +97,7 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -111,6 +113,11 @@ export default function ForestWorkspace() {
       if (!validSpatial(data,s.unit)) throw new Error("Unexpected spatial scope")
       setSpatial(data)
     } catch { setErrors(e => [...e, "Spatial workspace unavailable or not granted."]) }
+    try {
+      const data=await call<GatewayWorkspace>(s,forestPath(s)+"/gateway-workspace")
+      if(!validGateway(data,s.unit))throw new Error("Unexpected gateway scope")
+      setGateways(data)
+    }catch{setErrors(e=>[...e,"Gateway workspace unavailable or not granted."])}
     if (s.mode === "equipment") return
     const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
     const results = await Promise.allSettled(jobs)
@@ -173,7 +180,7 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
     // This is local logout, not revocation of a separately issued bearer token.
@@ -213,6 +220,7 @@ export default function ForestWorkspace() {
       </section>
       <SpatialPanel data={spatial}/>
       <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
+      <GatewayPanel key={workspaceVersion} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
       {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
