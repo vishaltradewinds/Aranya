@@ -99,10 +99,29 @@ def run(page, tokens):
         step = 'dossier submission request'
         page.get_by_role('button',name='Create virtual dossier').click()
         expect(page.get_by_text('Virtual dossier saved',exact=True)).to_be_visible()
-        step = 'dossier review request'
+        step = 'dossier review request target'
         browser_dossier=page.get_by_text('VIRTUAL-BROWSER · 1 sets · Native browser acceptance only',exact=True).locator('..')
-        browser_dossier.get_by_role('button',name='Request review',exact=True).click()
+        dossier_id=browser_dossier.get_attribute('data-dossier-id')
+        if not dossier_id: raise RuntimeError('Dossier identity missing')
+        browser_dossier=page.locator('[data-dossier-id="'+dossier_id+'"]')
+        step = 'dossier review HTTP receipt'
+        with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/dossiers/'+dossier_id+'/request-review')) as pending:
+            browser_dossier.get_by_role('button',name='Request review',exact=True).click()
+        response=pending.value
+        if response.status!=200: raise RuntimeError('Unexpected review response status')
+        receipt=response.json()
+        if receipt.get('id')!=dossier_id or receipt.get('review_requested') is not True or receipt.get('physical_activation_authorized') is not False:
+            raise RuntimeError('Unexpected review receipt state')
+        step = 'dossier review authoritative refreshed state'
+        response=page.request.get(API+BASE+'/dossiers',headers={'Authorization':'Bearer '+tokens['field']})
+        if response.status!=200: raise RuntimeError('Dossier refresh denied')
+        items=[item for item in response.json()['items'] if item['id']==dossier_id]
+        if len(items)!=1 or items[0].get('review_requested') is not True:
+            raise RuntimeError('Review state not persisted')
+        step = 'dossier review refreshed notice'
         expect(page.get_by_text('Review requested; dossier remains draft',exact=True)).to_be_visible()
+        step = 'dossier review refreshed disabled control'
+        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_be_visible()
         expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
         disconnected(page)
