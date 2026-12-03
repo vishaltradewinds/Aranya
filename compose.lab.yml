@@ -1,0 +1,64 @@
+# Explicit local simulation only. Never use for a managed or production deployment.
+name: aranya-lab
+x-api-environment: &api-environment
+  ARANYA_ENV: test
+  ARANYA_INTEGRATED_LAB: 'true'
+  ARANYA_SIMULATION: 'true'
+  ARANYA_ALLOW_CREATE_ALL: 'false'
+  DATABASE_URL: postgresql+psycopg://aranya_lab:${ARANYA_LAB_DB_PASSWORD:?Set a hex lab database password}@db:5432/aranya_lab
+  ARANYA_JWT_SECRET: ${ARANYA_LAB_JWT_SECRET:?Set a private lab signing secret}
+  ARANYA_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: aranya_lab
+      POSTGRES_USER: aranya_lab
+      POSTGRES_PASSWORD: ${ARANYA_LAB_DB_PASSWORD:?Set a hex lab database password}
+    volumes:
+      - lab-db:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U aranya_lab -d aranya_lab']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  migrate:
+    build: .
+    environment: *api-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [alembic, upgrade, head]
+    restart: 'no'
+  api:
+    build: .
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:8000:8000'
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=3).close()']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  web:
+    build:
+      context: frontend
+      dockerfile: Dockerfile.lab
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:3000:3000'
+  mqtt:
+    profiles: [mqtt]
+    image: eclipse-mosquitto:2.0
+    ports:
+      - '127.0.0.1:8883:8883'
+    volumes:
+      - ./infra/mqtt/mosquitto.container.conf:/mosquitto/config/mosquitto.conf:ro
+      - ${ARANYA_LAB_MQTT_DIR:-./.lab-mqtt}:/etc/mosquitto/aranya:ro
+volumes:
+  lab-db:
