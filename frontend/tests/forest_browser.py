@@ -124,9 +124,19 @@ def run(page, tokens):
         expect(browser_dossier.locator('[data-review-state="requested"]')).to_have_text('Review requested — dossier remains draft.')
         expect(browser_dossier.locator('[data-review-state="requested"]')).to_be_visible()
         step = 'dossier review repeated action unavailable'
-        expect(browser_dossier.get_by_role('button',name='Request review',exact=True)).to_have_count(0)
-        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_have_count(0)
+        # Inspect the exact card's DOM atomically after the visible state is confirmed.
+        # Only fixed labels/counts are logged; no credentials or dossier content.
+        counts=browser_dossier.evaluate("""el => ({
+          requested: el.querySelectorAll('[data-review-state="requested"]').length,
+          requestButtons: [...el.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Request review').length,
+          completedButtons: [...el.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Review requested').length
+        })""")
+        print('Review control counts: '+json.dumps(counts),flush=True)
+        if counts!={'requested':1,'requestButtons':0,'completedButtons':0}:
+            raise RuntimeError('Unexpected repeated review control')
+        step = 'dossier review disconnect enabled'
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
+        step = 'dossier review disconnect cleanup'
         disconnected(page)
         step = 'field cannot review'
         connected(page,tokens['field'],'review')
