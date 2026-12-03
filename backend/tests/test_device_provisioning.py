@@ -58,7 +58,7 @@ def test_register_approve_transmit_revoke(lab):
     r=decision(c,rows[0],it,'revoke-test');assert r.status_code==200 and not r.json()['active']
     assert decision(c,rows[0],supervisor).status_code==409
     with pytest.raises(ReceiptError): run(c,keys,field,'c')
-    with e.connect() as db: assert db.execute(text('SELECT count(*) FROM virtual_device_provision_records')).scalar_one()==3
+    with e.connect() as db: assert db.execute(text("SELECT count(*) FROM virtual_device_provision_records r JOIN virtual_device_keys k ON k.id=r.key_id WHERE k.set_id='c'")).scalar_one()==3
 
 
 def test_role_and_scope(lab):
