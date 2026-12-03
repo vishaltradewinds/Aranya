@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI,HTTPException
 from pydantic import BaseModel,Field
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,7 +23,14 @@ from .journey_api import router as journey_router
 from .work_api import router as work_router
 from .transaction_api import router as transaction_router
 from .evidence_objects_api import router as evidence_objects_router
-app=FastAPI(title="ARANYA API",version="0.6.0")
+@asynccontextmanager
+async def lifespan(_app):
+    init_db()
+    if RUNTIME.requires_migrations:
+        check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
+    yield
+
+app=FastAPI(title="ARANYA API",version="0.6.0",lifespan=lifespan)
 allowed_origins=[x.strip() for x in os.getenv("ARANYA_ALLOWED_ORIGINS","http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
 app.include_router(ai_router)
@@ -76,11 +84,6 @@ class EvidenceIn(BaseModel):
 class EvidenceVerifyIn(BaseModel):
     status:EvidenceLevel
     verifier_note:str=Field(min_length=1)
-@app.on_event("startup")
-def startup():
-    init_db()
-    if RUNTIME.requires_migrations:
-        check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
 def to_lot(r):
     return Lot(id=r.id,producer_id=r.producer_id,product=r.product,species=r.species,quantity_kg=r.quantity_kg,origin_state=r.origin_state,origin_district=r.origin_district,source_type=r.source_type,evidence_status=EvidenceStatus(r.evidence_status),regulatory_status=LotStatus(r.regulatory_status),status=LotStatus(r.status),created_at=r.created_at)
 def audit(db,action,entity_id,actor,data):
