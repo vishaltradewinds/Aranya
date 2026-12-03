@@ -25,7 +25,7 @@ def empty():
         c.execute(text('CREATE TABLE users(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL REFERENCES organizations(id),name TEXT NOT NULL,role TEXT NOT NULL,active BOOLEAN NOT NULL,created_at TIMESTAMP NOT NULL)'))
         c.execute(text('CREATE TABLE forest_units(organization_id TEXT,id TEXT,name TEXT NOT NULL,kind TEXT NOT NULL,active BOOLEAN NOT NULL,PRIMARY KEY(organization_id,id))'))
         c.execute(text('CREATE TABLE forest_context_grants(organization_id TEXT,unit_id TEXT,user_id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,unit_id,user_id))'))
-    for name in ('0003_wildfire_observation','0004_virtual_device_telemetry','0005_wildfire_review','0006_deployment_dossier','0007_dossier_review','0008_asu_sets','0009_set_device_binding','0010_device_provisioning','0011_device_reception','0012_synthetic_spatial'):migrate(e,name)
+    for name in ('0003_wildfire_observation','0004_virtual_device_telemetry','0005_wildfire_review','0006_deployment_dossier','0007_dossier_review','0008_asu_sets','0009_set_device_binding','0010_device_provisioning','0011_device_reception','0012_synthetic_spatial','0013_evidence_guards'):migrate(e,name)
     yield e
     e.dispose()
 
