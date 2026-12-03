@@ -209,17 +209,25 @@ def run(page, tokens):
         panel.get_by_text('OEM qualification declarations — optional, unverified',exact=True).click()
         panel.get_by_role('button',name='Add OEM candidate',exact=True).click()
         candidate=panel.locator('[data-oem-candidate="0"]')
-        candidate.get_by_label('Manufacturer',exact=True).fill('Synthetic OEM')
-        candidate.get_by_label('Exact model',exact=True).fill('VIRTUAL-CAMERA')
+        candidate.get_by_role('button',name='Use documented offline profile',exact=True).click()
+        expect(candidate.get_by_label('Manufacturer',exact=True)).to_have_value('Axis')
+        expect(candidate.get_by_label('Exact model',exact=True)).to_have_value('AXIS Q1952-E')
         candidate.get_by_label('Exact SKU',exact=True).fill('FIXTURE-01')
         candidate.get_by_label('Firmware version',exact=True).fill('fixture-v1')
-        candidate.get_by_label('Interface profile reference').fill('SYNTHETIC-READ-ONLY')
+        expect(candidate.get_by_label('Interface profile reference')).to_have_value('AXIS-Q1952-E-ONVIF-MEDIA1-FIXTURE/1')
         candidate.get_by_role('button',name='Add evidence reference').click()
         ev=candidate.locator('[data-oem-evidence="0"]')
         ev.get_by_label('Document reference').fill('fixture://manual')
         ev.get_by_label('Document revision').fill('1')
         ev.get_by_label('Source date').fill('2026-12-03')
         ev.get_by_label('Declared document SHA-256').fill('a'*64)
+        step = 'offline diagnostics opt-in and edit reset'
+        selector=panel.get_by_label('Run offline fixture for candidate 1 (EQ01)',exact=True)
+        selector.check()
+        candidate.get_by_label('Firmware version',exact=True).fill('fixture-v2')
+        expect(selector).not_to_be_checked()
+        candidate.get_by_label('Firmware version',exact=True).fill('fixture-v1')
+        selector.check()
         panel.get_by_label('Unique dossier request reference').fill('browser-engineering')
         panel.get_by_label('Explicit virtual set count').fill('0')
         panel.get_by_role('button',name='Save design as draft dossier').click()
@@ -227,6 +235,7 @@ def run(page, tokens):
         design_dossier=page.get_by_text('VIRTUAL-BROWSER-DESIGN · 0 sets · Synthetic engineering planning',exact=True).locator('..')
         step = 'OEM declaration persisted and exported'
         expect(design_dossier.locator('[data-oem-summary]')).to_have_text('1 OEM candidate declaration(s) — HOLD_UNVERIFIED')
+        expect(design_dossier.locator('[data-oem-diagnostics]')).to_have_text('1 offline fixture(s) — 0 physical units tested')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export verified design JSON').click()
         packet=json.loads(download.value.path().read_text())
@@ -237,6 +246,12 @@ def run(page, tokens):
                 or qualification['coverage'][0]['declared_new']!=1 or qualification['coverage'][0]['unallocated']!=0
                 or qualification['declaration']['candidates'][0]['firmware']!='fixture-v1'):
             raise RuntimeError('Unexpected OEM declaration state')
+        diagnostics=packet['diagnostics']
+        if (diagnostics['selected_candidate_indices']!=[0] or diagnostics['physical_units_tested']!=0
+                or diagnostics['actual_candidate_capture'] is not False
+                or diagnostics['qualification_sha256']!=qualification['declaration_sha256']
+                or diagnostics['manifest']['results'][0]['diagnostic_status']!='FIXTURE_DECODED'):
+            raise RuntimeError('Unexpected offline diagnostic evidence')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export indicative BOQ CSV').click()
         if 'PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION' not in download.value.path().read_text():
