@@ -71,3 +71,31 @@ def test_invalid_and_disabled(lab):
     e,_,c=lab;assert c.post(BASE+'/one',json={**PAYLOAD,'decision':'APPROVED'}).status_code==422
     app=FastAPI();app.include_router(make_dossier_review_router(e,simulation=False));app.dependency_overrides[current_forest_principal]=lambda:Principal('reviewer','org',Role.FOREST_SUPERVISOR)
     assert TestClient(app).get(BASE).status_code==403
+
+
+def test_reviewer_engineering_export_and_decision(lab):
+    import json
+    from app.design_snapshot import input_digest,snapshot,canonical
+    from app.hierarchy_bom import SiteDesign
+    from test_site_design import inputs
+    e,_,c=lab
+    design=SiteDesign.model_validate(inputs())
+    doc=dict(organization='org',unit='beat',submitter='submitter',virtual_site=design.site_reference,
+        purpose='Synthetic engineering',virtual_sets=1,engineering=snapshot(design,
+        input_digest(design,'org','beat','submitter'),'org','beat','submitter'))
+    raw=canonical(doc);digest=hashlib.sha256(raw.encode()).hexdigest()
+    with e.begin() as db:
+        db.execute(text("UPDATE forest_deployment_dossiers SET payload=:raw,digest=:digest WHERE id='one'"),dict(raw=raw,digest=digest))
+    r=c.get(BASE+'/one/engineering-export')
+    assert r.status_code==200,r.text
+    assert r.json()['engineering']==doc['engineering']
+    assert c.get(BASE+'/self/engineering-export').status_code==404
+    assert c.get(BASE+'/draft/engineering-export').status_code==404
+    doc['engineering']['result']['battery_rated_ah']=999
+    raw=canonical(doc);changed=hashlib.sha256(raw.encode()).hexdigest()
+    with e.begin() as db:
+        db.execute(text("UPDATE forest_deployment_dossiers SET payload=:raw,digest=:digest WHERE id='one'"),dict(raw=raw,digest=changed))
+    assert c.get(BASE+'/one/engineering-export').status_code==409
+    assert c.post(BASE+'/one',json={**PAYLOAD,'digest':changed}).status_code==409
+    with e.begin() as db:db.execute(text('UPDATE forest_dossier_review_grants SET active=false'))
+    assert c.get(BASE+'/one/engineering-export').status_code==404
