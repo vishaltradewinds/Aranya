@@ -25,6 +25,31 @@ local Docker administrators. Check API readiness at http://127.0.0.1:8000/health
 and the forest workspace at http://127.0.0.1:3000/forest. Empty schema does not
 supply user identities, direct grants, ASU sets or device approvals; these still
 require a controlled synthetic fixture bootstrap and scoped test credentials.
+
+## One-shot synthetic acceptance journey
+Run only on a newly migrated, disposable lab database with an empty identity and
+evidence store:
+
+```sh
+docker compose -f compose.lab.yml exec -T api python -m app.lab_demo
+```
+
+The runner checks the exact test-mode configuration, migration head and database
+identity. It seeds one fictional beat and ASU, three test identities and direct
+grants. Device registration and independent supervisory approval use the existing
+API, not direct active-key inserts. It exercises six signed receipts, five
+idempotent replays, four numeric measurements and three independent reviews.
+Ephemeral credentials remain in process memory; only aggregate results are printed.
+This is a one-shot acceptance runner, not a reusable operator login or persistent
+edge installation. The key material is discarded after the run, so approved
+fixture credentials must not be reused for new telemetry. If the run fails after
+seeding, retain the disposable database for diagnosis; the runner refuses to
+overwrite it. Recreate a fresh disposable lab explicitly for another clean run.
+
+Revision 0012 was corrected before release to avoid PostgreSQL reserved system
+column names. Existing disposable SQLite schemas made from the earlier draft
+require a clean rebuild; do not apply the revised migration to an existing
+non-disposable database without a reviewed reconciliation migration.
 Stop with `docker compose -f compose.lab.yml down`; do not remove persistent
 volumes unless explicitly discarding this disposable lab. Never apply these
 commands to production.
@@ -44,7 +69,8 @@ is never a canonical API receipt.
 ## Acceptance and limitations
 The CI job uses generated, disposable secrets; builds the images, runs the
 migration chain twice, checks the schema head and a native PostGIS containment
-query, checks the API and the forest page, and removes only its disposable
+query, checks the API and the forest page, executes the one-shot synthetic acceptance
+journey, and removes only its disposable
 project resources. Passing this job would establish basic container startup,
 not runtime least privilege, tenant isolation, complete browser workflows,
 actual broker TLS/ACL enforcement, sensor calibration or field deployment.
