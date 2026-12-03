@@ -37,7 +37,7 @@ print(json.dumps({u:issue_token(Principal(u,ORG,r),expires_minutes=10) for u,r i
 def connected(page, token, mode, unit=UNIT):
     page.get_by_label('Unit identifier').fill(unit)
     page.get_by_label('Lab access token').fill(token)
-    page.get_by_label('Workspace', exact=True).select_option(mode)
+    page.locator('main form select').select_option(mode)
     page.get_by_role('button',name='Connect',exact=True).click()
     expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
@@ -74,13 +74,16 @@ def run(page, tokens):
         page.get_by_role('button',name='Connect',exact=True).click()
         expect(page.get_by_text('Request denied or unavailable (HTTP 404)',exact=True)).to_be_visible()
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
-        step = 'field measurement evidence'
+        step = 'field workspace connection'
         connected(page,tokens['field'],'field')
+        step = 'field action visibility'
         expect(page.get_by_role('button',name='Register inactive device')).to_have_count(0)
         expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
+        step = 'field measurement selection'
         device(page,'weather-01').get_by_role('button',name='View measurements').click()
         page.get_by_label('Telemetry run identifier').fill('acceptance')
         page.get_by_role('button',name='Load verified page').click()
+        step = 'field measurement evidence rendering'
         expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
         expect(page.get_by_text('SYNTHETIC-WX-1',exact=False).first).to_be_visible()
         expect(page.get_by_text('1 numeric frames in',exact=False)).to_be_visible()
