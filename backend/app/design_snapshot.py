@@ -1,0 +1,52 @@
+"""Versioned engineering snapshot stored in the existing immutable dossier."""
+import hashlib
+import json
+from fastapi import HTTPException
+from .hierarchy_bom import SiteDesign,site_design
+
+CONTRACT='ARANYA-ASU-DESIGN/1'
+
+
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False)
+
+
+def input_digest(payload,org,unit,actor):
+    return hashlib.sha256(canonical({'organization_id':org,'unit_id':unit,'actor_id':actor,
+        'input':payload.model_dump(mode='json')}).encode('ascii')).hexdigest()
+
+
+def snapshot(payload,expected,org,unit,actor):
+    digest=input_digest(payload,org,unit,actor)
+    if digest!=expected:
+        raise HTTPException(409,'Engineering input digest mismatch')
+    return {'contract':CONTRACT,'input_sha256':digest,'input':payload.model_dump(mode='json'),
+            'result':site_design(payload),'equipment_qualification':'HOLD_UNVERIFIED'}
+
+
+def export_snapshot(row,org,unit):
+    """Verify immutable envelope and design; no live recalculation substituted."""
+    try:
+        if hashlib.sha256(row['payload'].encode()).hexdigest()!=row['digest']:
+            raise ValueError('Dossier integrity')
+        body=json.loads(row['payload'])
+        if not isinstance(body,dict) or 'engineering' not in body:
+            raise HTTPException(404,'Engineering design not recorded')
+        if (body['organization'],body['unit'],body['submitter'])!=(org,unit,row['submitted_by']):
+            raise ValueError('Scope mismatch')
+        design=body['engineering']
+        if design['contract']!=CONTRACT:
+            raise ValueError('Unsupported snapshot version')
+        inputs=SiteDesign.model_validate_json(canonical(design['input']))
+        if inputs.site_reference!=body['virtual_site']:
+            raise ValueError('Site mismatch')
+        expected=snapshot(inputs,design['input_sha256'],org,unit,row['submitted_by'])
+        if canonical(expected)!=canonical(design):
+            raise ValueError('Calculation mismatch')
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+        raise HTTPException(409,'Engineering snapshot integrity failure') from None
+    return {'contract':CONTRACT,'dossier_id':row['id'],'dossier_sha256':row['digest'],
+            'unit_id':unit,'engineering':design,'simulated':True,
+            'procurement_authorized_inr':0,'physical_activation_authorized':False}
