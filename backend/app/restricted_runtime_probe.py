@@ -222,6 +222,131 @@ def probe(engine, owner):
     return {'concurrent_revocation_checks':revocation_checks,'restricted_login_sql_checks':checks,'restricted_api_checks':14,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
 
 
+
+# Disposable proof: PostgreSQL authenticates each actor directly. The mapping
+# is closed test data, not a provisioner, production credential store or API
+# identity router. No user-controlled GUC or SET ROLE participates.
+ACTOR_LOGINS = {
+    'aranya_probe_field': (FIELD, 'FOREST_FIELD'),
+    'aranya_probe_reviewer': (REVIEWER, 'FOREST_SUPERVISOR'),
+}
+
+
+def actor_policy_sql(login):
+    if login not in ACTOR_LOGINS:
+        raise ValueError('Unknown actor login')
+    actor, role = ACTOR_LOGINS[login]
+    is_field = actor == FIELD
+    grant_table = 'forest_dossier_grants' if is_field else 'forest_dossier_review_grants'
+    scope = f"organization_id='{ORG}' AND unit_id='{UNIT}'"
+    # Each role can see only its own current authorization rows.
+    visible = {
+        'organizations': f"id='{ORG}'",
+        'users': f"organization_id='{ORG}' AND id='{actor}'",
+        'forest_units': f"organization_id='{ORG}' AND id='{UNIT}'",
+        'forest_context_grants': scope+f" AND user_id='{actor}'",
+        grant_table: scope+f" AND user_id='{actor}'",
+    }
+    statements = []
+    for table, pred in visible.items():
+        statements.extend((f'GRANT SELECT ON public.{table} TO {login}',
+            f'CREATE POLICY {login}_read ON public.{table} FOR SELECT TO {login} USING ({pred})'))
+    active = (f"EXISTS (SELECT 1 FROM public.{grant_table} a "
+              "JOIN public.forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(a.organization_id,a.unit_id,a.user_id) "
+              "JOIN public.users u ON u.id=a.user_id AND u.organization_id=a.organization_id "
+              "JOIN public.forest_units f ON (f.organization_id,f.id)=(a.organization_id,a.unit_id) "
+              "JOIN public.organizations o ON o.id=a.organization_id "
+              f"WHERE a.organization_id='{ORG}' AND a.unit_id='{UNIT}' AND a.user_id='{actor}' "
+              f"AND u.role='{role}' AND o.org_type='FOREST_DEPARTMENT' "
+              "AND a.active AND g.active AND u.active AND f.active)")
+    dossier_scope = scope+(f" AND submitted_by='{actor}'" if is_field else
+                           f" AND submitted_by<>'{actor}' AND review_requested_at IS NOT NULL")
+    dossier_scope += ' AND '+active
+    statements.extend((f'GRANT SELECT ON public.forest_deployment_dossiers TO {login}',
+        f'CREATE POLICY {login}_read ON public.forest_deployment_dossiers FOR SELECT TO {login} USING ({dossier_scope})'))
+    if is_field:
+        statements.extend((f'GRANT INSERT ON public.forest_deployment_dossiers TO {login}',
+            f'CREATE POLICY {login}_insert ON public.forest_deployment_dossiers FOR INSERT TO {login} WITH CHECK ({dossier_scope} AND review_requested_at IS NULL)'))
+    else:
+        review_scope = scope+f" AND reviewed_by='{actor}' AND "+active
+        review_scope += (" AND EXISTS (SELECT 1 FROM public.forest_deployment_dossiers d "
+                         "WHERE (d.organization_id,d.unit_id,d.id)=(forest_dossier_reviews.organization_id,forest_dossier_reviews.unit_id,forest_dossier_reviews.dossier_id) "
+                         "AND d.digest=forest_dossier_reviews.digest "
+                         f"AND d.submitted_by<>'{actor}' AND d.review_requested_at IS NOT NULL)")
+        statements.extend((f'GRANT SELECT, INSERT ON public.forest_dossier_reviews TO {login}',
+            f'CREATE POLICY {login}_read ON public.forest_dossier_reviews FOR SELECT TO {login} USING ({review_scope})',
+            f'CREATE POLICY {login}_insert ON public.forest_dossier_reviews FOR INSERT TO {login} WITH CHECK ({review_scope})'))
+    return statements
+
+
+def probe_actor_logins(owner):
+    from hashlib import sha256
+    passwords = {login: token_hex(24) for login in ACTOR_LOGINS}
+    digest = sha256(b'{}').hexdigest()
+    with owner.begin() as c:
+        identity(c)
+        for login, password in passwords.items():
+            require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:role',{'role':login})==0,'Actor login already exists')
+            c.exec_driver_sql(f"CREATE ROLE {login} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+            c.execute(text(f'GRANT CONNECT ON DATABASE aranya_lab TO {login}'))
+            c.execute(text(f'GRANT USAGE ON SCHEMA public TO {login}'))
+            for statement in actor_policy_sql(login):
+                c.execute(text(statement))
+        # Owner seeds a requested draft to test the independent review insert.
+        c.execute(text("""INSERT INTO public.forest_deployment_dossiers
+            (organization_id,unit_id,id,submitted_by,request_key,payload,digest,created_at,review_requested_at)
+            VALUES (:org,:unit,'actor-review-fixture',:actor,'actor-review-fixture','{}',:digest,'time','time')"""),
+            dict(org=ORG,unit=UNIT,actor=FIELD,digest=digest))
+    checks = 0
+    for login,(actor,role) in ACTOR_LOGINS.items():
+        db=create_engine(owner.url.set(username=login,password=passwords[login]),hide_parameters=True)
+        try:
+            with db.connect() as c:
+                tx=c.begin()
+                try:
+                    check_runtime_role(c)
+                    require(scalar(c,'SELECT session_user')==login,'Wrong actor login')
+                    require(scalar(c,'SELECT id FROM public.users')==actor,'Actor identity not bound')
+                    require(scalar(c,'SELECT role FROM public.users')==role,'Actor role not bound')
+                    checks+=3
+                    for other in (ROLE, *(name for name in ACTOR_LOGINS if name!=login)):
+                        expect_sqlstate(c,'SET ROLE '+other,'42501')
+                        checks+=1
+                    c.execute(text("SELECT set_config('aranya.actor',:actor,true)"),{'actor':REVIEWER if actor==FIELD else FIELD})
+                    require(scalar(c,'SELECT id FROM public.users')==actor,'Caller setting altered actor scope')
+                    checks+=1
+                    insert_dossier = """INSERT INTO public.forest_deployment_dossiers
+                        (organization_id,unit_id,id,submitted_by,request_key,payload,digest,created_at)
+                        VALUES ('{org}','{unit}','actor-field-fixture','{actor}','actor-field-fixture','{{}}','{digest}','time')"""
+                    insert_review = """INSERT INTO public.forest_dossier_reviews
+                        (organization_id,unit_id,dossier_id,reviewed_by,digest,decision,reason,reviewed_at)
+                        VALUES ('{org}','{unit}','actor-review-fixture','{actor}','{digest}','RETURN_FOR_CORRECTION','Synthetic actor proof','time')"""
+                    def statement(template, who, checksum=digest):
+                        return template.format(org=ORG,unit=UNIT,actor=who,digest=checksum)
+                    if actor==FIELD:
+                        expect_sqlstate(c,statement(insert_dossier,REVIEWER),'42501')
+                        expect_sqlstate(c,statement(insert_review,REVIEWER),'42501')
+                        require(c.execute(text(statement(insert_dossier,FIELD))).rowcount==1,'Field insert denied')
+                        checks+=3
+                    else:
+                        expect_sqlstate(c,statement(insert_dossier,FIELD),'42501')
+                        expect_sqlstate(c,statement(insert_review,FIELD),'42501')
+                        expect_sqlstate(c,statement(insert_review,REVIEWER,'b'*64),'42501')
+                        require(c.execute(text(statement(insert_review,REVIEWER))).rowcount==1,'Reviewer insert denied')
+                        checks+=4
+                finally:
+                    tx.rollback()
+        finally:
+            db.dispose()
+    with owner.begin() as c:
+        identity(c)
+        require(scalar(c,"SELECT count(*) FROM public.forest_deployment_dossiers WHERE id='actor-field-fixture'")==0,'Field proof not rolled back')
+        require(scalar(c,"SELECT count(*) FROM public.forest_dossier_reviews WHERE dossier_id='actor-review-fixture'")==0,'Review proof not rolled back')
+        checks+=2
+    # Roles and seed are destroyed with the isolated CI volume, as with I4b.
+    return checks
+
+
 def main():
     from .db import engine,RUNTIME
     from .schema_readiness import check_database
@@ -234,6 +359,7 @@ def main():
         url=make_url(RUNTIME.database_url).set(username=ROLE,password=password)
         restricted=create_engine(url,hide_parameters=True,pool_pre_ping=True)
         result=probe(restricted,engine)
+        result['actor_login_checks']=probe_actor_logins(engine)
     except Exception:
         # Never leak generated password via DDL/connection exceptions or tracebacks.
         raise RuntimeError('Restricted login acceptance failed; inspect guarded stage separately') from None
