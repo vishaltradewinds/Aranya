@@ -12,6 +12,7 @@ from .wildfire_review import _AUTHORITY as REVIEW_AUTHORITY
 from .measurement_monitor import project
 from .device_provisioning import digest
 from .virtual_signed_intake import SetSignedPayload
+from .evidence_evaluation import evaluate
 
 LIMIT = 100
 
@@ -86,6 +87,10 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
                         'measurements':numeric['measurements'] if numeric else [],'observation':obs})
             except (ValueError,TypeError,InvalidSignature,OverflowError):
                 raise HTTPException(409,'Assessment evidence integrity failure') from None
+        try:
+            advisory=evaluate(evidence)
+        except (ValueError,TypeError,KeyError):
+            raise HTTPException(409,'Advisory consistency failure') from None
         signals=[x['observation'] for x in evidence if x['observation'] is not None]
         measurements=[m for x in evidence for m in x['measurements']]
         pending=sum(x['review_status']=='PENDING_INDEPENDENT_REVIEW' for x in signals)
@@ -93,5 +98,5 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
         return {'set_id':set_id,'run':run,'grid':_GRID,'current_set_position':dict(point),'position_at_event_verified':False,
                 'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
                 'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
-                'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
+                'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
     return router
