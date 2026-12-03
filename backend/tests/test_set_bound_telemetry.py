@@ -11,6 +11,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from app.virtual_edge import DEVICES, DeviceKey, ReceiptError, send_set
 from app.virtual_signed_intake import make_signed_router
+from app.device_provisioning import make_device_provision_router
+from app.auth import Principal, Role, issue_token
 from test_asu01_integration import system, transmit
 
 
@@ -45,10 +47,25 @@ def multi(system):
         for s, devices in keys.items():
             c.execute(text("INSERT INTO forest_asu_sets VALUES ('org','beat',:s,:s,true)"),{'s':s})
             c.execute(text("INSERT INTO forest_asu_set_grants VALUES ('org','beat',:s,'field',true)"),{'s':s})
-            for device,key in devices.items():
-                c.execute(text("INSERT INTO virtual_device_keys(id,organization_id,unit_id,actor_id,device,public_key_hex,active,set_id) VALUES (:key,'org','beat','field',:d,:pub,true,:s)"),dict(key=key.key_id,d=device,pub=key.private_key.public_key().public_bytes_raw().hex(),s=s))
     migrate(engine, '0010_device_provisioning')
     migrate(engine, '0011_device_reception')
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO users VALUES ('fixture-it','org','FOREST_IT',true)"))
+        c.execute(text("INSERT INTO forest_context_grants VALUES ('org','beat','fixture-it',true)"))
+        for s in keys:
+            c.execute(text("INSERT INTO forest_asu_set_grants VALUES ('org','beat',:s,'fixture-it',true),('org','beat',:s,'reviewer',true)"),{'s':s})
+            c.execute(text("INSERT INTO forest_device_admin_grants VALUES ('org','beat',:s,'fixture-it','REGISTER',true),('org','beat',:s,'reviewer','APPROVE',true)"),{'s':s})
+    admin=FastAPI();admin.include_router(make_device_provision_router(engine,simulation=True))
+    it={'Authorization':'Bearer '+issue_token(Principal('fixture-it','org',Role.FOREST_IT))}
+    reviewer={'Authorization':'Bearer '+issue_token(Principal('reviewer','org',Role.FOREST_SUPERVISOR))}
+    with TestClient(admin) as c:
+        for s,devices in keys.items():
+            base=f'/api/v1/forest/units/beat/asu-sets/{s}/devices'
+            for device,key in devices.items():
+                r=c.post(base,headers=it,json=dict(key_id=key.key_id,operator='field',device=device,public_key_hex=key.private_key.public_key().public_bytes_raw().hex()))
+                assert r.status_code==201,r.text
+                approved=c.post(base+'/'+key.key_id+'/approve-test',headers=reviewer,json={'digest':r.json()['digest']})
+                assert approved.status_code==200,approved.text
     app=FastAPI();app.include_router(make_signed_router(engine,simulation=True))
     with TestClient(app) as client:
         yield engine,client,legacy,keys,old_keys,field
@@ -91,3 +108,22 @@ def test_database_prevents_legacy_reactivation_and_wrong_set(multi):
         with engine.begin() as c: c.execute(text("UPDATE virtual_device_keys SET set_id='missing' WHERE set_id='a'"))
     with pytest.raises(IntegrityError):
         with engine.begin() as c: c.execute(text("UPDATE virtual_device_keys SET device='bad' WHERE set_id='a'"))
+
+
+@pytest.mark.parametrize('mutation',[
+    "DELETE FROM virtual_device_provision_records WHERE key_id='a-camera-01'",
+    "UPDATE virtual_device_provision_records SET approved_by=NULL,approved_at=NULL WHERE key_id='a-camera-01'",
+    "UPDATE virtual_device_provision_records SET revoked_by='fixture-it',revoked_at='2026-01-01' WHERE key_id='a-camera-01'",
+    "UPDATE virtual_device_provision_records SET digest='tampered' WHERE key_id='a-camera-01'",
+])
+def test_active_key_without_valid_provenance_denied(multi,mutation):
+    engine,c,_,keys,_,field=multi
+    run(c,keys['a'],field,'a')
+    with engine.begin() as db:
+        db.execute(text(mutation))
+        assert db.execute(text("SELECT active FROM virtual_device_keys WHERE id='a-camera-01'")).scalar_one()
+    with pytest.raises(ReceiptError): run(c,keys['a'],field,'a')
+    with pytest.raises(ReceiptError): run(c,keys['a'],field,'a',run='new')
+    with engine.connect() as db:
+        assert db.execute(text('SELECT count(*) FROM virtual_signed_events')).scalar_one()==10
+    assert len(run(c,keys['b'],field,'b')['receipts'])==5
