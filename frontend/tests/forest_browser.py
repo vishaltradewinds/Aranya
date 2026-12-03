@@ -44,10 +44,32 @@ def connected(page, token, mode, unit=UNIT):
 
 
 def disconnected(page):
-    page.get_by_role('button',name='Disconnect',exact=True).click()
-    expect(page.get_by_label('Lab access token')).to_have_value('')
-    expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
-    expect(page.get_by_text('lab-weather-01',exact=False)).to_have_count(0)
+    # Check the actual session transition and retained scoped content separately.
+    # Diagnostics contain booleans and counts only, never input values.
+    stage='disconnect click'
+    try:
+        page.locator('[data-session-disconnect="true"]').click()
+        stage='disconnected session state'
+        expect(page.locator('main[data-session-state="disconnected"]')).to_be_visible()
+        stage='login form restored'
+        expect(page.locator('[data-session-login="true"]')).to_be_visible()
+        stage='credential cleared'
+        expect(page.locator('#forest-lab-token')).to_have_value('')
+        stage='scoped data removed'
+        counts=page.locator('main').evaluate("""el => ({
+          context: [...el.querySelectorAll('h2')].filter(h=>h.textContent.trim()==='Synthetic beat').length,
+          device: el.textContent.includes('lab-weather-01'),
+          dossiers: el.querySelectorAll('[data-dossier-id]').length,
+          planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
+          disconnect: el.querySelectorAll('[data-session-disconnect]').length,
+          credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
+        })""")
+        print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
+        if counts!={'context':0,'device':False,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+            raise RuntimeError('Scoped content retained')
+    except Exception:
+        print('Disconnect acceptance failed at: '+stage,flush=True)
+        raise RuntimeError('Disconnect cleanup failed') from None
 
 
 def device(page, role):
