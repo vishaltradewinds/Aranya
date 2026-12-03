@@ -45,15 +45,13 @@ def install(owner,passwords,private):
     policies={
         'organizations':f"id='{ORG}'",
         'users':f"organization_id='{ORG}' AND id='{ACTOR}'",
-        'forest_units':scope+f" AND id='{UNIT}'".replace(f" AND unit_id='{UNIT}'",""),
+        'forest_units':f"organization_id='{ORG}' AND id='{UNIT}'",
         'forest_context_grants':own,
         'forest_asu_sets':scope+f" AND id='{SET}'",
         'forest_asu_set_grants':own+f" AND set_id='{SET}'",
         'forest_gateway_grants':own+f" AND set_id='{SET}' AND action='SUBMIT'",
         'forest_gateway_keys':key_scope,
     }
-    # forest_units uses id, not unit_id.
-    policies['forest_units']=f"organization_id='{ORG}' AND id='{UNIT}'"
     row=dict(key_id=KEY,organization_id=ORG,unit_id=UNIT,set_id=SET,operator_id=ACTOR,
         gateway_id=GATEWAY,public_key_hex=private.public_key().public_bytes_raw().hex())
     with owner.begin() as c:
@@ -63,6 +61,7 @@ def install(owner,passwords,private):
             c.exec_driver_sql(f"CREATE ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
             c.exec_driver_sql(f'GRANT CONNECT ON DATABASE aranya_lab TO {role}')
             c.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO {role}')
+            c.exec_driver_sql(f'GRANT SELECT ON public.alembic_version TO {role}')
         c.execute(text("""INSERT INTO public.forest_gateway_keys
             (key_id,organization_id,unit_id,set_id,operator_id,gateway_id,public_key_hex,binding_sha256,
             registered_by,registered_at,approved_by,approved_at)
