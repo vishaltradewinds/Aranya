@@ -6,6 +6,7 @@ import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
 import PlanningPanel from "./planning"
 import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
+import ReadinessPanel from "./readiness"
 
 type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
@@ -197,6 +198,7 @@ export default function ForestWorkspace() {
       <button disabled={busy || !token.trim() || !unit.trim()}>{busy ? "Connecting…" : "Connect"}</button>
     </form> : <>
       <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      <ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/>
       <section className={styles.panel} aria-label="Synthetic equipment reception status">
         <h2>ASU equipment reception</h2>
         <p>Lab receipt activity only. No physical device health, connectivity or readiness is verified.</p>
