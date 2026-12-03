@@ -36,7 +36,7 @@ jobs:
           docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps migrate
-          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0012_synthetic_spatial'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0013_evidence_guards'
           test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
       - name: API and frontend startup
         run: |
@@ -52,6 +52,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo --mqtt
       - name: Native database tenant privilege and grant locking acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
+      - name: Native evidence mutation protection and rollback
+        run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
       - name: Install isolated Chromium acceptance tools
         run: |
           python3 -m venv "$RUNNER_TEMP/aranya-browser"
