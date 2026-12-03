@@ -99,3 +99,39 @@ def test_reviewer_engineering_export_and_decision(lab):
     assert c.post(BASE+'/one',json={**PAYLOAD,'digest':changed}).status_code==409
     with e.begin() as db:db.execute(text('UPDATE forest_dossier_review_grants SET active=false'))
     assert c.get(BASE+'/one/engineering-export').status_code==404
+
+
+def test_independent_diagnostic_review_rejects_forged_snapshot(lab):
+    from app.design_snapshot import input_digest,snapshot,canonical
+    from app.hierarchy_bom import SiteDesign
+    from app.oem_qualification import QualificationIn,qualification_snapshot
+    from app.dossier_diagnostics import diagnostic_snapshot
+    from test_deployment_dossier import diagnostic_payload
+    e,_,c=lab
+    payload=diagnostic_payload()
+    design=SiteDesign.model_validate(payload['engineering_input'])
+    declared=QualificationIn.model_validate(payload['qualification_input'])
+    digest=input_digest(design,'org','beat','submitter')
+    engineering=snapshot(design,digest,'org','beat','submitter')
+    qualification=qualification_snapshot(design,declared,digest,canonical)
+    diagnostics=diagnostic_snapshot(design,declared,qualification,[0])
+    doc=dict(organization='org',unit='beat',submitter='submitter',virtual_site=design.site_reference,
+        purpose='Synthetic diagnostics',virtual_sets=1,engineering=engineering,
+        qualification=qualification,diagnostics=diagnostics)
+    def replace():
+        raw=canonical(doc);checksum=hashlib.sha256(raw.encode()).hexdigest()
+        with e.begin() as db:
+            db.execute(text("UPDATE forest_deployment_dossiers SET payload=:raw,digest=:digest WHERE id='one'"),
+                dict(raw=raw,digest=checksum))
+        return checksum
+    replace()
+    result=c.get(BASE+'/one/engineering-export')
+    assert result.status_code==200 and result.json()['diagnostics']==diagnostics
+    doc['diagnostics']['candidate_links'][0]['declared_firmware_verified']=True
+    tampered=replace()
+    assert c.get(BASE+'/one/engineering-export').status_code==409
+    assert c.post(BASE+'/one',json={**PAYLOAD,'digest':tampered}).status_code==409
+    doc['diagnostics']['candidate_links'][0]['declared_firmware_verified']=False
+    valid=replace()
+    result=c.post(BASE+'/one',json={**PAYLOAD,'digest':valid})
+    assert result.status_code==201 and result.json()['physical_activation_authorized'] is False
