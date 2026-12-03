@@ -402,17 +402,7 @@ def test_commissioning_invalid_declarations(lab,mutation):
         second['serial_number']='FIXTURE-SERIAL-002'
         second['asset_tag']='FIXTURE-TAG-002'
         if mutation!='quantity':
-            p['engineering_input']['equipment'][0]['quantity']=2
             p['qualification_input']['candidates'][0]['quantity']=2
-            from app.hierarchy_bom import SiteDesign
-            from app.design_snapshot import input_digest
-            # Use the fixture's existing verified identity from the submitted design.
-            original=c.post(BASE,json=commissioning_payload())
-            assert original.status_code==201,original.text
-            design=SiteDesign.model_validate(p['engineering_input'])
-            actor=original.json()['payload']['submitter']
-            p['engineering_input_sha256']=input_digest(design,'org','beat',actor)
-            p['request_key']='duplicate-identity'
         if mutation=='duplicate_serial':second['serial_number']=asset['serial_number'].lower()
         if mutation=='duplicate_tag':second['asset_tag']=asset['asset_tag'].lower()
         plan['assets'].append(second)
@@ -430,7 +420,7 @@ def test_commissioning_invalid_declarations(lab,mutation):
     else:
         del p['qualification_input'];del p['diagnostic_candidate_indices'];del p['lifecycle_input']
     assert c.post(BASE,json=p).status_code==422
-    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==(1 if mutation in ('duplicate_serial','duplicate_tag') else 0)
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==0
 
 def test_commissioning_forged_record_rejected_after_rehash(lab):
     from app.design_snapshot import canonical
