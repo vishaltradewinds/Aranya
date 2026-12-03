@@ -280,3 +280,48 @@ the existing dossier contract, versioned historical design verification,
 and restricted native planning/export tests. No automatic approval based
 on a catalogue, numerical estimate or synthetic review. PR #2 remains
 draft; no main merge or production database changes.
+
+
+## EFPE-36 — consolidated native laboratory acceptance (3 December 2026)
+
+Accepted exact application commit 2aad6af452eb7a5b649adb23cb78892e921edda5.
+Both ARANYA CI 47138668868 and isolated runtime acceptance 47138669201
+completed successfully. Backend: 646 passed, 129 warnings. Frontend build
+successful. Native job 144367769219 completed all substantive stages,
+including PostgreSQL/PostGIS replay, migration ownership separation,
+TLS MQTT, device provisioning, evidence protection, restricted logins,
+synthetic satellite evidence, backup/restore, restricted dossier
+planning/review/export, Chromium browser, numeric telemetry and atomic
+observation lifecycle.
+
+Native restricted dossier probe: actor API checks 32, actor login
+checks 21, concurrent revocation checks 12, managed role gate checks 2,
+restricted API checks 14, restricted SQL checks 28. Numeric probe:
+15 native numeric, 15 mediated write, 10 reader boundary and 9 structural
+boundary checks. Direct SQL signature verification and production role
+installation remain false. Browser logged one requested-review status
+and zero repeated-action buttons; all four disconnect cleanup records
+reported cleared credential, no context, equipment, device identifier,
+dossiers, planning or disconnect controls. Native browser test also
+completed engineering draft save and JSON/CSV downloads. Local document
+replacement is not server-side bearer token revocation.
+
+This supersedes the pending/failed native status recorded in EFPE-28.
+The remaining 129 warnings include the previously investigated SQLite
+unnamed CHECK reflection warning and test-client dependency deprecation.
+Constraint preservation has regression coverage. Do not suppress warnings
+or infer physical readiness from this successful lab run.
+
+E4: isolated software and synthetic integration acceptance passed at the
+identified commit. E1/E2 external ecosystem and commercial discovery remain
+partial; permanent managed identity/privilege architecture, real interfaces,
+scientific approval, exact OEM qualification, physical and statutory field
+acceptance remain open. E5/E6/E7 field progression HOLD. The draft PR is
+unmerged. Next bounded development: versioned equipment qualification
+evidence inside the existing engineering dossier, exact model and firmware
+references, source digest and independent review, unknown applicability
+explicitly represented. No procurement, external commitment or deployment.
+
+Evidence:
+- https://github.com/vishaltradewinds/Aranya/actions/runs/47138668868
+- https://github.com/vishaltradewinds/Aranya/actions/runs/47138669201
