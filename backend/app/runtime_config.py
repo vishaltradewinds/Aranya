@@ -12,10 +12,16 @@ class RuntimeConfig:
     database_url: str = field(repr=False)
     simulation: bool = False
     allow_create_all: bool = False
+    integrated_lab: bool = False
 
     @property
     def managed(self) -> bool:
         return self.environment in {"staging", "production"}
+
+
+    @property
+    def requires_migrations(self) -> bool:
+        return self.managed or self.integrated_lab
 
 
 def flag(env: Mapping[str, str], key: str, default: bool) -> bool:
@@ -30,15 +36,21 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
     if mode not in {"development", "test", "staging", "production"}:
         raise RuntimeError("Invalid ARANYA_ENV")
     managed = mode in {"staging", "production"}
-    url = env.get("DATABASE_URL", "" if managed else "sqlite:///./aranya.db")
+    lab = flag(env, "ARANYA_INTEGRATED_LAB", False)
+    url = env.get("DATABASE_URL", "" if managed or lab else "sqlite:///./aranya.db")
     try:
         parsed = make_url(url)
     except (ArgumentError, ValueError, TypeError):
         raise RuntimeError("Invalid DATABASE_URL") from None
     simulation = flag(env, "ARANYA_SIMULATION", mode != "production")
     create = flag(env, "ARANYA_ALLOW_CREATE_ALL", False)
+    if lab:
+        if (mode != "test" or not simulation or create or parsed.drivername != "postgresql+psycopg"
+                or parsed.host != "db" or parsed.database != "aranya_lab" or parsed.username != "aranya_lab"
+                or not parsed.password or parsed.query or len(env.get("ARANYA_JWT_SECRET", "").encode()) < 32):
+            raise RuntimeError("Integrated lab requires isolated test PostgreSQL and simulation")
     if managed:
-        if parsed.get_backend_name() != "postgresql" or parsed.get_driver_name() != "psycopg" or not parsed.database or not parsed.host:
+        if parsed.drivername != "postgresql+psycopg" or not parsed.database or not parsed.host:
             raise RuntimeError("Managed runtime requires explicit PostgreSQL psycopg URL")
         if create:
             raise RuntimeError("Managed runtime forbids schema bootstrap")
@@ -57,4 +69,4 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Production forbids simulation mode")
         if mode == "staging" and not simulation:
             raise RuntimeError("Staging must remain simulation-only")
-    return RuntimeConfig(mode, url, simulation, create)
+    return RuntimeConfig(mode, url, simulation, create, lab)
