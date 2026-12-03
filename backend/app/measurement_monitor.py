@@ -19,6 +19,13 @@ def project(row, binding, p):
     if actual != expected or raw != payload.canonical() or sha256(raw).hexdigest() != row['payload_sha256']:
         raise ValueError('Receipt binding mismatch')
     Ed25519PublicKey.from_public_bytes(bytes.fromhex(binding['pub'])).verify(bytes.fromhex(row['signature_hex']), SET_DOMAIN + raw)
+    if payload.frame.infrastructure_diagnostics is not None:
+        if row['observation_id'] is not None:
+            raise ValueError('Unexpected diagnostic observation')
+        return {'sequence':row['sequence'],'observed_at':payload.frame.observed_at.isoformat(),
+                'received_at':row['received_at'],'payload_sha256':row['payload_sha256'],
+                'measurements':[],
+                'infrastructure_diagnostics':payload.frame.infrastructure_diagnostics.model_dump(mode='json')}
     if payload.frame.measurements is None:
         return None
     if row['observation_id'] is not None:
@@ -60,10 +67,12 @@ AND r.approved_by IS NOT NULL AND r.approved_at IS NOT NULL AND r.approved_by<>r
             rows=c.execute(text('''SELECT sequence,payload_hex,signature_hex,payload_sha256,observation_id,received_at FROM virtual_signed_events
 WHERE key_id=:key AND run=:run AND sequence>:after ORDER BY sequence LIMIT :limit'''),p).mappings().all()
             try:
-                items=[item for row in rows[:limit] if (item:=project(row,binding,p)) is not None]
+                projections=[item for row in rows[:limit] if (item:=project(row,binding,p)) is not None]
+                items=[item for item in projections if 'infrastructure_diagnostics' not in item]
+                diagnostics=[{k:v for k,v in item.items() if k!='measurements'} for item in projections if 'infrastructure_diagnostics' in item]
             except (ValueError,TypeError,InvalidSignature,OverflowError):
                 raise HTTPException(409,'Measurement receipt integrity failure') from None
-        return {'items':items,'scanned':len(rows[:limit]),'has_more':len(rows)>limit,
+        return {'items':items,'diagnostics':diagnostics,'scanned':len(rows[:limit]),'has_more':len(rows)>limit,
                 'next_after':rows[limit-1]['sequence'] if len(rows)>limit else None,
                 'set_id':set_id,'key_id':key_id,'device':binding['device'],'run':run,
                 'credential_active':bool(binding['active']) and binding['revoked_by'] is None,
