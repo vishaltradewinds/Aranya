@@ -43,7 +43,6 @@ def observation_evidence(c, p, row, frame):
 
 
 
-
 def assessment_context(c,p,lock):
     if not c.execute(text(REVIEW_AUTHORITY+(lock+' OF r,g,f,o,u' if lock else '')),p).first():
         raise HTTPException(404,'Assessment context not found')
