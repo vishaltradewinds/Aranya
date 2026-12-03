@@ -1,7 +1,8 @@
 """Deterministic virtual devices. No network, real sensors or detection claims."""
 from datetime import datetime, timedelta, timezone
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
+from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validator, model_serializer
+from .sensor_measurement import Measurement, CHANNELS
 
 
 class VirtualFrame(BaseModel):
@@ -12,6 +13,24 @@ class VirtualFrame(BaseModel):
     observed_at: AwareDatetime
     signal: Literal['NORMAL', 'SMOKE', 'HEAT']
     simulated: Literal[True] = True
+
+    measurements: tuple[Measurement, ...] | None = Field(default=None, min_length=1, max_length=4)
+
+    @model_validator(mode='after')
+    def check_measurements(self):
+        if self.measurements is not None:
+            channels = [m.channel for m in self.measurements]
+            if self.signal != 'NORMAL' or len(channels) != len(set(channels)) or any(CHANNELS[ch][0] != self.device for ch in channels):
+                raise ValueError('Numeric frames require distinct device channels and no injected fire signal')
+        return self
+
+    @model_serializer(mode='wrap')
+    def serialize_frame(self, handler):
+        data = handler(self)
+        # Preserve original canonical signed bytes for historical fixture frames.
+        if self.measurements is None:
+            data.pop('measurements', None)
+        return data
 
     def observation(self):
         # Signals are injected fixture labels, not scientific detection results.
