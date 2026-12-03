@@ -18,10 +18,10 @@ def upgrade():
     op.create_table('forest_synthetic_envelopes',
         sa.Column('organization_id', sa.String(40), primary_key=True),
         sa.Column('unit_id', sa.String(40), primary_key=True),
-        *[sa.Column(n,sa.Integer(),nullable=False) for n in ('xmin','ymin','xmax','ymax')],
+        *[sa.Column(n,sa.Integer(),nullable=False) for n in ('min_x','min_y','max_x','max_y')],
         sa.Column('active',sa.Boolean(),nullable=False,server_default=sa.false()),
         sa.ForeignKeyConstraint(['organization_id','unit_id'],['forest_units.organization_id','forest_units.id']),
-        sa.CheckConstraint('0 <= xmin AND xmin < xmax AND xmax <= 1000000 AND 0 <= ymin AND ymin < ymax AND ymax <= 1000000'))
+        sa.CheckConstraint('0 <= min_x AND min_x < max_x AND max_x <= 1000000 AND 0 <= min_y AND min_y < max_y AND max_y <= 1000000'))
     op.create_table('forest_synthetic_set_points',
         sa.Column('organization_id',sa.String(40),primary_key=True),
         sa.Column('unit_id',sa.String(40),primary_key=True),
