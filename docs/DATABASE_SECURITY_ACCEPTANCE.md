@@ -1,0 +1,63 @@
+# Database security acceptance — I2
+
+## Boundary
+The existing native simulation uses the PostgreSQL lab owner connection.
+Application-level JWT, current role and direct grants are not a substitute for
+database privilege separation. The new security probe does not change the
+runtime connection or install permanent policies. Do not claim production RLS,
+tenant isolation against compromised API credentials, or immutable storage yet.
+
+## Native proof
+After the existing MQTT journey, run only in the explicitly disposable lab:
+
+    docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
+
+The probe requires PostgreSQL 16, exact lab database/session/current role, test
+mode, simulation and exact migration head. It refuses existing probe identities
+or policies. It adds a second synthetic tenant with the same beat identifier,
+two NOLOGIN read roles and temporary RLS policies on organizations, forest
+units, virtual keys, wildfire observations, signed receipts and independent
+wildfire decisions. The latter two derive tenant ownership from canonical
+parent records. Each restricted role must see only its expected tenant rows.
+Direct SQL modification, insertion, deletion, truncation, RLS disabling and
+access to grant/identity tables must fail with SQLSTATE 42501. Savepoints
+distinguish expected denial from arbitrary SQL errors. The outer transaction
+is rolled back, then the probe checks role/policy/tenant cleanup and the six
+original receipts. A second check uses two real connections: a shared row lock
+must prevent a concurrent grant update until released. The successful test
+update is rolled back as well.
+
+This proves only the proposed read-policy mechanism and row locking when the
+native run succeeds. SET LOCAL ROLE is exercised from the privileged lab
+session; it does not establish unprivileged login isolation or trusted role
+switching in the live API. It does not test per-set read RLS or every table.
+
+## Required runtime architecture
+1. Freeze the migration baseline and inventory every SQL read/write/lock path.
+2. Separate no-login schema ownership, migration operator and restricted API
+   login roles. Startup must fail for runtime roles with ownership, superuser,
+   BYPASSRLS or unauthorized DDL/role privileges.
+3. Establish trusted request identity binding within each DB transaction.
+   A caller-writable custom GUC alone is not an independent authorization
+   boundary. Evaluate scoped database identities or a narrowly audited trusted
+   mediation layer. Never trust an org identifier from the client as authority.
+4. Implement policies for both read and write (USING and WITH CHECK) across
+   direct and indirect ownership. Preserve existing explicit unit/set/action
+   permissions; do not substitute tenant isolation for departmental RBAC.
+5. Reconcile PostgreSQL row-lock privilege requirements: FOR SHARE requires
+   UPDATE privilege on at least one column of locked tables. Do not grant
+   unrestricted writes to authorization records just to make locks work.
+   Evaluate narrowly scoped lock helpers and verified privilege boundaries.
+6. Consolidate signed receipt finalization before enforcing append-only guards:
+   the current ingestion transaction inserts a receipt then links its
+   observation by UPDATE. Preserve atomic creation and concurrent replay
+   semantics. Separate credential revocation and independently recorded review
+   decisions from evidence mutation. Design and test immutable history and
+   authorized correction records before restricting DML.
+7. Run actual restricted-role HTTP integration, two-tenant and cross-set
+   negatives, stale/revoked permission races, pool/session context reset,
+   direct SQL privilege tests, backup/restore and populated migration replay.
+   Keep the native MQTT and browser gates mandatory.
+
+No managed database changes or production deployment are authorized by this
+document or by success of the rollback-only probe.
