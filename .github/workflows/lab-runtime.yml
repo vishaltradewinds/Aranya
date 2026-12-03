@@ -45,6 +45,8 @@ jobs:
           docker compose -f compose.lab.yml up -d --no-deps web
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
           grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
+      - name: Synthetic device provisioning, telemetry and review journey
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo
       - name: Remove disposable lab resources
         if: always()
         run: docker compose -f compose.lab.yml down -v --remove-orphans
