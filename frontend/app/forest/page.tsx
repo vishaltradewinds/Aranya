@@ -12,7 +12,8 @@ type Observation = { id: string; kind: string; observed_at: string; note: string
 type Session = { token: string; unit: string; mode: Mode }
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
 type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
-type EquipmentSnapshot = Queue<Equipment> & { as_of: string; fresh_seconds: number; physical_health_verified: boolean }
+type Continuity = { basis: string; visible_device_count: number; partial_scope: boolean; reception_counts: Record<string,number>; state: string; physical_health_verified: boolean; operational_readiness_verified: boolean }
+type EquipmentSnapshot = Queue<Equipment> & { as_of: string; fresh_seconds: number; physical_health_verified: boolean; continuity: Continuity }
 const statusLabels: Record<string, string> = { RECENT_RECEIPT: "Recent receipt", STALE_RECEIPT: "Stale receipt", NO_RECEIPTS: "No receipts", KEY_INACTIVE: "Key inactive", HISTORICAL_TIME_UNKNOWN: "Historical time unknown", TIME_UNKNOWN: "Time unknown" }
 const api = process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
 
@@ -134,6 +135,13 @@ export default function ForestWorkspace() {
         {equipment ? <>
           <p>Snapshot: {equipment.as_of} · Recent threshold: {equipment.fresh_seconds} seconds</p>
           <p>{equipment.items.length}{equipment.has_more ? "+" : ""} granted device records shown. Refresh for current status.</p>
+          {equipment.continuity && <div className={styles.record} aria-label="ASU continuity summary">
+            <strong>Operational continuity evidence</strong>
+            <p>{equipment.continuity.visible_device_count} visible devices · {equipment.continuity.partial_scope ? "Partial results" : "Returned scope"}</p>
+            <p>{equipment.continuity.reception_counts.RECENT_RECEIPT ?? 0} recent · {equipment.continuity.reception_counts.STALE_RECEIPT ?? 0} stale · {equipment.continuity.reception_counts.NO_RECEIPTS ?? 0} without receipts · {equipment.continuity.reception_counts.KEY_INACTIVE ?? 0} inactive keys</p>
+            <p>Physical connectivity, power, battery charge, local queue depth and maintenance needs: not measured.</p>
+            <p>Operational readiness: not verified.</p>
+          </div>}
           {equipment.items.map(d => <article className={styles.record} key={d.key_id}>
             <strong>{d.set_label} ({d.set_id}) · {d.device}</strong>
             <p>{statusLabels[d.status] ?? "Unknown status"} · {d.receipt_count} signed receipts</p>
