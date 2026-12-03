@@ -6,7 +6,7 @@ from .forest_rbac import role_permits
 from .asu_sets import _SCOPE
 
 _GRID = 'ARANYA-SYNTHETIC-LOCAL-GRID/1'
-_UNIT = '''SELECT e.xmin,e.ymin,e.xmax,e.ymax FROM forest_synthetic_envelopes e
+_UNIT = '''SELECT e.min_x AS xmin,e.min_y AS ymin,e.max_x AS xmax,e.max_y AS ymax FROM forest_synthetic_envelopes e
 JOIN forest_spatial_grants p ON (p.organization_id,p.unit_id)=(e.organization_id,e.unit_id)
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(p.organization_id,p.unit_id,p.user_id)
 JOIN forest_units f ON (f.organization_id,f.id)=(e.organization_id,e.unit_id)
