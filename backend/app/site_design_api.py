@@ -1,12 +1,11 @@
 """Jurisdiction-scoped, non-persistent ASU design preview."""
-from hashlib import sha256
-import json
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .deployment_dossier import _AUTH
 from .hierarchy_bom import SiteDesign,site_design
+from .design_snapshot import input_digest
 
 def make_site_design_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/site-design',tags=['synthetic-site-design'])
@@ -32,9 +31,6 @@ def make_site_design_router(engine, *, simulation: bool):
             if not c.execute(text(_AUTH+lock),params).first():
                 raise HTTPException(404,'Site planning context not found')
             result=site_design(payload)
-            canonical=json.dumps({'organization_id':params['org'],'unit_id':unit_id,
-                'actor_id':params['actor'],'input':payload.model_dump(mode='json')},
-                sort_keys=True,separators=(',',':'),ensure_ascii=True)
-            return {**result,'unit_id':unit_id,'input_sha256':sha256(canonical.encode('ascii')).hexdigest(),
+            return {**result,'unit_id':unit_id,'input_sha256':input_digest(payload,params['org'],unit_id,params['actor']),
                     'simulated':True,'persisted':False}
     return router
