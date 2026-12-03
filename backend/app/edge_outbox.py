@@ -9,6 +9,7 @@ import re
 import sqlite3
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from .edge_adapter import FixtureSource
 from .virtual_edge import DeviceKey, ReceiptError, prepare_set, validate_receipt, localhost_transport
 
 
@@ -58,8 +59,8 @@ class Outbox:
                 db.rollback()
                 raise
 
-    def stage(self, *, run, keys):
-        items = prepare_set(run=run,keys=keys,**self.scope)
+    def stage(self, *, run, keys, source=None):
+        items = prepare_set(run=run,keys=keys,source=source,**self.scope)
         with self.transaction() as db:
             for item in items:
                 body = encode(item)
@@ -129,7 +130,7 @@ def main():
     for arg in ('queue','organization','unit','actor','set-id'):
         parser.add_argument('--'+arg,required=True)
     parser.add_argument('--capacity',type=int,default=1000)
-    parser.add_argument('--run'); parser.add_argument('--key-file')
+    parser.add_argument('--run'); parser.add_argument('--key-file'); parser.add_argument('--frame-file')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--retry-blocked',action='store_true')
     args=parser.parse_args()
@@ -139,7 +140,7 @@ def main():
             if not args.run or not args.key_file: raise ValueError('Stage requires run and key file')
             config=json.loads(Path(args.key_file).read_text(encoding='utf-8'))
             keys={d:DeviceKey(v['key_id'],Ed25519PrivateKey.from_private_bytes(bytes.fromhex(v['private_key_hex']))) for d,v in config.items()}
-            result=queue.stage(run=args.run,keys=keys)
+            result=queue.stage(run=args.run,keys=keys,source=FixtureSource(args.frame_file) if args.frame_file else None)
         elif args.action=='drain':
             result=queue.drain(localhost_transport(args.port,os.environ.get('ARANYA_LAB_TOKEN','')),retry_blocked=args.retry_blocked)
         else: result=queue.status()
