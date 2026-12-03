@@ -20,3 +20,16 @@ def test_read_scope_excludes_legacy_and_mutation_tables():
     assert not {'lots','wildfire_review_decisions','forest_dossier_reviews'} & PREDICATES.keys()
     for table in ('virtual_device_provision_records','virtual_signed_events'):
         assert 'public.virtual_device_keys' in PREDICATES[table]
+
+
+def test_static_beat_and_set_scope():
+    from app.db_login_probe import UNIT, SET
+    for role,tenant in zip(ROLES,TENANTS):
+        for table in ('forest_units','forest_context_grants','forest_asu_sets',
+                      'forest_asu_set_grants','forest_device_admin_grants',
+                      'virtual_device_keys','virtual_device_provision_records','virtual_signed_events'):
+            sql=policy_sql(table,role,tenant)
+            assert "'"+UNIT+"'" in sql
+            if table not in ('forest_units','forest_context_grants'):
+                assert "'"+SET+"'" in sql
+        assert "'"+UNIT+"'" not in policy_sql('users',role,tenant)
