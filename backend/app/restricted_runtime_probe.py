@@ -6,6 +6,7 @@ from secrets import token_hex
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from .db_security_probe import identity, scalar, require, expect_sqlstate
+from .schema_readiness import check_runtime_role
 
 ROLE = 'aranya_dossier_probe'
 ORG = 'synthetic-restricted-probe'
@@ -44,6 +45,12 @@ def install(engine, password):
     require(len(password)==48 and all(x in '0123456789abcdef' for x in password),'Invalid ephemeral credential')
     with engine.begin() as c:
         identity(c)
+        try:
+            check_runtime_role(c)
+        except RuntimeError as exc:
+            require(str(exc)=='Managed runtime database role is not permitted','Unexpected role-gate rejection')
+        else:
+            raise RuntimeError('Owner login passed managed role gate')
         require(scalar(c,"SELECT count(*) FROM public.organizations")==1,'Expected original synthetic lab only')
         require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:role',{'role':ROLE})==0,'Probe role already exists')
         for table in TABLES:
@@ -75,6 +82,7 @@ def probe(engine):
     from .dossier_review import make_dossier_review_router
     checks=0
     with engine.begin() as c:
+        check_runtime_role(c)
         require(tuple(c.execute(text('SELECT current_database(),current_user,session_user')).one())==('aranya_lab',ROLE,ROLE),'Not a restricted login')
         require(scalar(c,'SELECT NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication) FROM pg_roles WHERE rolname=current_user'),'Unsafe login flags')
         require(scalar(c,"SELECT NOT pg_has_role(current_user,'aranya_lab','MEMBER')"),'Owner role membership')
@@ -122,7 +130,7 @@ def probe(engine):
         decision=call('POST','/dossier-review/'+draft['id'],reviewer,201,dict(digest=draft['digest'],decision='READY_FOR_SYNTHETIC_ASSESSMENT',reason='Restricted synthetic proof'))
         require(decision['phase']=='DRAFT' and decision['physical_activation_authorized'] is False,'Unexpected review authority')
         require(call('GET','/dossier-review',reviewer,200)['items']==[],'Review still pending')
-    return {'restricted_login_sql_checks':checks,'restricted_api_checks':9,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
+    return {'restricted_login_sql_checks':checks,'restricted_api_checks':9,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
 
 
 def main():
