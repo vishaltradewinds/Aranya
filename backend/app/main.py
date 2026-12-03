@@ -52,6 +52,8 @@ if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     app.include_router(make_measurement_router(engine, simulation=True))
     from .equipment_workspace import make_equipment_workspace_router
     app.include_router(make_equipment_workspace_router(engine, simulation=True))
+    from .spatial_workspace import make_spatial_router
+    app.include_router(make_spatial_router(engine, simulation=True))
 init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
