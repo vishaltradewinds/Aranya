@@ -52,7 +52,8 @@ def prove_tls_delivery(writer,verifier,app,headers,private):
             def do_POST(self):
                 if self.path!=PATH:
                     self.reply(404,{});return
-                if not compare_digest(self.headers.get('Authorization',''),'Bearer '+token):
+                supplied=self.headers.get('Authorization','')
+                if not supplied.isascii() or not compare_digest(supplied,'Bearer '+token):
                     self.reply(401,{});return
                 try:
                     size=int(self.headers.get('Content-Length','0'))
@@ -101,7 +102,9 @@ def prove_tls_delivery(writer,verifier,app,headers,private):
             require(result['outcome']=='RETRY_LATER' and state['statuses']==[201],'Lost TLS response not retained')
             reopened=Outbox(directory/'gateway.sqlite',organization=ORG,unit=UNIT,actor=ACTOR,set_id=SET)
             require(reopened.diagnostic_delivery_status()['pending']==1,'Lost acknowledgement cleared')
-            result=reopened.deliver_diagnostic(trusted,**kwargs)
+            # A prior trust/authority block is never silently cleared by
+            # a transient failure; explicitly authorize the resumed attempt.
+            result=reopened.deliver_diagnostic(trusted,**kwargs,retry_blocked=True)
             require(result['outcome']=='ACKNOWLEDGED' and state['statuses']==[201,200],'TLS replay receipt failed')
             require(state['packets'][0]==state['packets'][1],'TLS replay changed packet')
             require(reopened.diagnostic_delivery_status()['locally_acknowledged']==1,'Local receipt missing')
