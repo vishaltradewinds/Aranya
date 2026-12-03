@@ -21,6 +21,7 @@ EXPECTED = {
     'gateway:approve-test': (2,),
     'gateway:revoke-test': (2,4),
     'gateway:diagnostic-submit': (0,1,2),
+    'gateway:diagnostic-read': (0,1,2,4),
     'device:activate': (),
     'statutory:approve': (),
 }
