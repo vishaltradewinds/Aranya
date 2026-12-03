@@ -28,3 +28,52 @@ class Measurement(BaseModel):
         if self.unit != unit or not low <= self.value <= high or self.uncertainty > high-low:
             raise ValueError('Measurement unit or fixture bounds invalid')
         return self
+
+
+def scientific_input_inventory(evidence):
+    """Describe canonical synthetic inputs; never infer danger or calibration."""
+    if not isinstance(evidence, list) or len(evidence) > 100:
+        raise ValueError('Scientific input evidence limit exceeded')
+    counts = {
+        channel: {'unit': spec[1], 'usable_synthetic': 0, 'suspect': 0,
+                  'invalid': 0, 'inactive_credential': 0}
+        for channel, spec in CHANNELS.items()
+    }
+    identities = set()
+    for row in evidence:
+        key = (row['key_id'], row['sequence'])
+        if key in identities or type(row['credential_active']) is not bool:
+            raise ValueError('Scientific input identity invalid')
+        identities.add(key)
+        seen = set()
+        for raw in row['measurements']:
+            m = Measurement.model_validate(raw)
+            if m.channel in seen or CHANNELS[m.channel][0] != row['device']:
+                raise ValueError('Scientific input channel binding invalid')
+            seen.add(m.channel)
+            category = (
+                'inactive_credential' if not row['credential_active']
+                else {'SIMULATED_OK': 'usable_synthetic', 'SUSPECT': 'suspect',
+                      'INVALID': 'invalid'}[m.quality]
+            )
+            counts[m.channel][category] += 1
+    for item in counts.values():
+        item['state'] = (
+            'SYNTHETIC_INPUT_AVAILABLE' if item['usable_synthetic']
+            else 'QUALITY_OR_CREDENTIAL_REVIEW_REQUIRED' if (
+                item['suspect'] or item['invalid'] or item['inactive_credential'])
+            else 'NO_EVIDENCE'
+        )
+    return {
+        'contract': 'ARANYA-SCIENTIFIC-INPUT-INVENTORY/1',
+        'channels': counts,
+        'method_status': 'HOLD_NO_APPROVED_METHOD',
+        'method_reference': None,
+        'method_version': None,
+        'scientific_validation_verified': False,
+        'physical_calibration_verified': False,
+        'danger_score': None,
+        'operational_incident': False,
+        'physical_activation_authorized': False,
+        'simulated': True,
+    }
