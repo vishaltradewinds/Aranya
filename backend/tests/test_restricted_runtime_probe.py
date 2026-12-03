@@ -24,3 +24,18 @@ def test_invalid_password_never_connects(password):
     engine=MagicMock()
     with pytest.raises(RuntimeError,match='Invalid ephemeral credential'):install(engine,password)
     engine.begin.assert_not_called()
+
+
+@pytest.mark.parametrize('table',TABLES)
+def test_restricted_write_beat_scope(table):
+    from app.restricted_runtime_probe import UNIT
+    sql=policy_sql(table)
+    if table in ('organizations','users'):
+        assert all(f"'{UNIT}'" not in s for s in sql)
+    else:
+        column='id' if table=='forest_units' else 'unit_id'
+        policies=[s for s in sql if s.startswith('CREATE POLICY')]
+        assert policies and all(f"{column} = '{UNIT}'" in s for s in policies)
+        for statement in policies:
+            if 'WITH CHECK' in statement:
+                assert f"{column} = '{UNIT}'" in statement.split('WITH CHECK',1)[1]
