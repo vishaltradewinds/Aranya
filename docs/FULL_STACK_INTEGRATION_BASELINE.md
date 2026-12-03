@@ -130,3 +130,42 @@ historical migration baseline; define method provenance contract using existing
 evidence services, avoiding a second registry. Actual engineering changes
 require applicable research and scope gates; no new external connection, live
 data, deployment or purchasing. Independent review not performed in this batch.
+
+
+## EFPE-23 — OEM interoperability qualification (3 December 2026)
+
+Verified application and native acceptance for EFPE-21 (47128905752, 47128905910)
+and EFPE-22 (47129342022, 47129341859). These are synthetic results, not field
+qualification. The diagnostic frame currently uses a weather identity as a
+fixture-only proxy. It is not a real gateway identity.
+
+| Manufacturer / reference | Documented interface | Decision / outstanding evidence |
+|---|---|---|
+| Omicron WCD 6816 — https://omicron.in/en/product/wcd-6816-compact-weather-station/ | RS485 Modbus | Indian supplier candidate; obtain exact register map, model/firmware, units, calibration, environmental qualification, compliance and commercial quote |
+| Vaisala WXT530 series — https://docs.vaisala.com/r/M211840EN-G/en-US/GUID-FC5684D6-A239-4FE6-B385-E827EF1A27AD | RS485 Modbus RTU and other protocol options | Candidate; confirm actual ordered interface and configuration; no fictional mapping reused |
+| Victron SmartSolar MPPT 100/30 and 100/50 — https://www.victronenergy.com/media/pg/Manual_SmartSolar_MPPT_100-30__100-50/en/features.html | VE.Direct communication | Candidate for power diagnostics; determine model-specific readable quantities and battery-monitor requirement; no remote control |
+| Moxa ioLogik E1200 family — https://www.moxa.com/en/products/industrial-edge-connectivity/controllers-and-ios/universal-controllers-and-i-os/iologik-e1200-series | Modbus TCP, SNMP and REST among supported interfaces | Candidate for industrial I/O interoperability; exact variant, network isolation, supply and support unqualified |
+
+Protocol reference: https://www.modbus.org/introduction-to-modbus and
+https://www.modbus.org/modbus-specifications. Read register responses only
+(functions 03/04); no coil/register writes or device configuration. New
+backend/app/modbus_read_adapter.py validates offline captured fictional RTU
+unit/CRC and TCP transaction/protocol/length/unit, expected function and count,
+then reuses existing RegisterSource to retain decoded raw register values
+inside signed evidence. The original wire response is not retained by this
+adapter. CRC is transmission error detection, not authentication. RTU/TCP
+read replies do not contain the requested starting address: a real reader
+must correlate a single outstanding request and qualified profile, enforce
+timeouts and reject stale/unsolicited replies. No live transport is enabled.
+
+Qualification requires exact manufacturer part/firmware and manual revision;
+documented address/function/encoding/endianness/scale/sentinels/units;
+golden captures against a reference instrument; error/timeout/restart
+validation; power, isolation, surge, environmental, calibration and field
+acceptance evidence; applicable Indian certification and tender requirements;
+vendor authorization, supply and lifecycle support; approved cost and
+competent departmental permission. All remain HOLD. Reuse compatible installed
+equipment first. No purchase, write commands, external connection or
+hardware manufacture. No inference that a catalogue candidate is compliant
+or commercially approved. The wider SHAKTI research-first hold is unchanged;
+this is project-local synthetic interface engineering only.
