@@ -89,7 +89,64 @@ def install(engine, password):
                 c.execute(text(statement))
 
 
-def probe(engine):
+def probe_revocation(owner, restricted, client, base, field_headers, reviewer_headers):
+    """Prove the real dossier authorization query locks grants using a restricted login.
+
+    Owner mutations are confined to the synthetic disposable fixture. A stale
+    application token is deliberately reused after each committed revocation.
+    """
+    from .deployment_dossier import _AUTH
+    from .dossier_review import AUTH
+    cases = (
+        ('forest_dossier_grants', FIELD, 'FOREST_FIELD', _AUTH,
+         ' FOR SHARE OF d,g,f,o,u', '/dossiers', field_headers),
+        ('forest_dossier_review_grants', REVIEWER, 'FOREST_SUPERVISOR', AUTH,
+         ' FOR SHARE OF r,g,f,o,u', '/dossier-review', reviewer_headers),
+    )
+    checks = 0
+    for table, actor, role, query, lock, path, headers in cases:
+        p = dict(org=ORG, unit=UNIT, actor=actor, role=role)
+        predicate = 'organization_id=:org AND unit_id=:unit AND user_id=:actor'
+        update = text(f'UPDATE public.{table} SET active=:active WHERE '+predicate)
+        with restricted.begin() as holder:
+            check_runtime_role(holder)
+            require(holder.execute(text(query+lock), p).first() is not None,
+                    'Restricted authorization lock unavailable')
+            checks += 1
+            with owner.begin() as contender:
+                identity(contender)
+                contender.execute(text("SET LOCAL lock_timeout='500ms'"))
+                # The helper takes SQL with closed fixture constants only.
+                statement = (f"UPDATE public.{table} SET active=false WHERE "
+                             f"organization_id='{ORG}' AND unit_id='{UNIT}' AND user_id='{actor}'")
+                expect_sqlstate(contender, statement, '55P03')
+                checks += 1
+        # Lock has been released; revoke in a separate committed transaction.
+        with owner.begin() as c:
+            identity(c)
+            require(c.execute(update, {**p, 'active':False}).rowcount==1,
+                    'Revocation did not affect exactly one fixture grant')
+        checks += 1
+        try:
+            require(client.get(base+path, headers=headers).status_code==404,
+                    'Stale token retained revoked action access')
+            checks += 1
+            with restricted.begin() as c:
+                require(c.execute(text(query+lock),p).first() is None,
+                        'Revoked grant still authorizes transaction')
+                checks += 1
+        finally:
+            with owner.begin() as c:
+                identity(c)
+                require(c.execute(update,{**p,'active':True}).rowcount==1,
+                        'Synthetic grant restoration failed')
+        require(client.get(base+path,headers=headers).status_code==200,
+                'Restored fixture grant did not recover access')
+        checks += 1
+    return checks
+
+
+def probe(engine, owner):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from .auth import Principal, Role, issue_token
@@ -161,7 +218,8 @@ def probe(engine):
         decision=call('POST','/dossier-review/'+draft['id'],reviewer,201,dict(digest=draft['digest'],decision='READY_FOR_SYNTHETIC_ASSESSMENT',reason='Restricted synthetic proof'))
         require(decision['phase']=='DRAFT' and decision['physical_activation_authorized'] is False,'Unexpected review authority')
         require(call('GET','/dossier-review',reviewer,200)['items']==[],'Review still pending')
-    return {'restricted_login_sql_checks':checks,'restricted_api_checks':14,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
+        revocation_checks=probe_revocation(owner,engine,client,base,field,reviewer)
+    return {'concurrent_revocation_checks':revocation_checks,'restricted_login_sql_checks':checks,'restricted_api_checks':14,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
 
 
 def main():
@@ -175,7 +233,7 @@ def main():
         install(engine,password)
         url=make_url(RUNTIME.database_url).set(username=ROLE,password=password)
         restricted=create_engine(url,hide_parameters=True,pool_pre_ping=True)
-        result=probe(restricted)
+        result=probe(restricted,engine)
     except Exception:
         # Never leak generated password via DDL/connection exceptions or tracebacks.
         raise RuntimeError('Restricted login acceptance failed; inspect guarded stage separately') from None
