@@ -38,3 +38,33 @@ def test_evidence_chain_is_append_only_and_verifiable():
     assert len(records)==2
     assert records[0]["status"]=="CLAIMED"
     assert records[1]["status"]=="DOCUMENTED"
+
+
+def test_lifespan_requires_managed_database_readiness(monkeypatch):
+    from types import SimpleNamespace
+    from app import main
+    calls=[]
+    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(requires_migrations=True,managed=True))
+    monkeypatch.setattr(main,'init_db',lambda:calls.append('init'))
+    def verify(engine,*,managed,require_restricted_role):
+        assert engine is main.engine
+        assert managed is True and require_restricted_role is True
+        calls.append('readiness')
+    monkeypatch.setattr(main,'check_database',verify)
+    with TestClient(main.app) as scoped:
+        assert calls==['init','readiness']
+        assert scoped.get('/health/live').status_code==200
+
+
+def test_lifespan_refuses_failed_database_readiness(monkeypatch):
+    import pytest
+    from types import SimpleNamespace
+    from app import main
+    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(requires_migrations=True,managed=True))
+    monkeypatch.setattr(main,'init_db',lambda:None)
+    def refuse(*args,**kwargs):
+        raise RuntimeError('Synthetic readiness failure')
+    monkeypatch.setattr(main,'check_database',refuse)
+    with pytest.raises(RuntimeError,match='Synthetic readiness failure'):
+        with TestClient(main.app):
+            pytest.fail('Application served before readiness')
