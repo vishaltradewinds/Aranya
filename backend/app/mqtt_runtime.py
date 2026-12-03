@@ -57,12 +57,13 @@ def make_exchange(host,port,cafile,password_for,*,timeout=15,factory=client_for)
     return exchange
 
 
-def serve_bridge(bridge,host,port,cafile,username,password):
+def serve_bridge(bridge,host,port,cafile,username,password,*,ready=None):
     client=client_for(username,password,cafile)
     def connected(c,_,flags,reason,props):
         if reason.is_failure or c.subscribe([(topic,1) for topic in bridge.bindings])[0]!=0:c.disconnect()
     def subscribed(c,_,mid,reasons,props):
         if len(reasons)!=len(bridge.bindings) or any(r.is_failure or r!=1 for r in reasons):c.disconnect()
+        elif ready is not None:ready()
     def message(c,_,msg):
         if msg.qos!=1:return
         try:topic,receipt=bridge.receive(msg.topic,msg.payload,retained=msg.retain)
