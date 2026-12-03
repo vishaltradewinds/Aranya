@@ -45,8 +45,11 @@ jobs:
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
           grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
-      - name: Synthetic device provisioning, telemetry and review journey
-        run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo
+      - name: Install disposable broker acceptance dependencies
+        run: |
+          docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
+      - name: Native TLS MQTT device provisioning, telemetry and review journey
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo --mqtt
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
