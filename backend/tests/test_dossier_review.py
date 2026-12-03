@@ -183,3 +183,50 @@ def test_independent_lifecycle_review_rebuilds_candidate_plan(lab,mutation):
     response=c.post(BASE+'/one',json={**PAYLOAD,'digest':valid})
     assert response.status_code==201 and response.json()['phase']=='DRAFT'
     assert response.json()['physical_activation_authorized'] is False
+
+
+@pytest.mark.parametrize('mutation',['identity','calibration','acceptance','evidence','coverage'])
+def test_independent_commissioning_review_rebuilds_instance_declarations(lab,mutation):
+    from copy import deepcopy
+    from app.design_snapshot import input_digest,snapshot,canonical
+    from app.hierarchy_bom import SiteDesign
+    from app.oem_qualification import QualificationIn,qualification_snapshot
+    from app.asset_commissioning import CommissioningIn,commissioning_snapshot
+    from test_deployment_dossier import commissioning_payload
+    e,_,c=lab
+    p=commissioning_payload()
+    design=SiteDesign.model_validate(p['engineering_input'])
+    declared=QualificationIn.model_validate(p['qualification_input'])
+    digest=input_digest(design,'org','beat','submitter')
+    qualification=qualification_snapshot(design,declared,digest,canonical)
+    commissioning=commissioning_snapshot(declared,qualification,CommissioningIn.model_validate(p['commissioning_input']),canonical)
+    doc=dict(organization='org',unit='beat',submitter='submitter',virtual_site=design.site_reference,
+        purpose='Synthetic equipment declaration review',virtual_sets=1,
+        engineering=snapshot(design,digest,'org','beat','submitter'),qualification=qualification,
+        commissioning=deepcopy(commissioning))
+    def persist():
+        raw=canonical(doc);checksum=hashlib.sha256(raw.encode()).hexdigest()
+        with e.begin() as db:
+            db.execute(text("UPDATE forest_deployment_dossiers SET payload=:raw,digest=:digest WHERE id='one'"),dict(raw=raw,digest=checksum))
+        return checksum
+    valid=persist()
+    response=c.get(BASE+'/one/engineering-export')
+    assert response.status_code==200 and response.json()['commissioning']==commissioning
+    assert c.get(BASE+'/self/engineering-export').status_code==404
+    changed=doc['commissioning'];asset=changed['assets'][0]
+    if mutation=='identity':asset['physical_identity_verified']=True
+    elif mutation=='calibration':asset['calibration_verified']=True
+    elif mutation=='acceptance':asset['independent_acceptance_verified']=True
+    elif mutation=='evidence':asset['checks'][0]['evidence_reference_sha256']='f'*64
+    else:changed['coverage'][0]['declared_instances']=99
+    changed['commissioning_sha256']=hashlib.sha256(canonical({k:v for k,v in changed.items() if k!='commissioning_sha256'}).encode('ascii')).hexdigest()
+    invalid=persist()
+    assert invalid!=valid
+    assert c.get(BASE+'/one/engineering-export').status_code==409
+    assert c.post(BASE+'/one',json={**PAYLOAD,'digest':invalid}).status_code==409
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_dossier_reviews')).scalar_one()==0
+    doc['commissioning']=commissioning
+    assert persist()==valid
+    result=c.post(BASE+'/one',json={**PAYLOAD,'digest':valid})
+    assert result.status_code==201 and result.json()['phase']=='DRAFT'
+    assert result.json()['physical_activation_authorized'] is False
