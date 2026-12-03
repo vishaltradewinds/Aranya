@@ -11,6 +11,7 @@ from .schema_readiness import check_runtime_role
 ROLE = 'aranya_dossier_probe'
 ORG = 'synthetic-restricted-probe'
 UNIT = 'synthetic-beat'
+DECOY = 'synthetic-write-decoy'
 FIELD = 'restricted-field'
 REVIEWER = 'restricted-reviewer'
 LOCK_TABLES = ('organizations','users','forest_units','forest_context_grants',
@@ -23,6 +24,10 @@ def policy_sql(table):
         raise ValueError('Unknown policy table')
     column = 'id' if table == 'organizations' else 'organization_id'
     predicate = f"{column} = '{ORG}'"
+    if table == 'forest_units':
+        predicate += f" AND id = '{UNIT}'"
+    elif table not in ('organizations', 'users'):
+        predicate += f" AND unit_id = '{UNIT}'"
     statements = [f'ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY',
                   f'GRANT SELECT ON public.{table} TO {ROLE}',
                   f'CREATE POLICY {ROLE}_read ON public.{table} FOR SELECT TO {ROLE} USING ({predicate})']
@@ -64,6 +69,17 @@ def install(engine, password):
             c.execute(text('INSERT INTO public.users(id,organization_id,name,role,active,created_at) VALUES (:user,:org,:user,:role,true,now())'),q)
             c.execute(text('INSERT INTO public.forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),q)
             c.execute(text(f'INSERT INTO public.{grant}(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),q)
+        # Same-tenant second beat with valid application grants and a draft.
+        # The database login must remain confined to the original beat.
+        q={'org':ORG,'unit':DECOY,'field':FIELD,'reviewer':REVIEWER}
+        c.execute(text("INSERT INTO public.forest_units(organization_id,id,name,kind,active) VALUES (:org,:unit,'Restricted decoy beat','BEAT',true)"),q)
+        for user,grant in ((FIELD,'forest_dossier_grants'),(REVIEWER,'forest_dossier_review_grants')):
+            params={**q,'user':user}
+            c.execute(text('INSERT INTO public.forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),params)
+            c.execute(text(f'INSERT INTO public.{grant}(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),params)
+        c.execute(text("""INSERT INTO public.forest_deployment_dossiers
+            (organization_id,unit_id,id,submitted_by,request_key,payload,digest,created_at,review_requested_at)
+            VALUES (:org,:unit,'decoy-dossier',:field,'decoy','{}',repeat('a',64),'time',NULL)"""),q)
         # Closed role name and generated hex only; suppress driver error details upstream.
         c.exec_driver_sql(f"CREATE ROLE {ROLE} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
         c.execute(text(f'GRANT CONNECT ON DATABASE aranya_lab TO {ROLE}'))
@@ -92,6 +108,13 @@ def probe(engine):
         require(scalar(c,'SELECT count(*) FROM public.users')==2,'Identity visibility leak')
         require(scalar(c,"SELECT count(*) FROM public.forest_units WHERE organization_id='synthetic-lab'")==0,'Cross-tenant visibility')
         checks+=8
+        q={'unit':DECOY}
+        for table in ('forest_context_grants','forest_dossier_grants','forest_dossier_review_grants','forest_deployment_dossiers','forest_dossier_reviews'):
+            require(scalar(c,f'SELECT count(*) FROM public.{table} WHERE unit_id=:unit',q)==0,'Same-tenant write scope disclosure')
+            checks+=1
+        require(scalar(c,'SELECT count(*) FROM public.forest_units WHERE id=:unit',q)==0,'Decoy beat visible')
+        require(c.execute(text("UPDATE public.forest_deployment_dossiers SET review_requested_at='forbidden' WHERE unit_id=:unit"),q).rowcount==0,'Decoy update succeeded')
+        checks+=2
         for statement,code in (
             ('SET ROLE aranya_lab','42501'),
             ('UPDATE public.users SET role=role WHERE false','42501'),
@@ -104,6 +127,8 @@ def probe(engine):
             ('ALTER TABLE public.forest_deployment_dossiers DISABLE ROW LEVEL SECURITY','42501'),
             ('CREATE TABLE public.restricted_probe_forbidden(id integer)','42501'),
             ("INSERT INTO public.forest_deployment_dossiers VALUES ('synthetic-lab','synthetic-beat','wrong','field','wrong','{}',repeat('a',64),'time',NULL)",'42501'),
+            (f"INSERT INTO public.forest_deployment_dossiers VALUES ('{ORG}','{DECOY}','wrong-beat','{FIELD}','wrong','{{}}',repeat('a',64),'time',NULL)",'42501'),
+            (f"INSERT INTO public.forest_dossier_reviews VALUES ('{ORG}','{DECOY}','decoy-dossier','{REVIEWER}',repeat('a',64),'RETURN_FOR_CORRECTION','Forbidden','time')",'42501'),
         ):
             expect_sqlstate(c,statement,code); checks+=1
     app=FastAPI()
@@ -121,6 +146,12 @@ def probe(engine):
             return response.json()
         require(call('GET','/context',field,200)['name']=='Restricted synthetic beat','Wrong context')
         call('GET','/context',auth('field',Role.FOREST_FIELD,'synthetic-lab'),404)
+        other='/api/v1/forest/units/'+DECOY
+        require(client.get(other+'/context',headers=field).status_code==404,'Decoy context accessible')
+        require(client.post(other+'/dossiers',headers=field,json=dict(request_key='forbidden',virtual_site='VIRTUAL-DECOY',purpose='Denied',virtual_sets=1)).status_code==404,'Decoy create accessible')
+        require(client.post(other+'/dossiers/decoy-dossier/request-review',headers=field,json=dict(digest='a'*64)).status_code==404,'Decoy request accessible')
+        require(client.get(other+'/dossier-review',headers=reviewer).status_code==404,'Decoy review queue accessible')
+        require(client.post(other+'/dossier-review/decoy-dossier',headers=reviewer,json=dict(digest='a'*64,decision='RETURN_FOR_CORRECTION',reason='Denied')).status_code==404,'Decoy review accessible')
         draft=call('POST','/dossiers',field,201,dict(request_key='restricted-proof',virtual_site='VIRTUAL-PROBE',purpose='Restricted login proof',virtual_sets=1))
         require(draft['phase']=='DRAFT' and draft['physical_activation_authorized'] is False,'Unexpected dossier authority')
         require(call('POST','/dossiers',field,200,dict(request_key='restricted-proof',virtual_site='VIRTUAL-PROBE',purpose='Restricted login proof',virtual_sets=1))['id']==draft['id'],'Replay mismatch')
@@ -130,7 +161,7 @@ def probe(engine):
         decision=call('POST','/dossier-review/'+draft['id'],reviewer,201,dict(digest=draft['digest'],decision='READY_FOR_SYNTHETIC_ASSESSMENT',reason='Restricted synthetic proof'))
         require(decision['phase']=='DRAFT' and decision['physical_activation_authorized'] is False,'Unexpected review authority')
         require(call('GET','/dossier-review',reviewer,200)['items']==[],'Review still pending')
-    return {'restricted_login_sql_checks':checks,'restricted_api_checks':9,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
+    return {'restricted_login_sql_checks':checks,'restricted_api_checks':14,'managed_role_gate_checks':2,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
 
 
 def main():
