@@ -21,6 +21,47 @@ def encode(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
 
 
+def checked_cached_item(body, event_key, scope):
+    """Validate cached routing and receipt expectations against the signed bytes.
+
+    This detects malformed or internally inconsistent cache records even when
+    their unkeyed checksum was recomputed. It is not signature authentication;
+    the MQTT bridge and canonical API remain responsible for that boundary.
+    """
+    from .virtual_lab import VirtualFrame
+    if not isinstance(body,str) or not 1<=len(body)<=8192:
+        raise ValueError('Invalid cached envelope size')
+    item=json.loads(body)
+    if not isinstance(item,dict) or set(item)!={'path','packet','key_id','run','device','sequence','digest','expected'} or encode(item)!=body:
+        raise ValueError('Invalid cached envelope')
+    packet=item['packet']
+    if not isinstance(packet,dict) or set(packet)!={'payload_hex','signature_hex'}:
+        raise ValueError('Invalid cached packet')
+    raw_hex,sig=packet['payload_hex'],packet['signature_hex']
+    if not isinstance(raw_hex,str) or not re.fullmatch(r'[0-9a-f]{2,4096}',raw_hex) or not isinstance(sig,str) or not re.fullmatch(r'[0-9a-f]{128}',sig):
+        raise ValueError('Invalid cached packet encoding')
+    raw=bytes.fromhex(raw_hex)
+    data=json.loads(raw)
+    if not isinstance(data,dict) or set(data)!={'organization_id','unit_id','actor_id','set_id','key_id','frame'} or encode(data).encode('ascii')!=raw:
+        raise ValueError('Invalid cached payload')
+    if (data['organization_id'],data['unit_id'],data['actor_id'],data['set_id'])!=(scope['organization'],scope['unit'],scope['actor'],scope['set_id']):
+        raise ValueError('Cached scope mismatch')
+    key=data['key_id']
+    if not isinstance(key,str) or not re.fullmatch(r'[a-z0-9-]{1,36}',key):
+        raise ValueError('Invalid cached key')
+    frame=VirtualFrame.model_validate_json(encode(data['frame']))
+    if frame.model_dump(mode='json')!=data['frame']:
+        raise ValueError('Invalid cached frame')
+    expected='OBSERVATION_ONLY' if frame.observation() else 'TELEMETRY_ONLY'
+    if (item['key_id'],item['run'],item['device'],item['sequence'],item['digest'],item['expected'],item['path'])!=(
+        key,frame.run,frame.device,frame.sequence,sha256(raw).hexdigest(),expected,
+        '/api/v1/virtual-lab/units/'+scope['unit']+'/telemetry') or type(item['sequence']) is not int:
+        raise ValueError('Cached routing or receipt expectation mismatch')
+    if event_key!=encode([key,frame.run,frame.sequence]):
+        raise ValueError('Cached event identity mismatch')
+    return item
+
+
 class Outbox:
     def __init__(self, path, *, organization, unit, actor, set_id, capacity=1000):
         if type(capacity) is not int or not 1 <= capacity <= 10000:
@@ -93,16 +134,20 @@ class Outbox:
         outcome = 'LIMIT_REACHED'
         for _ in range(limit):
             with self.transaction() as db:
-                row = db.execute('SELECT id,body,checksum,blocked FROM pending ORDER BY id LIMIT 1').fetchone()
+                row = db.execute('SELECT id,event_key,body,checksum,blocked FROM pending ORDER BY id LIMIT 1').fetchone()
                 if row is None:
                     outcome='EMPTY'; break
-                ident,body,checksum,blocked = row
+                ident,event_key,body,checksum,blocked = row
                 if blocked and not retry_blocked:
                     outcome='BLOCKED'; break
                 if sha256(body.encode()).hexdigest()!=checksum:
                     db.execute("UPDATE pending SET blocked='CACHE_INTEGRITY' WHERE id=?",(ident,))
                     outcome='BLOCKED'; break
-                item=json.loads(body)
+                try:
+                    item=checked_cached_item(body,event_key,self.scope)
+                except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+                    db.execute("UPDATE pending SET blocked='CACHE_STRUCTURE' WHERE id=?",(ident,))
+                    outcome='BLOCKED'; break
                 try:
                     status,receipt=send(item['path'],item['packet'])
                 except ReceiptError:
