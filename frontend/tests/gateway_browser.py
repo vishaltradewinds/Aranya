@@ -85,6 +85,10 @@ def run(page,tokens,data):
             raise RuntimeError('Receipt not accepted')
         step='field historical receipt visibility'
         connected(page,tokens['field'],'field')
+        summary=page.locator('[data-readiness-set="asu-01"]')
+        expect(summary.get_by_text('Gateway registry: 3 visible credentials; 1 recent receipt(s).',exact=True)).to_be_visible()
+        expect(summary.get_by_text('Historical gateway evidence: 3 visible keys with a verified latest receipt.',exact=True)).to_be_visible()
+        expect(page.locator('[data-readiness-hold]')).to_have_text('Physical and statutory readiness: HOLD — not verified.')
         expect(card(page).get_by_text('Historical verified receipt: '+RUN+' / 1',exact=False)).to_be_visible()
         expect(page.locator(PANEL).get_by_role('button',name='Register inactive gateway')).to_have_count(0)
         expect(card(page).get_by_role('button',name='Revoke gateway test credential')).to_have_count(0)
