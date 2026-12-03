@@ -5,6 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field, AwareDatetime, model_validato
 from .sensor_measurement import Measurement, CHANNELS
 
 
+class SyntheticRegisterEvidence(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
+    profile: Literal['SYNTHETIC-WX-1', 'SYNTHETIC-AIR-1']
+    registers: tuple[int, ...] = Field(min_length=2, max_length=4)
+    quality: Literal['SIMULATED_OK', 'SUSPECT', 'INVALID']
+
+
 class VirtualFrame(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
     run: str = Field(pattern=r'^[a-z0-9-]{1,20}$')
@@ -16,12 +23,20 @@ class VirtualFrame(BaseModel):
 
     measurements: tuple[Measurement, ...] | None = Field(default=None, min_length=1, max_length=4)
 
+    register_evidence: SyntheticRegisterEvidence | None = None
+
     @model_validator(mode='after')
     def check_measurements(self):
         if self.measurements is not None:
             channels = [m.channel for m in self.measurements]
             if self.signal != 'NORMAL' or len(channels) != len(set(channels)) or any(CHANNELS[ch][0] != self.device for ch in channels):
                 raise ValueError('Numeric frames require distinct device channels and no injected fire signal')
+        if self.register_evidence is not None:
+            from .register_adapter import decode_registers
+            raw = self.register_evidence
+            device, measurements = decode_registers(raw.profile, raw.registers, raw.quality)
+            if self.device != device or self.measurements != measurements or self.signal != 'NORMAL':
+                raise ValueError('Raw register evidence does not match canonical measurements')
         return self
 
     @model_serializer(mode='wrap')
@@ -30,6 +45,8 @@ class VirtualFrame(BaseModel):
         # Preserve original canonical signed bytes for historical fixture frames.
         if self.measurements is None:
             data.pop('measurements', None)
+        if self.register_evidence is None:
+            data.pop('register_evidence', None)
         return data
 
     def observation(self):
