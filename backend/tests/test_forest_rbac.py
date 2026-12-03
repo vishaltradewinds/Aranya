@@ -17,6 +17,10 @@ EXPECTED = {
     'device:health:read': (0, 1, 2, 4),
     'measurement:read': (0, 1, 2, 5),
     'spatial:read': (0, 1, 2, 3, 4, 5),
+    'gateway:register-test': (4,),
+    'gateway:approve-test': (2,),
+    'gateway:revoke-test': (2,4),
+    'gateway:diagnostic-submit': (0,1,2),
     'device:activate': (),
     'statutory:approve': (),
 }
