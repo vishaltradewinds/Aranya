@@ -33,7 +33,7 @@ def test_float_response_and_provenance():
     assert result['measurement_response_sha256']==sha256(SAMPLE).hexdigest()
     for flag in ('request_context_authenticated','device_identity_verified','exact_firmware_verified',
         'measurement_freshness_verified','field_instrument_qualified','scientific_use_authorized',
-        'physical_activation_authorized'):
+        'physical_acceptance_verified','physical_activation_authorized'):
         assert result[flag] is False
 
 
@@ -41,6 +41,7 @@ def test_no_new_sample_not_zero():
     result=decode_fixture(**{**inputs(),'ready_response':WAIT,'measurement_response':None})
     assert result['status']=='NO_NEW_SAMPLE' and result['items']==[]
     assert result['measurement_response_sha256'] is None
+    assert result['physical_acceptance_verified'] is False
 
 
 @pytest.mark.parametrize('index,value',[(0,float('nan')),(1,float('inf')),(2,-1.0),
