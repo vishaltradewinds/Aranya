@@ -167,6 +167,46 @@ def prove_insert_boundary(c, private):
 
 
 
+READER_LOGIN='aranya_numeric_reader'
+
+
+def prove_reader_boundary(owner, private):
+    """Ordinary evidence consumer cannot write or become the trusted verifier."""
+    password=token_hex(24)
+    with owner.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:role',{'role':READER_LOGIN})==0,'Reader role exists')
+        c.exec_driver_sql(f"CREATE ROLE {READER_LOGIN} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f'GRANT CONNECT ON DATABASE aranya_lab TO {READER_LOGIN}')
+        c.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO {READER_LOGIN}')
+        c.exec_driver_sql(f'GRANT SELECT ON public.virtual_signed_events TO {READER_LOGIN}')
+        c.exec_driver_sql(f"CREATE POLICY {READER_LOGIN}_read ON public.virtual_signed_events FOR SELECT TO {READER_LOGIN} USING (key_id='{KEY}')")
+    db=create_engine(owner.url.set(username=READER_LOGIN,password=password),hide_parameters=True)
+    try:
+        with db.begin() as c:
+            check_runtime_role(c)
+            require(scalar(c,'SELECT session_user')==READER_LOGIN,'Wrong evidence reader')
+            require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events')==1,'Reader scope mismatch')
+            from .measurement_monitor import project
+            row=c.execute(text('SELECT sequence,payload_hex,signature_hex,payload_sha256,received_at,observation_id FROM public.virtual_signed_events')).mappings().one()
+            verified=project(row,{'operator':ACTOR,'device':'weather-01','pub':private.public_key().public_bytes_raw().hex()},
+                dict(org=ORG,unit=UNIT,set=SET,key=KEY,run='numeric-proof'))
+            require(len(verified['measurements'])==4,'Independent evidence validation failed')
+            for sql in (
+                f'SET ROLE {LOGIN}',
+                'SET ROLE aranya_lab',
+                'INSERT INTO public.virtual_signed_events SELECT * FROM public.virtual_signed_events WHERE false',
+                'UPDATE public.virtual_signed_events SET payload_hex=payload_hex WHERE false',
+                'DELETE FROM public.virtual_signed_events WHERE false',
+                'TRUNCATE public.virtual_signed_events',
+                'SELECT * FROM public.virtual_device_keys',
+            ):
+                expect_sqlstate(c,sql,'42501')
+        return 10
+    finally:
+        db.dispose()
+
+
 def run(owner):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -210,7 +250,8 @@ def run(owner):
             identity(c)
             require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events WHERE key_id=:key',{'key':KEY})==1,'Unexpected receipt count')
             require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events WHERE key_id=:key',{'key':OTHER_KEY})==0,'Decoy receipt created')
-        return {'native_numeric_checks':15,'structural_boundary_checks':structural_checks,'synthetic':True,'direct_sql_signature_verification':False,'production_role_installed':False}
+        reader_checks=prove_reader_boundary(owner,keys[KEY])
+        return {'reader_boundary_checks':reader_checks,'native_numeric_checks':15,'structural_boundary_checks':structural_checks,'synthetic':True,'direct_sql_signature_verification':False,'production_role_installed':False}
     finally:
         db.dispose()
 
