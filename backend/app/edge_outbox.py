@@ -102,6 +102,7 @@ class Outbox:
     def transaction(self):
         with closing(sqlite3.connect(self.path,timeout=10,isolation_level=None)) as db:
             db.execute('PRAGMA synchronous=FULL')
+            db.execute('PRAGMA foreign_keys=ON')
             db.execute('BEGIN IMMEDIATE')
             try:
                 yield db
@@ -223,7 +224,7 @@ class Outbox:
     def diagnostic_delivery_status(self):
         """Local counts only; not a fresh server authority check."""
         with self.transaction() as db:
-            count,ack,blocked=db.execute('SELECT count(*),count(receipt),count(blocked) FROM diagnostic_delivery').fetchone()
+            count,ack,blocked=db.execute('SELECT count(*),count(CASE WHEN blocked IS NULL THEN receipt END),count(blocked) FROM diagnostic_delivery').fetchone()
         return dict(staged=count,locally_acknowledged=ack,pending=count-ack,blocked=blocked,
             simulated=True,physical_activation_authorized=False)
 
