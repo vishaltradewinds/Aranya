@@ -81,7 +81,7 @@ def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
     """Immediate delivery; persistent delivery is provided by edge_outbox."""
     items = prepare_set(run=run, organization=organization, unit=unit, actor=actor, keys=keys, set_id=set_id)
     receipts = [validate_receipt(item, *send(item['path'],item['packet'])) for item in items]
-    return {'run': run, 'simulated': True, 'physical_activation_authorized': False, 'receipts': receipts}
+    return {'run':run,'simulated':True,'physical_activation_authorized':False,'receipts':receipts}
 
 
 class _NoRedirect(HTTPRedirectHandler):
