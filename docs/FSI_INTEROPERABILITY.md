@@ -60,3 +60,34 @@ feedback delivery is claimed. No networking or database writes occur.
 This module has no API route, persistent register, official schema adapter,
 live feed, geographic mapping, field response engine or outbound feedback.
 Real geographic data is intentionally excluded from this development batch.
+
+## FSI-02 — persistent synthetic register and assessment API
+Migration 0014 adds a default-deny per-set satellite grant (separate import and
+read flags) and a canonical source register keyed by organization, unit, ASU
+set and exact source SHA-256. The original bytes, submitting identity, first
+receipt time and alert count are retained. Same-byte replay returns the first
+receipt without inserting another row. Ordinary UPDATE/DELETE are blocked;
+PostgreSQL also blocks TRUNCATE. These guards do not prevent a privileged
+owner from altering the database. Different files can contain the same
+alert ID; cross-file identity and correction semantics are not yet defined.
+
+POST /api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment/satellite-fixtures
+accepts only the strict source_base64 field. Current role, review, spatial,
+unit, set and explicit import grant are checked in one transaction. All
+fixture positions must be within the synthetic unit envelope.
+
+The existing GET spatial-assessment route optionally takes fixture_sha256,
+radius (abstract grid units) and window_seconds; requires the separate
+read grant; rechecks the stored digest and row count and uses the existing
+server-assembled signed ground evidence. The comparison is additive to
+the existing assessment, not a new incident or decision. No raw source
+bytes are returned. Scope and envelope are revalidated; no historical
+position or official source verification is asserted. Import does not
+confer read authority or vice versa.
+
+Seven new integration cases passed on SQLite; the combined local isolated
+suite passed 224 tests and 143 RBAC subtests. Native CI runs the synthetic
+satellite API journey before recovery; the recovery manifest now includes
+24 tables and 14 guard triggers. Native results for this revision remain
+unverified until the run finishes. This is not production RLS, a source
+custody certification, a live FSI connector or a UI implementation.
