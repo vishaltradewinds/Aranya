@@ -104,6 +104,9 @@ class Outbox:
                 item=json.loads(body)
                 try:
                     status,receipt=send(item['path'],item['packet'])
+                except ReceiptError:
+                    db.execute("UPDATE pending SET blocked='TRANSPORT_INTEGRITY' WHERE id=?",(ident,))
+                    outcome='BLOCKED'; break
                 except (OSError,ValueError):
                     outcome='RETRY_LATER'; break
                 if type(status) is int and (status in (408,429) or 500<=status<=599):
