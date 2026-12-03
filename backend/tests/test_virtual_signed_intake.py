@@ -32,7 +32,7 @@ def lab(db):
 
 def client(db, simulation=True):
     app = FastAPI()
-    app.include_router(make_signed_router(db, simulation=simulation))
+    app.include_router(make_signed_router(db, simulation=simulation, legacy_fixture=True))
     app.include_router(make_observation_router(db, simulation=simulation))
     return TestClient(app)
 
