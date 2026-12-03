@@ -1,0 +1,155 @@
+"""Headless Chromium acceptance against the disposable native lab.
+No screenshots, traces, token logs, external sites or production credentials.
+"""
+import json
+import subprocess
+from playwright.sync_api import sync_playwright, expect
+
+WEB = 'http://127.0.0.1:3000/forest'
+API = 'http://127.0.0.1:8000'
+UNIT = 'synthetic-beat'
+BASE = '/api/v1/forest/units/' + UNIT
+
+
+def lab_tokens():
+    # Mint only short-lived tokens for the existing explicitly synthetic fixture.
+    script = """
+import json
+from sqlalchemy import text
+from app.db import RUNTIME,engine
+from app.auth import Principal,issue_token
+from app.lab_demo import USERS,ORG,require
+require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=='test','Isolated lab required')
+with engine.connect() as c:
+    require(tuple(c.execute(text('SELECT current_database(),current_user')).one())==('aranya_lab','aranya_lab'),'Wrong database')
+    for user,role in USERS.items():
+        require(c.execute(text('SELECT 1 FROM users WHERE id=:u AND organization_id=:o AND role=:r AND active=true'),dict(u=user,o=ORG,r=role.value)).first(),'Fixture missing')
+print(json.dumps({u:issue_token(Principal(u,ORG,r),expires_minutes=10) for u,r in USERS.items()}))
+"""
+    result = subprocess.run(['docker','compose','-f','compose.lab.yml','exec','-T','api','python','-c',script],
+                            capture_output=True,text=True,check=True,timeout=30)
+    tokens = json.loads(result.stdout)
+    if set(tokens) != {'field','it','reviewer'}:
+        raise RuntimeError('Unexpected fixture identities')
+    return tokens
+
+
+def connected(page, token, mode, unit=UNIT):
+    page.get_by_label('Unit identifier').fill(unit)
+    page.get_by_label('Lab access token').fill(token)
+    page.get_by_label('Workspace', exact=True).select_option(mode)
+    page.get_by_role('button',name='Connect',exact=True).click()
+    expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+
+
+def disconnected(page):
+    page.get_by_role('button',name='Disconnect',exact=True).click()
+    expect(page.get_by_label('Lab access token')).to_have_value('')
+    expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
+    expect(page.get_by_text('lab-weather-01',exact=False)).to_have_count(0)
+
+
+def device(page, role):
+    return page.get_by_text(role+' · lab-'+role,exact=True).locator('..')
+
+
+def assert_no_token_storage(page, tokens):
+    # Do not include token values in assertion failures.
+    found = page.evaluate("""tokens => {
+      const values = [...Object.values(localStorage), ...Object.values(sessionStorage), document.cookie];
+      return values.some(value => tokens.some(token => value.includes(token)));
+    }""",list(tokens.values()))
+    if found: raise RuntimeError('Credential persisted in browser storage')
+
+
+def run(page, tokens):
+    step = 'initial navigation'
+    try:
+        page.goto(WEB,wait_until='networkidle')
+        expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
+        step = 'wrong jurisdiction denied'
+        page.get_by_label('Unit identifier').fill('unassigned-beat')
+        page.get_by_label('Lab access token').fill(tokens['field'])
+        page.get_by_role('button',name='Connect',exact=True).click()
+        expect(page.get_by_text('Request denied or unavailable (HTTP 404)',exact=True)).to_be_visible()
+        expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
+        step = 'field measurement evidence'
+        connected(page,tokens['field'],'field')
+        expect(page.get_by_role('button',name='Register inactive device')).to_have_count(0)
+        expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
+        device(page,'weather-01').get_by_role('button',name='View measurements').click()
+        page.get_by_label('Telemetry run identifier').fill('acceptance')
+        page.get_by_role('button',name='Load verified page').click()
+        expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
+        expect(page.get_by_text('SYNTHETIC-WX-1',exact=False).first).to_be_visible()
+        expect(page.get_by_text('1 numeric frames in',exact=False)).to_be_visible()
+        assert_no_token_storage(page,tokens)
+        step = 'field dossier submission'
+        page.get_by_label('Unique request reference').fill('browser-acceptance')
+        page.get_by_label('Virtual site',exact=True).fill('VIRTUAL-BROWSER')
+        page.get_by_label('Purpose',exact=True).fill('Native browser acceptance only')
+        page.get_by_role('button',name='Create virtual dossier').click()
+        expect(page.get_by_text('Virtual dossier saved',exact=True)).to_be_visible()
+        page.get_by_role('button',name='Request review',exact=True).click()
+        expect(page.get_by_text('Review requested; dossier remains draft',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
+        expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
+        disconnected(page)
+        step = 'field cannot review'
+        connected(page,tokens['field'],'review')
+        expect(page.get_by_text('Dossier workspace unavailable or not granted.',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Ready for assessment')).to_have_count(0)
+        expect(page.get_by_role('button',name='Support synthetic signal')).to_have_count(0)
+        disconnected(page)
+        step = 'independent supervisory review and spatial scope'
+        connected(page,tokens['reviewer'],'review')
+        expect(page.get_by_text('Synthetic ASU-01 (asu-01) — x: 25, y: 60',exact=True)).to_be_visible()
+        page.get_by_label('Reason for next review decision').fill('Independent synthetic browser review')
+        page.get_by_role('button',name='Ready for assessment',exact=True).click()
+        expect(page.get_by_text('Synthetic review recorded',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Ready for assessment',exact=True)).to_have_count(0)
+        expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
+        disconnected(page)
+        step = 'IT revocation'
+        connected(page,tokens['it'],'equipment')
+        expect(page.get_by_role('button',name='View measurements')).to_have_count(0)
+        expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
+        device(page,'weather-01').get_by_role('button',name='Review revocation').click()
+        expect(page.get_by_role('heading',name='Confirm terminal revocation')).to_be_visible()
+        page.get_by_role('button',name='Confirm revocation',exact=True).click()
+        expect(page.get_by_text('Synthetic device decision recorded',exact=True)).to_be_visible()
+        expect(device(page,'weather-01').get_by_text('Credential: REVOKED',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
+        disconnected(page)
+        step = 'historical measurement after credential revocation'
+        connected(page,tokens['field'],'field')
+        device(page,'weather-01').get_by_role('button',name='View measurements').click()
+        page.get_by_label('Telemetry run identifier').fill('acceptance')
+        page.get_by_role('button',name='Load verified page').click()
+        expect(page.get_by_text('Credential: inactive.',exact=False)).to_be_visible()
+        expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
+        step = 'reload clears authorization'
+        page.reload(wait_until='networkidle')
+        expect(page.get_by_label('Lab access token')).to_have_value('')
+        expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
+        assert_no_token_storage(page,tokens)
+    except Exception:
+        # Deliberately omit raw browser exceptions, which may expose token inputs.
+        raise RuntimeError('Browser acceptance failed at: '+step) from None
+
+
+if __name__ == '__main__':
+    tokens=lab_tokens()
+    with sync_playwright() as p:
+        browser=p.chromium.launch(headless=True)
+        try:
+            context=browser.new_context(viewport={'width':390,'height':844})
+            page=context.new_page()
+            page.set_default_timeout(15000)
+            expect.set_options(timeout=15000)
+            run(page,tokens)
+            print('Native Chromium acceptance: field, review, IT, scope denial, historical evidence, session cleanup passed')
+        finally:
+            browser.close()
