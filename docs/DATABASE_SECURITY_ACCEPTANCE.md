@@ -83,3 +83,27 @@ decision records, correction workflows, permanent runtime RLS, migration
 owner separation and backup/restore remain separate gates. The new native
 probe requires the guard migration and rolls back its test changes; native
 MQTT acceptance must still pass with all guards installed.
+
+## I4 — actual restricted login read-path acceptance
+The native CI harness creates two ephemeral LOGIN roles with no ownership,
+superuser, BYPASSRLS or role/database creation privileges. Static tenant
+policies use the role rather than caller-writable session variables. The
+second fixture duplicates the first beat and set identifiers in a different
+tenant; the ten-table SELECT allowlist excludes legacy business tables.
+Each role authenticates directly through a separate NullPool engine (no
+SET ROLE from the owner connection). The same four existing read router
+factories are mounted in a temporary in-process FastAPI test application:
+context, ASU inventory, equipment workspace and device reception. Native SQL
+tests require denial of writes, truncation, DDL and role escalation.
+The harness removes its policies, roles and second tenant after the test.
+This requires a disposable owner-managed database and must not run on a
+managed or production database; an interrupted CI job discards the lab.
+
+This is a read-path experiment, not a changed credential for the running API.
+The restricted roles can directly read their tenant's allowed tables, not
+just the user's assigned sets; application RBAC remains necessary.
+Locking/write routes (including measurement and spatial assessment) and the
+full legacy application are intentionally excluded. A future runtime design
+must resolve write/lock privileges and trusted identity binding without
+granting role escalation or unrestricted grant writes. Native CI success is
+required to claim actual restricted login acceptance.
