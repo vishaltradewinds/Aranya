@@ -232,3 +232,66 @@ def test_existing_engineering_export_unchanged(lab):
     d=c.post(BASE,json=engineering_payload()).json()
     assert 'qualification' not in d['payload']
     assert 'qualification' not in c.get(BASE+'/'+d['id']+'/engineering-export').json()
+
+
+def diagnostic_payload():
+    from app.onvif_camera_profile import PROFILE
+    payload=qualification_payload()
+    candidate=payload['qualification_input']['candidates'][0]
+    candidate.update(manufacturer='Axis',model='AXIS Q1952-E',interface_profile=PROFILE)
+    payload['diagnostic_candidate_indices']=[0]
+    return payload
+
+
+def test_diagnostics_bound_to_candidate_and_export(lab):
+    from app.oem_interoperability import digest
+    _,_,c=lab;payload=diagnostic_payload()
+    r=c.post(BASE,json=payload);assert r.status_code==201,r.text
+    d=r.json();body=d['payload'];q=body['qualification'];diag=body['diagnostics']
+    assert diag['qualification_sha256']==q['declaration_sha256']
+    assert diag['engineering_input_sha256']==body['engineering']['input_sha256']
+    assert diag['candidate_links'][0]['candidate_sha256']==digest(q['declaration']['candidates'][0])
+    assert diag['physical_units_tested']==0 and diag['actual_candidate_capture'] is False
+    assert diag['manifest']['results'][0]['diagnostic_status']=='FIXTURE_DECODED'
+    assert diag['manifest']['review_required'] is True
+    assert diag['diagnostics_sha256']==digest({k:v for k,v in diag.items() if k!='diagnostics_sha256'})
+    assert c.post(BASE,json=payload).status_code==200
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').json()['diagnostics']==diag
+
+
+@pytest.mark.parametrize('mutation',['wrong_model','wrong_profile','unverified_basis','duplicate','out_of_range','bool','no_qualification','forged_result'])
+def test_diagnostic_selection_rejects_invalid_inputs(lab,mutation):
+    e,_,c=lab;payload=diagnostic_payload()
+    q=payload['qualification_input']
+    if mutation=='wrong_model':q['candidates'][0]['model']='Other camera'
+    elif mutation=='wrong_profile':q['candidates'][0]['interface_profile']='UNKNOWN/1'
+    elif mutation=='unverified_basis':q['basis']='UNVERIFIED_DECLARATION'
+    elif mutation=='duplicate':payload['diagnostic_candidate_indices']=[0,0]
+    elif mutation=='out_of_range':payload['diagnostic_candidate_indices']=[1]
+    elif mutation=='bool':payload['diagnostic_candidate_indices']=[True]
+    elif mutation=='no_qualification':del payload['qualification_input']
+    else:payload['diagnostics']={'physical_units_tested':1}
+    assert c.post(BASE,json=payload).status_code==422
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==0
+
+
+def test_diagnostic_tampering_detected_even_after_outer_digest_recalculated(lab):
+    import json,hashlib
+    e,_,c=lab
+    d=c.post(BASE,json=diagnostic_payload()).json()
+    body=d['payload'];body['diagnostics']['physical_units_tested']=1
+    raw=json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+    with e.begin() as db:
+        db.execute(text('UPDATE forest_deployment_dossiers SET payload=:p,digest=:d'),
+            dict(p=raw,d=hashlib.sha256(raw.encode()).hexdigest()))
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==409
+
+
+def test_all_server_owned_profile_fixtures():
+    from app.dossier_diagnostics import fixture_arguments
+    from app.oem_interoperability import PROFILES,evaluate_set
+    result=evaluate_set([dict(profile=key,equipment_function=p.function,arguments=fixture_arguments(key))
+        for key,p in PROFILES.items()])
+    assert result['missing_profile_functions']==[]
+    assert result['review_required'] is False
+    assert result['physical_acceptance_verified'] is False
