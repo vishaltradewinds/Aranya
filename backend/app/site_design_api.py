@@ -6,6 +6,7 @@ from .forest_rbac import role_permits
 from .deployment_dossier import _AUTH
 from .hierarchy_bom import SiteDesign,site_design
 from .design_snapshot import input_digest
+from .oem_interoperability import catalog
 
 def make_site_design_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/site-design',tags=['synthetic-site-design'])
@@ -32,5 +33,5 @@ def make_site_design_router(engine, *, simulation: bool):
                 raise HTTPException(404,'Site planning context not found')
             result=site_design(payload)
             return {**result,'unit_id':unit_id,'input_sha256':input_digest(payload,params['org'],unit_id,params['actor']),
-                    'simulated':True,'persisted':False}
+                    'simulated':True,'persisted':False,'offline_interoperability':catalog()}
     return router
