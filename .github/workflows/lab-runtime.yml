@@ -54,6 +54,10 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
       - name: Native evidence mutation protection and rollback
         run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
+      - name: Actual restricted database login and read-router acceptance
+        run: |
+          docker compose -f compose.lab.yml exec -T api python -m pip install --no-cache-dir httpx==0.28.1
+          docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
       - name: Install isolated Chromium acceptance tools
         run: |
           python3 -m venv "$RUNNER_TEMP/aranya-browser"
