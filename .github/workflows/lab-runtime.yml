@@ -74,6 +74,8 @@ jobs:
           "$RUNNER_TEMP/aranya-browser/bin/python" -m playwright install --with-deps chromium
       - name: Native browser departmental workflow acceptance
         run: "$RUNNER_TEMP/aranya-browser/bin/python frontend/tests/forest_browser.py"
+      - name: Restricted ASU numeric telemetry acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
