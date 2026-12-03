@@ -20,6 +20,7 @@ FOREST_ROLE_ACTIONS = MappingProxyType({
     'device:revoke-test': frozenset({'FOREST_IT', 'FOREST_SUPERVISOR'}),
     'device:health:read': _FIELD | frozenset({'FOREST_IT'}),
     'measurement:read': _FIELD | frozenset({'FOREST_SCIENCE'}),
+    'spatial:read': _FIELD | frozenset({'FOREST_IT', 'FOREST_SCIENCE', 'FOREST_HEADQUARTERS'}),
     'device:activate': frozenset(),
     'statutory:approve': frozenset(),
 })
