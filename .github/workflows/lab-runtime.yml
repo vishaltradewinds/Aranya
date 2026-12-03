@@ -37,7 +37,7 @@ jobs:
           docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps migrate
-          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0013_evidence_guards'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0014_satellite_fixtures'
           test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
       - name: API and frontend startup
         run: |
@@ -59,6 +59,8 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -m pip install --no-cache-dir httpx==0.28.1
           docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
+      - name: Native synthetic satellite evidence acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.fsi_acceptance
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
