@@ -163,3 +163,72 @@ def test_legacy_dossier_export_not_found(lab):
     _,_,c=lab;d=create(c)
     assert 'engineering' not in d['payload']
     assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==404
+
+
+def qualification_payload():
+    data=engineering_payload()
+    data['qualification_input']={'basis':'SYNTHETIC_SCENARIO','candidates':[
+        {'function':'EQ01','manufacturer':'Synthetic OEM','model':'VIRTUAL-CAMERA','sku':'FIXTURE-01',
+         'firmware':'fixture-v1','quantity':1,'acquisition':'NEW_CANDIDATE',
+         'interface_profile':'SYNTHETIC-READ-ONLY','evidence':[
+             {'kind':'MANUAL','reference':'fixture://manual','revision':'1','source_date':'2026-12-03',
+              'document_sha256':'a'*64}]}
+    ]}
+    return data
+
+
+def test_oem_declaration_reconciles_and_exports(lab):
+    _,_,c=lab;payload=qualification_payload()
+    r=c.post(BASE,json=payload);assert r.status_code==201,r.text
+    d=r.json();q=d['payload']['qualification']
+    assert q['contract']=='ARANYA-ASU-OEM-EVIDENCE/1'
+    assert q['engineering_input_sha256']==d['payload']['engineering']['input_sha256']
+    assert q['coverage'][0]==dict(function='EQ01',required=2,declared_existing=0,declared_new=1,unallocated=1)
+    assert len(q['coverage'])==14
+    assert q['qualification_status']=='HOLD_UNVERIFIED'
+    for key in ('document_bytes_verified','certifications_verified','commercial_terms_verified','physical_acceptance_verified','physical_activation_authorized'):
+        assert q[key] is False
+    assert q['procurement_authorized_inr']==0
+    assert c.post(BASE,json=payload).status_code==200
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').json()['qualification']==q
+    payload['qualification_input']['candidates'][0]['firmware']='fixture-v2'
+    assert c.post(BASE,json=payload).status_code==409
+
+
+@pytest.mark.parametrize('mutation',['quantity','zero_function','duplicate_candidate','applicability','invalid_date',
+    'forged_certificate','forged_approval','missing_design','duplicate_evidence','bad_hash'])
+def test_oem_declaration_rejects_invalid_claims(lab,mutation):
+    e,_,c=lab;payload=qualification_payload()
+    q=payload['qualification_input'];candidate=q['candidates'][0]
+    if mutation=='quantity':candidate['quantity']=2
+    elif mutation=='zero_function':candidate['function']='EQ02'
+    elif mutation=='duplicate_candidate':q['candidates'].append(candidate.copy())
+    elif mutation=='applicability':candidate['certification_applicability']='DECLARED_APPLICABLE'
+    elif mutation=='invalid_date':candidate['evidence'][0]['source_date']='2026-02-30'
+    elif mutation=='forged_certificate':candidate['certifications_verified']=True
+    elif mutation=='forged_approval':q['physical_activation_authorized']=True
+    elif mutation=='missing_design':
+        del payload['engineering_input'];del payload['engineering_input_sha256']
+    elif mutation=='duplicate_evidence':candidate['evidence'].append(candidate['evidence'][0].copy())
+    else:candidate['evidence'][0]['document_sha256']='not-a-digest'
+    assert c.post(BASE,json=payload).status_code==422
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==0
+
+
+def test_oem_export_rejects_rehashed_outer_envelope(lab):
+    import json,hashlib
+    e,_,c=lab
+    d=c.post(BASE,json=qualification_payload()).json()
+    body=d['payload'];body['qualification']['certifications_verified']=True
+    raw=json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+    with e.begin() as db:
+        db.execute(text('UPDATE forest_deployment_dossiers SET payload=:p,digest=:d'),
+            dict(p=raw,d=hashlib.sha256(raw.encode()).hexdigest()))
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==409
+
+
+def test_existing_engineering_export_unchanged(lab):
+    _,_,c=lab
+    d=c.post(BASE,json=engineering_payload()).json()
+    assert 'qualification' not in d['payload']
+    assert 'qualification' not in c.get(BASE+'/'+d['id']+'/engineering-export').json()
