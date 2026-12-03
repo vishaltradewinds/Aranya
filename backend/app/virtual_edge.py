@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from .virtual_lab import scenario
+from .edge_adapter import ScenarioSource, checked_frames
 
 DOMAIN = b'ARANYA/virtual-telemetry/v1\x00'
 SET_DOMAIN = b'ARANYA/virtual-telemetry/v2\x00'
@@ -29,7 +29,7 @@ class ReceiptError(RuntimeError):
     pass
 
 
-def prepare_set(*, run, organization, unit, actor, keys, set_id=None):
+def prepare_set(*, run, organization, unit, actor, keys, set_id=None, source=None):
     """Produce signed frames without performing any network I/O."""
     if any(not isinstance(v, str) or not 1 <= len(v) <= 40 or v.strip() != v
            for v in (organization, unit, actor)) or not re.fullmatch(r'[A-Za-z0-9_-]+', unit):
@@ -40,7 +40,7 @@ def prepare_set(*, run, organization, unit, actor, keys, set_id=None):
         raise ValueError('Each virtual device needs a distinct key')
     if set_id is not None and not re.fullmatch(r'[A-Za-z0-9_-]{1,36}', set_id):
         raise ValueError('Invalid set identifier')
-    frames = scenario(run)
+    frames = checked_frames(run, (ScenarioSource() if source is None else source).read(run))
     path = f'/api/v1/virtual-lab/units/{quote(unit, safe="")}/telemetry'
     prepared = []
     for frame in frames:
