@@ -18,7 +18,8 @@ const api = process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
 
 async function call<T>(session: Session, path: string, body?: object): Promise<T> {
   const url = new URL(api)
-  if (!(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.protocol === "https:")) {
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  if (!(url.protocol === "https:" || (loopback && url.protocol === "http:")) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     throw new Error("Lab API must use HTTPS or loopback")
   }
   const response = await fetch(`${api.replace(/\/$/, "")}${path}`, {
@@ -96,6 +97,7 @@ export default function ForestWorkspace() {
     const s: Session = { token: token.trim(), unit: unit.trim(), mode }
     try {
       const c = await call<Context>(s, forestPath(s) + "/context")
+      if (c.id !== s.unit || typeof c.name !== "string" || typeof c.kind !== "string") throw new Error("Unexpected jurisdiction response")
       setContext(c); setSession(s); setToken(""); await refresh(s)
     } catch (e) { setErrors([e instanceof Error ? e.message : "Connection failed"]) }
     finally { setBusy(false) }
@@ -103,12 +105,17 @@ export default function ForestWorkspace() {
   async function action(path: string, body: object, success: string) {
     if (!session || busy) return
     setBusy(true); setNotice(""); setErrors([])
-    try { await call(session, path, body); setNotice(success); await refresh(session) }
+    try {
+      const receipt = await call<{simulated?: boolean; physical_activation_authorized?: boolean; operational_incident?: boolean}>(session, path, body)
+      const wildfire = path.startsWith(wildPath(session) + "/observations/")
+      if (!receipt || receipt.simulated !== true || (wildfire ? receipt.operational_incident !== false : receipt.physical_activation_authorized !== false)) throw new Error("Unexpected mutation receipt; refresh and verify the recorded state")
+      setNotice(success); setReason(""); await refresh(session)
+    }
     catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
     finally { setBusy(false) }
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setErrors([]); setNotice("")
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice("")
   }
   return <main className={styles.shell}>
     <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
@@ -142,7 +149,7 @@ export default function ForestWorkspace() {
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
         {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
           <label>Unique request reference<input required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
-          <label>Virtual site<input required pattern="VIRTUAL-[A-Za-z0-9_-]+" maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
+          <label>Virtual site<input required pattern="VIRTUAL-[A-Za-z0-9_\-]+" maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
           <label>Purpose<textarea required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
           <label>Virtual set count<input required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
           <button disabled={busy}>Create virtual dossier</button>
