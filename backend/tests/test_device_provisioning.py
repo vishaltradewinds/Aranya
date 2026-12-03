@@ -20,7 +20,6 @@ def headers(user,role,org='org'):
 @pytest.fixture
 def lab(multi):
     engine,_,_,_,_,field=multi
-    migrate(engine,'0010_device_provisioning')
     with engine.begin() as c:
         for sql in ("INSERT INTO users VALUES ('it','org','FOREST_IT',true)",
                     "INSERT INTO forest_context_grants VALUES ('org','beat','it',true)",
