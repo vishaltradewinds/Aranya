@@ -39,3 +39,20 @@ def test_restricted_write_beat_scope(table):
         for statement in policies:
             if 'WITH CHECK' in statement:
                 assert f"{column} = '{UNIT}'" in statement.split('WITH CHECK',1)[1]
+
+
+def test_actor_bound_policies_separate_dossier_and_review_writes():
+    from app.restricted_runtime_probe import actor_policy_sql, ACTOR_LOGINS, FIELD, REVIEWER
+    field,reviewer=ACTOR_LOGINS
+    f='\n'.join(actor_policy_sql(field))
+    r='\n'.join(actor_policy_sql(reviewer))
+    assert f"submitted_by='{FIELD}'" in f and 'review_requested_at IS NULL' in f
+    assert 'GRANT INSERT ON public.forest_deployment_dossiers' in f
+    assert 'public.forest_dossier_reviews' not in f
+    assert f"reviewed_by='{REVIEWER}'" in r and f"d.submitted_by<>'{REVIEWER}'" in r
+    assert 'd.digest=forest_dossier_reviews.digest' in r
+    assert 'GRANT SELECT, INSERT ON public.forest_dossier_reviews' in r
+    assert 'GRANT INSERT ON public.forest_deployment_dossiers' not in r
+    assert all('current_setting' not in s and 'SET ROLE' not in s for s in (f,r))
+    with pytest.raises(ValueError):
+        actor_policy_sql('untrusted-login')
