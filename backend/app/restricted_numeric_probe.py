@@ -207,6 +207,128 @@ def prove_reader_boundary(owner, private):
         db.dispose()
 
 
+VERIFIER_LOGIN='aranya_numeric_verifier'
+ATTESTATIONS='numeric_probe_attestations'
+
+
+def attest_packet(connection, envelope, public_key):
+    """Independent fixture verifier; only its role can write attestations."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    raw=bytes.fromhex(envelope['payload_hex'])
+    payload=SetSignedPayload.model_validate_json(raw)
+    if (raw!=payload.canonical() or
+        (payload.organization_id,payload.unit_id,payload.set_id,payload.actor_id,payload.key_id,payload.frame.device)
+        !=(ORG,UNIT,SET,ACTOR,KEY,'weather-01') or
+        payload.frame.measurements is None or payload.frame.observation() is not None):
+        raise ValueError('Attestation scope mismatch')
+    Ed25519PublicKey.from_public_bytes(public_key).verify(bytes.fromhex(envelope['signature_hex']),SET_DOMAIN+raw)
+    params=dict(key=KEY,run=payload.frame.run,seq=payload.frame.sequence,raw=raw.hex(),
+                sig=envelope['signature_hex'],digest=sha256(raw).hexdigest())
+    connection.execute(text(f"""INSERT INTO public.{ATTESTATIONS}
+        (key_id,run,sequence,payload_hex,signature_hex,payload_sha256)
+        VALUES (:key,:run,:seq,:raw,:sig,:digest)
+        ON CONFLICT (key_id,run,sequence) DO NOTHING"""),params)
+    record=connection.execute(text(f"""SELECT payload_hex,signature_hex,payload_sha256
+        FROM public.{ATTESTATIONS} WHERE key_id=:key AND run=:run AND sequence=:seq"""),params).one()
+    require(tuple(record)==(params['raw'],params['sig'],params['digest']),'Attestation identity conflict')
+
+
+def prove_mediated_write(owner, writer, client, path, headers, keys):
+    """Constrain the existing writer with a separately authenticated verifier.
+
+    This disposable proof protects against compromise of the numeric writer
+    alone, not compromise of the verifier, DB owner or both credentials.
+    """
+    from cryptography.exceptions import InvalidSignature
+    password=token_hex(24)
+    with owner.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:role',{'role':VERIFIER_LOGIN})==0,'Verifier exists')
+        require(scalar(c,'SELECT to_regclass(:name) IS NULL',{'name':'public.'+ATTESTATIONS}),'Attestation fixture exists')
+        c.exec_driver_sql(f"CREATE ROLE {VERIFIER_LOGIN} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f'GRANT CONNECT ON DATABASE aranya_lab TO {VERIFIER_LOGIN}')
+        c.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO {VERIFIER_LOGIN}')
+        c.exec_driver_sql(f"""CREATE TABLE public.{ATTESTATIONS} (
+            key_id varchar(36) NOT NULL REFERENCES public.virtual_device_keys(id),
+            run varchar(20) NOT NULL, sequence integer NOT NULL,
+            payload_hex text NOT NULL, signature_hex varchar(128) NOT NULL,
+            payload_sha256 varchar(64) NOT NULL,
+            PRIMARY KEY (key_id,run,sequence),
+            CHECK (key_id='{KEY}'), CHECK (sequence BETWEEN 1 AND 10000))""")
+        c.exec_driver_sql(f'REVOKE ALL ON public.{ATTESTATIONS} FROM PUBLIC')
+        c.exec_driver_sql(f'GRANT SELECT ON public.{ATTESTATIONS} TO {LOGIN}')
+        c.exec_driver_sql(f'GRANT SELECT, INSERT ON public.{ATTESTATIONS} TO {VERIFIER_LOGIN}')
+        c.exec_driver_sql(f"""CREATE POLICY {LOGIN}_attested ON public.virtual_signed_events
+            AS RESTRICTIVE FOR INSERT TO {LOGIN} WITH CHECK (EXISTS (
+                SELECT 1 FROM public.{ATTESTATIONS} a
+                WHERE (a.key_id,a.run,a.sequence)=(virtual_signed_events.key_id,virtual_signed_events.run,virtual_signed_events.sequence)
+                AND a.payload_hex=virtual_signed_events.payload_hex
+                AND a.signature_hex=virtual_signed_events.signature_hex
+                AND a.payload_sha256=virtual_signed_events.payload_sha256))""")
+        # Restore only the exact synthetic grant revoked by the preceding probe.
+        require(c.execute(text("""UPDATE public.forest_asu_set_grants SET active=true
+            WHERE organization_id=:org AND unit_id=:unit AND set_id=:set AND user_id=:actor AND active=false"""),
+            dict(org=ORG,unit=UNIT,set=SET,actor=ACTOR)).rowcount==1,'Fixture restoration failed')
+    verifier=create_engine(owner.url.set(username=VERIFIER_LOGIN,password=password),hide_parameters=True)
+    checks=0
+    try:
+        envelope,checksum=packet(KEY,SET,keys[KEY],2)
+        public=keys[KEY].public_key().public_bytes_raw()
+        params=dict(key=KEY,run='numeric-proof',seq=2,raw=envelope['payload_hex'],
+                    sig=envelope['signature_hex'],digest=checksum,received=datetime.now(timezone.utc).isoformat())
+        from sqlalchemy.exc import DBAPIError
+        insert=text("""INSERT INTO public.virtual_signed_events
+            (key_id,run,sequence,payload_hex,signature_hex,payload_sha256,received_at)
+            VALUES (:key,:run,:seq,:raw,:sig,:digest,:received)""")
+        def denied(c,values):
+            sp=c.begin_nested()
+            try:
+                c.execute(insert,values)
+            except DBAPIError as exc:
+                sp.rollback()
+                require(getattr(exc.orig,'sqlstate',None)=='42501','Unexpected mediated-write rejection')
+            else:
+                sp.rollback()
+                raise RuntimeError('Unattested receipt accepted')
+        with writer.begin() as c:
+            denied(c,params)
+            expect_sqlstate(c,f'INSERT INTO public.{ATTESTATIONS} SELECT * FROM public.{ATTESTATIONS} WHERE false','42501')
+            expect_sqlstate(c,f'UPDATE public.{ATTESTATIONS} SET payload_sha256=payload_sha256 WHERE false','42501')
+            expect_sqlstate(c,f'SET ROLE {VERIFIER_LOGIN}','42501')
+            checks+=4
+        with verifier.begin() as c:
+            check_runtime_role(c)
+            try:
+                attest_packet(c,{**envelope,'signature_hex':'0'*128},public)
+            except InvalidSignature:
+                checks+=1
+            else:
+                raise RuntimeError('Verifier accepted forged signature')
+            attest_packet(c,envelope,public)
+            attest_packet(c,envelope,public)
+            require(scalar(c,f'SELECT count(*) FROM public.{ATTESTATIONS}')==1,'Attestation replay mismatch')
+            expect_sqlstate(c,'INSERT INTO public.virtual_signed_events SELECT * FROM public.virtual_signed_events WHERE false','42501')
+            expect_sqlstate(c,f'SET ROLE {LOGIN}','42501')
+            expect_sqlstate(c,f'DELETE FROM public.{ATTESTATIONS} WHERE false','42501')
+            checks+=4
+        with writer.begin() as c:
+            denied(c,{**params,'sig':'0'*128})
+            denied(c,{**params,'seq':3})
+            checks+=2
+        result=client.post(path,json=envelope,headers=headers)
+        require(result.status_code==201 and result.json()['payload_sha256']==checksum,'Attested receipt rejected')
+        require(client.post(path,json=envelope,headers=headers).status_code==200,'Attested replay rejected')
+        checks+=2
+        with owner.begin() as c:
+            identity(c)
+            require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events WHERE key_id=:key',{'key':KEY})==2,'Mediated receipt count mismatch')
+            require(scalar(c,f'SELECT count(*) FROM public.{ATTESTATIONS}')==1,'Attestation count mismatch')
+            checks+=2
+        return checks
+    finally:
+        verifier.dispose()
+
+
 def run(owner):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -251,7 +373,9 @@ def run(owner):
             require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events WHERE key_id=:key',{'key':KEY})==1,'Unexpected receipt count')
             require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events WHERE key_id=:key',{'key':OTHER_KEY})==0,'Decoy receipt created')
         reader_checks=prove_reader_boundary(owner,keys[KEY])
-        return {'reader_boundary_checks':reader_checks,'native_numeric_checks':15,'structural_boundary_checks':structural_checks,'synthetic':True,'direct_sql_signature_verification':False,'production_role_installed':False}
+        with TestClient(app) as client:
+            mediated_checks=prove_mediated_write(owner,db,client,path,headers,keys)
+        return {'mediated_write_checks':mediated_checks,'reader_boundary_checks':reader_checks,'native_numeric_checks':15,'structural_boundary_checks':structural_checks,'synthetic':True,'direct_sql_signature_verification':False,'production_role_installed':False}
     finally:
         db.dispose()
 
