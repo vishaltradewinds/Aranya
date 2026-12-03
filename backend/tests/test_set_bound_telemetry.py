@@ -47,6 +47,8 @@ def multi(system):
             c.execute(text("INSERT INTO forest_asu_set_grants VALUES ('org','beat',:s,'field',true)"),{'s':s})
             for device,key in devices.items():
                 c.execute(text("INSERT INTO virtual_device_keys(id,organization_id,unit_id,actor_id,device,public_key_hex,active,set_id) VALUES (:key,'org','beat','field',:d,:pub,true,:s)"),dict(key=key.key_id,d=device,pub=key.private_key.public_key().public_bytes_raw().hex(),s=s))
+    migrate(engine, '0010_device_provisioning')
+    migrate(engine, '0011_device_reception')
     app=FastAPI();app.include_router(make_signed_router(engine,simulation=True))
     with TestClient(app) as client:
         yield engine,client,legacy,keys,old_keys,field
