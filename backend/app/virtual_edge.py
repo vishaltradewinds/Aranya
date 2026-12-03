@@ -29,12 +29,8 @@ class ReceiptError(RuntimeError):
     pass
 
 
-def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
-    """Send deterministic frames through the signed intake contract.
-
-    send(path, packet) returns (HTTP status, decoded JSON). On failure stop;
-    retry the identical run and key mapping to replay committed receipts.
-    """
+def prepare_set(*, run, organization, unit, actor, keys, set_id=None):
+    """Produce signed frames without performing any network I/O."""
     if any(not isinstance(v, str) or not 1 <= len(v) <= 40 or v.strip() != v
            for v in (organization, unit, actor)) or not re.fullmatch(r'[A-Za-z0-9_-]+', unit):
         raise ValueError('Invalid virtual scope')
@@ -46,7 +42,7 @@ def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
         raise ValueError('Invalid set identifier')
     frames = scenario(run)
     path = f'/api/v1/virtual-lab/units/{quote(unit, safe="")}/telemetry'
-    receipts = []
+    prepared = []
     for frame in frames:
         key = keys[frame.device]
         data = {'organization_id': organization, 'unit_id': unit, 'actor_id': actor,
@@ -56,23 +52,35 @@ def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
         raw = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
         digest = hashlib.sha256(raw).hexdigest()
         packet = {'payload_hex': raw.hex(), 'signature_hex': key.private_key.sign((DOMAIN if set_id is None else SET_DOMAIN) + raw).hex()}
-        status, receipt = send(path, packet)
         expected = 'OBSERVATION_ONLY' if frame.observation() else 'TELEMETRY_ONLY'
-        if (status not in (200, 201) or not isinstance(receipt, dict)
-                or receipt.get('simulated') is not True or receipt.get('payload_sha256') != digest
-                or receipt.get('status') != expected or 'observation_id' not in receipt):
-            raise ReceiptError(f'Frame {frame.sequence} not acknowledged (HTTP {status})')
-        obs = receipt['observation_id']
-        if expected == 'OBSERVATION_ONLY':
-            try:
-                if str(UUID(obs)) != obs:
-                    raise ValueError('Noncanonical UUID')
-            except (ValueError, TypeError, AttributeError):
-                raise ReceiptError(f'Frame {frame.sequence} missing valid observation receipt') from None
-        elif obs is not None:
-            raise ReceiptError(f'Frame {frame.sequence} unexpected observation')
-        receipts.append({'device': frame.device, 'sequence': frame.sequence, 'http_status': status,
-                         'payload_sha256': digest, 'observation_id': obs, 'status': expected})
+        prepared.append({'path':path,'packet':packet,'key_id':key.key_id,'run':run,
+                         'device':frame.device,'sequence':frame.sequence,'digest':digest,'expected':expected})
+    return prepared
+
+
+def validate_receipt(item, status, receipt):
+    expected = item['expected']
+    if (status not in (200, 201) or not isinstance(receipt, dict)
+            or receipt.get('simulated') is not True or receipt.get('payload_sha256') != item['digest']
+            or receipt.get('status') != expected or 'observation_id' not in receipt):
+        raise ReceiptError(f"Frame {item['sequence']} not acknowledged (HTTP {status})")
+    obs = receipt['observation_id']
+    if expected == 'OBSERVATION_ONLY':
+        try:
+            if str(UUID(obs)) != obs:
+                raise ValueError('Noncanonical UUID')
+        except (ValueError, TypeError, AttributeError):
+            raise ReceiptError(f"Frame {item['sequence']} missing valid observation receipt") from None
+    elif obs is not None:
+        raise ReceiptError(f"Frame {item['sequence']} unexpected observation")
+    return {'device':item['device'],'sequence':item['sequence'],'http_status':status,
+            'payload_sha256':item['digest'],'observation_id':obs,'status':expected}
+
+
+def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
+    """Immediate delivery; persistent delivery is provided by edge_outbox."""
+    items = prepare_set(run=run, organization=organization, unit=unit, actor=actor, keys=keys, set_id=set_id)
+    receipts = [validate_receipt(item, *send(item['path'],item['packet'])) for item in items]
     return {'run': run, 'simulated': True, 'physical_activation_authorized': False, 'receipts': receipts}
 
 
