@@ -4,9 +4,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
-from .auth import Principal, Role, current_forest_principal
+from .auth import Principal, current_forest_principal
+from .forest_rbac import role_permits
 
-_ROLES = {Role.FOREST_SUPERVISOR, Role.FOREST_CONTROL_ROOM}
 _AUTHORITY = '''SELECT 1 FROM forest_review_grants r
 JOIN forest_context_grants g ON g.organization_id=r.organization_id AND g.unit_id=r.unit_id AND g.user_id=r.user_id
 JOIN forest_units f ON f.organization_id=r.organization_id AND f.id=r.unit_id
@@ -29,7 +29,7 @@ def make_review_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/wildfire', tags=['wildfire-review'])
 
     def params(principal, unit):
-        if not simulation or principal.role not in _ROLES:
+        if not simulation or not role_permits(principal.role, 'wildfire:review'):
             raise HTTPException(403, 'Simulated review not permitted')
         return dict(org=principal.organization_id, unit=unit, actor=principal.user_id, role=principal.role.value)
 
