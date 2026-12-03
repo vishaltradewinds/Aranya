@@ -5,12 +5,16 @@ const kinds=["CATALOGUE","MANUAL","INTERFACE_PROFILE","CERTIFICATE","CALIBRATION
 type Evidence={kind:typeof kinds[number];reference:string;revision:string;source_date:string;document_sha256:string|null}
 type Candidate={function:string;manufacturer:string;model:string;sku:string|null;firmware:string|null;origin_declaration:string|null;quantity:number;acquisition:"EXISTING_ASSET"|"NEW_CANDIDATE";interface_profile:string|null;certification_applicability:"UNKNOWN"|"DECLARED_APPLICABLE"|"DECLARED_NOT_APPLICABLE";applicability_reason:string|null;evidence:Evidence[]}
 export type Qualification={basis:"SYNTHETIC_SCENARIO"|"UNVERIFIED_DECLARATION";candidates:Candidate[]}
+export type OfflineCatalog={contract:string;physical_activation_authorized:boolean;profiles:{profile:string;equipment_function:string;manufacturer:string;model:string;interface:string;component_only:boolean;physical_acceptance_verified:boolean}[]}
+export function eligibleDiagnostic(candidate:Candidate,catalog:OfflineCatalog){
+  return catalog.profiles.some(p=>p.physical_acceptance_verified===false&&p.equipment_function===candidate.function&&p.profile===candidate.interface_profile&&p.manufacturer.toLowerCase()===candidate.manufacturer.trim().toLowerCase()&&p.model.toLowerCase()===candidate.model.trim().toLowerCase())
+}
 type DesignRow={function:string;quantity:number|null;existing_quantity:number|null;new_quantity:number|null}
 const fields=[["manufacturer","Manufacturer",true],["model","Exact model",true],["sku","Exact SKU",false],["firmware","Firmware version",false],["origin_declaration","Country / origin declaration",false],["interface_profile","Interface profile reference",false]] as const
 const emptyEvidence=():Evidence=>({kind:"MANUAL",reference:"",revision:"",source_date:"",document_sha256:null})
 const newCandidate=(row:DesignRow):Candidate=>({function:row.function,manufacturer:"",model:"",sku:null,firmware:null,origin_declaration:null,quantity:1,acquisition:(row.new_quantity??0)>0?"NEW_CANDIDATE":"EXISTING_ASSET",interface_profile:null,certification_applicability:"UNKNOWN",applicability_reason:null,evidence:[]})
 
-export default function QualificationEditor({rows,value,onChange}:{rows:DesignRow[];value:Qualification;onChange:(value:Qualification)=>void}){
+export default function QualificationEditor({rows,value,onChange,catalog}:{rows:DesignRow[];value:Qualification;onChange:(value:Qualification)=>void;catalog:OfflineCatalog}){
   const eligible=rows.filter(r=>r.quantity!==null&&r.quantity>0)
   const update=(i:number,patch:Partial<Candidate>)=>onChange({...value,candidates:value.candidates.map((x,j)=>j===i?{...x,...patch}:x)})
   return <details aria-label="OEM qualification declarations">
@@ -29,6 +33,7 @@ export default function QualificationEditor({rows,value,onChange}:{rows:DesignRo
         <label>Candidate quantity<input required type="number" min={1} max={Math.max(0,capacity)} step={1} value={Number.isFinite(candidate.quantity)?candidate.quantity:""} onChange={e=>update(i,{quantity:e.target.value===""?NaN:Number(e.target.value)})}/></label>
         <p>Remaining allocation for this candidate: {Math.max(0,capacity)}.</p>
         {fields.map(([key,label,required])=><label key={key}>{label}<input required={required} maxLength={120} value={candidate[key]??""} onChange={e=>update(i,{[key]:required?e.target.value:e.target.value||null})}/></label>)}
+        {catalog.profiles.filter(p=>p.equipment_function===candidate.function&&p.physical_acceptance_verified===false).map(p=><div key={p.profile}><p>{p.manufacturer} {p.model} · {p.interface}{p.component_only?" · Component only":""}</p><button type="button" onClick={()=>update(i,{manufacturer:p.manufacturer,model:p.model,interface_profile:p.profile,sku:null,firmware:null,evidence:[],origin_declaration:null,certification_applicability:"UNKNOWN",applicability_reason:null})}>Use documented offline profile</button></div>)}
         <label>Certification applicability<select value={candidate.certification_applicability} onChange={e=>update(i,{certification_applicability:e.target.value as Candidate["certification_applicability"]})}><option value="UNKNOWN">Unknown</option><option value="DECLARED_APPLICABLE">Declared applicable</option><option value="DECLARED_NOT_APPLICABLE">Declared not applicable</option></select></label>
         <label>Applicability reason<textarea required={candidate.certification_applicability!=="UNKNOWN"} maxLength={300} value={candidate.applicability_reason??""} onChange={e=>update(i,{applicability_reason:e.target.value||null})}/></label>
         {candidate.evidence.map((ev,j)=>{
