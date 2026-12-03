@@ -487,3 +487,35 @@ measurement accuracy, battery health and load-test evidence remain
 HOLD. Do not treat device estimates as independently verified capacity
 or power continuity. 21 regression cases added at a8d9897; execution
 pending. No procurement or physical activation.
+
+
+## EFPE-44 — unified OEM interoperability registry (3 December 2026)
+
+Solar controller commit 2b390ab passed application CI 47142787390
+and complete native acceptance 47142787347. Battery monitor commit
+6685445 passed application CI 47143317143 (760 backend tests including
+21 independent battery-monitor cases; 129 warnings; frontend build).
+Native 47143317202 was running at initial verification.
+
+ARANYA-ASU-OEM-INTEROPERABILITY/1 is the closed, project-local offline
+registry in backend/app/oem_interoperability.py. It dispatches five
+existing documented profile decoders by exact profile and equipment
+function, with no dynamic loading or live network/serial I/O. EQ01
+camera, EQ02 weather, EQ03 particulate component, EQ09 solar controller
+and EQ11 independent battery monitor preserve their individual evidence
+limitations. EQ03 is explicitly component-only. Result digests and a
+deterministically ordered set manifest bind the decoded evidence.
+Missing functions and incomplete/invalid readings require review;
+a complete fixture is not a healthy field set. All scientific use,
+physical acceptance, power continuity and wildfire detection flags
+remain false. The first set contract accepts one fixture per supported
+function; this is not a physical inventory or a full 14-function BOM.
+
+13 new regression cases at fc9e270 cover all five decoders in one
+manifest, missing readings/functions, order-independent digest,
+invalid dispatch and immutable registry. Execution pending.
+Next: bind offline fixture execution results to declared OEM
+candidates and the existing immutable dossier without changing
+legacy evidence bytes; then expose a scoped simulated diagnostics
+workflow. Actual OEM assets, gateway acquisition, field validation,
+statutory approvals and procurement remain HOLD.
