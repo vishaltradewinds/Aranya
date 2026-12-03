@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
+from .design_snapshot import export_snapshot
 
 AUTH = '''SELECT 1 FROM forest_dossier_review_grants r
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -54,6 +55,15 @@ def make_dossier_review_router(engine, *, simulation: bool):
             rows=c.execute(text('SELECT d.id,d.payload,d.digest,d.review_requested_at'+JOIN+'WHERE '+SCOPE+' AND r.dossier_id IS NULL ORDER BY d.review_requested_at,d.id LIMIT 101'),p).mappings().all()
             for row in rows[:100]: integrity(row)
             return {'items':[dict(row) for row in rows[:100]],'has_more':len(rows)>100,'simulated':True,'physical_activation_authorized':False}
+
+    @router.get('/{dossier_id}/engineering-export')
+    def engineering_export(unit_id:str,dossier_id:str,response:Response,principal:Principal=Depends(current_forest_principal)):
+        response.headers['Cache-Control']='no-store'
+        with engine.begin() as c:
+            p=authorize(c,unit_id,principal)
+            row=c.execute(text('SELECT d.id,d.payload,d.digest,d.submitted_by FROM forest_deployment_dossiers d WHERE '+SCOPE+' AND d.id=:id'),{**p,'id':dossier_id}).mappings().one_or_none()
+            if row is None: raise HTTPException(404,'Review candidate not found')
+            return export_snapshot(row,p['org'],unit_id)
 
     @router.post('/{dossier_id}',status_code=201)
     def decide(unit_id:str,dossier_id:str,payload:ReviewIn,response:Response,principal:Principal=Depends(current_forest_principal)):
