@@ -96,3 +96,42 @@ def test_oversized_batch_no_partial_assessment(lab):
             db.execute(text('''INSERT INTO virtual_signed_events(key_id,run,sequence,payload_hex,signature_hex,payload_sha256)
                 VALUES ('a-camera-01','assessment',:seq,'00','00','bad')'''),{'seq':seq})
     r=get(c,h);assert r.status_code==409 and 'limit exceeded' in r.json()['detail'] and 'evidence' not in r.json()
+
+
+def test_scientific_inputs_use_verified_assessment(lab):
+    _,c,h,_=lab
+    x=get(c,h).json()
+    result=x['scientific_inputs']
+    assert result['source_manifest_sha256']==x['advisory']['source_manifest_sha256']
+    assert result['method_status']=='HOLD_NO_APPROVED_METHOD'
+    assert result['method_reference'] is None and result['danger_score'] is None
+    assert not result['physical_calibration_verified']
+    assert not result['scientific_validation_verified']
+    assert not result['operational_incident'] and not result['physical_activation_authorized']
+    assert sum(m['suspect'] for m in result['channels'].values())==4
+    assert sum(m['usable_synthetic'] for m in result['channels'].values())==0
+    assert result['channels']['air_temperature']['state']=='QUALITY_OR_CREDENTIAL_REVIEW_REQUIRED'
+    assert result['channels']['pm2_5']['state']=='NO_EVIDENCE'
+    absent=get(c,h,run='absent').json()['scientific_inputs']
+    assert all(v['state']=='NO_EVIDENCE' for v in absent['channels'].values())
+    assert absent['danger_score'] is None
+
+
+def test_scientific_input_inventory_quality_and_binding():
+    from app.sensor_measurement import scientific_input_inventory
+    m=dict(channel='air_temperature',unit='Cel',value=31.2,uncertainty=0.4,
+           calibration_ref='SYNTHETIC-WX',quality='SIMULATED_OK')
+    row=dict(key_id='wx',sequence=1,device='weather-01',credential_active=True,
+             measurements=[m])
+    rows=[row,{**row,'sequence':2,'credential_active':False},
+          {**row,'sequence':3,'measurements':[{**m,'quality':'INVALID'}]}]
+    result=scientific_input_inventory(rows)['channels']['air_temperature']
+    assert result=={'unit':'Cel','usable_synthetic':1,'suspect':0,'invalid':1,
+                    'inactive_credential':1,'state':'SYNTHETIC_INPUT_AVAILABLE'}
+    for invalid in ([row,row],[{**row,'device':'gas-01'}],
+                    [{**row,'measurements':[m,m]}],
+                    [{**row,'credential_active':1}],
+                    [{**row,'measurements':[{**m,'unit':'F'}]}],
+                    [row]*101):
+        with pytest.raises(ValueError):
+            scientific_input_inventory(invalid)
