@@ -135,3 +135,51 @@ def test_independent_diagnostic_review_rejects_forged_snapshot(lab):
     valid=replace()
     result=c.post(BASE+'/one',json={**PAYLOAD,'digest':valid})
     assert result.status_code==201 and result.json()['physical_activation_authorized'] is False
+
+
+@pytest.mark.parametrize('mutation',['completion','candidate','warranty','date','authority','evidence','quantity'])
+def test_independent_lifecycle_review_rebuilds_candidate_plan(lab,mutation):
+    from copy import deepcopy
+    from app.design_snapshot import input_digest,snapshot,canonical
+    from app.hierarchy_bom import SiteDesign
+    from app.oem_qualification import QualificationIn,qualification_snapshot
+    from app.asset_lifecycle import LifecycleIn,lifecycle_snapshot
+    from test_deployment_dossier import lifecycle_payload
+    e,_,c=lab
+    payload=lifecycle_payload()
+    design=SiteDesign.model_validate(payload['engineering_input'])
+    declaration=QualificationIn.model_validate(payload['qualification_input'])
+    digest=input_digest(design,'org','beat','submitter')
+    engineering=snapshot(design,digest,'org','beat','submitter')
+    qualification=qualification_snapshot(design,declaration,digest,canonical)
+    lifecycle=lifecycle_snapshot(declaration,qualification,LifecycleIn.model_validate(payload['lifecycle_input']),canonical)
+    doc=dict(organization='org',unit='beat',submitter='submitter',virtual_site=design.site_reference,
+        purpose='Synthetic lifecycle review',virtual_sets=1,engineering=engineering,
+        qualification=qualification,lifecycle=deepcopy(lifecycle))
+    def persist():
+        raw=canonical(doc);checksum=hashlib.sha256(raw.encode()).hexdigest()
+        with e.begin() as db:
+            db.execute(text("UPDATE forest_deployment_dossiers SET payload=:raw,digest=:digest WHERE id='one'"),dict(raw=raw,digest=checksum))
+        return checksum
+    valid=persist()
+    assert c.get(BASE+'/one/engineering-export').json()['lifecycle']==lifecycle
+    assert c.get(BASE+'/self/engineering-export').status_code==404
+    changed=doc['lifecycle'];candidate=changed['candidate_plans'][0];task=candidate['tasks'][0]
+    if mutation=='completion':task['completion_verified']=True
+    elif mutation=='candidate':candidate['candidate_sha256']='f'*64
+    elif mutation=='warranty':candidate['warranty_validity_verified']=True
+    elif mutation=='date':task['days_from_planning_date']=999
+    elif mutation=='authority':changed['physical_activation_authorized']=True
+    elif mutation=='evidence':task['evidence_sha256']='f'*64
+    else:candidate['declared_quantity']=999
+    changed['lifecycle_sha256']=hashlib.sha256(canonical({k:v for k,v in changed.items() if k!='lifecycle_sha256'}).encode('ascii')).hexdigest()
+    invalid=persist()
+    assert invalid!=valid
+    assert c.get(BASE+'/one/engineering-export').status_code==409
+    assert c.post(BASE+'/one',json={**PAYLOAD,'digest':invalid}).status_code==409
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_dossier_reviews')).scalar_one()==0
+    doc['lifecycle']=lifecycle
+    assert persist()==valid
+    response=c.post(BASE+'/one',json={**PAYLOAD,'digest':valid})
+    assert response.status_code==201 and response.json()['phase']=='DRAFT'
+    assert response.json()['physical_activation_authorized'] is False
