@@ -54,7 +54,7 @@ def decode_fixture(*,address,ready_pointer,measurement_pointer,output_format,rea
         measurement_response_hex=None,measurement_response_sha256=None,items=[],
         request_context_authenticated=False,device_identity_verified=False,
         exact_firmware_verified=False,measurement_freshness_verified=False,
-        field_instrument_qualified=False,scientific_use_authorized=False,
+        field_instrument_qualified=False,scientific_use_authorized=False,physical_acceptance_verified=False,
         physical_activation_authorized=False)
     if not result['data_ready']:
         if measurement_response is not None:
