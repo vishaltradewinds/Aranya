@@ -7,6 +7,7 @@ on:
       - 'Dockerfile'
       - '.dockerignore'
       - 'compose.lab.yml'
+      - 'infra/postgres/**'
       - '.github/workflows/lab-runtime.yml'
   workflow_dispatch:
 permissions:
@@ -58,6 +59,8 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -m pip install --no-cache-dir httpx==0.28.1
           docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
+      - name: Native backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
       - name: Install isolated Chromium acceptance tools
