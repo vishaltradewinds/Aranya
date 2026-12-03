@@ -169,3 +169,60 @@ equipment first. No purchase, write commands, external connection or
 hardware manufacture. No inference that a catalogue candidate is compliant
 or commercially approved. The wider SHAKTI research-first hold is unchanged;
 this is project-local synthetic interface engineering only.
+
+
+## EFPE-24 — project-local ASU equipment qualification register (3 December 2026)
+
+Manufacturer pages checked 3 December 2026. This is a reference portfolio
+for technical discovery, not a purchasing shortlist or approved BOM.
+Prioritize reuse of existing departmental equipment, then Indian finished
+OEM products and comparative international alternatives. Supplier country,
+origin of components, local content, certification, exact part, price and
+delivery must be independently established. No inventory purchases.
+
+| ID / equipment function | Manufacturer reference / documented capability | Adapter or acceptance decision |
+|---|---|---|
+| EQ01 visible and thermal imagery | Axis Q1952-E thermal, ONVIF documentation https://help.axis.com/en-us/axis-q1952-e | Read-only image/event interface discovery; evaluate detection versus radiometry, coverage, privacy, storage, false alerts; visible camera model and Indian alternative still open |
+| EQ02 weather station | Omicron WCD 6816 RS485 Modbus https://omicron.in/en/product/wcd-6816-compact-weather-station/ ; Vaisala WXT530 firmware/order-dependent Modbus RTU https://docs.vaisala.com/r/M211840EN-G/en-US/GUID-31C79EF9-D2F9-4812-9BF2-BE5738A6D673 | Existing offline Modbus adapter; exact manufacturer map and calibration required |
+| EQ03 environmental measurement | Sensirion SPS30 particulate sensor UART/I2C https://sensirion.com/sps30 | Component-level reference only; require finished third-party outdoor instrument, sampling and calibration; CO and independent gas instrument not yet selected; no own assembly |
+| EQ04 industrial edge | India-first Ficus Weblogger Linux ARM, RS485/RS232/RS422 https://www.ficussystems.com/products/weblogger/ ; Atreyo AIC-1708 Linux/RS485/GbE and optional SSD/LTE https://atreyo.in/en/products/computers-gateways/industrial-computer-AIC-1708 | Verify runnable signed edge stack, protected key store, resource and power budgets, storage endurance, recovery and support; no hardware acquisition |
+| EQ05 industrial I/O | Moxa ioLogik E1200 Modbus TCP, SNMP and REST https://moxa.com/en/products/industrial-edge-connectivity/controllers-and-ios/universal-controllers-and-i-os/iologik-e1200-series | Optional isolated read-only I/O; model-specific inputs and addressing, no control outputs |
+| EQ06 cellular backhaul | Teltonika RUT956 LTE, Ethernet, RS232/RS485 https://www.teltonika-networks.com/products/routers/rut956 ; India-first Atreyo router families https://atreyo.in/en/products | Confirm actual carrier/site coverage, failover, antenna, security, approval, recurrent cost and Indian variant; no cloud subscription assumption |
+| EQ07 low-rate long-range link | Milesight UG67 outdoor LoRaWAN, IN865 option https://www.milesight.com/iot/product/lorawan-gateway/ug67 | Optional sensor transport only; site survey, regional variant, duty cycle, link budget, applicable radio approvals and network server needed; no video streaming |
+| EQ08 solar generation | Waaree small solar module portfolio https://shop.waaree.com/small-solar-modules/ | Passive generation; derive Wp from load, shading, worst-month yield and electrical design; no model or quantity selected |
+| EQ09 charge controller | Victron SmartSolar 100/30 and 100/50 VE.Direct https://www.victronenergy.com/media/pg/Manual_SmartSolar_MPPT_100-30__100-50/en/technical-specifications.html | Read-only diagnostics candidate; no configuration/control; model voltage/current compatibility and protocol samples pending |
+| EQ10 storage battery | Exide tubular solar batteries, flooded and gel families https://www.exideindustries.com/products/solar-batteries/tubular-solar-batteries-new.aspx | Passive battery; separate compatible monitor required for credible charge estimate; chemistry, containment, autonomy, temperature, maintenance and waste obligations pending |
+| EQ11 DC power measurement | Elmeasure DC energy meters RS485/Modbus RTU https://www.elmeasure.com/energy-and-power-monitors/dc-energy-meters | Existing Modbus parser reusable after exact register and electrical qualification; no inference that voltage alone proves battery charge |
+| EQ12 enclosure and mounting | Rittal AX plastic enclosure family up to IP66 https://webinfo.rittal.com/en/plastic-enclosures-ax | Confirm exact assembled system ingress rating, heat, ventilation, corrosion, wildlife-safe siting and structural authority; no universal rating |
+| EQ13 surge and circuit protection | Schneider Electric India DC devices https://www.se.com/in/en/product-subcategory/80030-acti-9-devices-for-dc-circuits-direct-current/ ; Phoenix Contact PV protection https://www.phoenixcontact.com/en-in/products/surge-protection/surge-protection-for-photovoltaic-systems/surge-protective-devices-for-photovoltaic-systems?p=4 | Competent electrical design determines voltage/current/fault rating, protection coordination, earthing, lightning and installation; not software-controllable |
+| EQ14 storage and installation accessories | No exact finished model qualified | Industrial storage, time source, isolated serial adapters, cable/glands, PoE if required, mounts, spares and test instruments; existing compatible assets first |
+
+### Quantity and cost basis (not an order)
+
+One approved ABU logical beat is not automatically one physical set. For
+each proposed ASU set, count approved observation sources by coverage and
+scientific need, not by a fixed camera/sensor bundle. Share edge, network and
+power only after capacity and failure-domain review; record exact scope.
+Compute daily Wh as sum of measured loads W multiplied by operating hours,
+including conversion and idle losses. Derive battery usable Wh from required
+autonomy and worst-case conditions; translate to rated capacity using
+approved chemistry-specific usable fraction, degradation and temperature.
+Derive PV Wp from daily energy, site-specific worst-month equivalent sun
+hours and validated system efficiency. Do not assume a solar site in a forest.
+Determine storage from signed event volume, video retention where authorized,
+maximum outage and endurance. Cellular subscriptions and service OPEX must
+be explicit. No numeric site inputs, costs or BOM quantities asserted.
+
+### Qualification record and gates
+
+For every equipment row retain exact SKU, manufacturer, country/local-content
+evidence, firmware, manual/revision and source date, interfaces and data
+rights, asset owner, installed scope, golden samples, parser tests, security,
+calibration, power/environmental/physical acceptance, applicable certificate
+IDs and validity, tender terms, vendor authorization and service terms,
+cost/availability and approval. Status for all 14 functions: DISCOVERY_ONLY /
+HOLD. Product pages support interface or family identification, not the
+remaining gates. EQ03 and EQ14 have explicit finished-product gaps; EQ01
+visible/Indian alternatives remain open. No field operation, OEM contact,
+procurement or shared SHAKTI adoption authorized. Keep physical equipment,
+software, evidence and permission lifecycle in the same project baseline.
