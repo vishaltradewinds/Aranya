@@ -65,3 +65,38 @@ def test_fresh_boundary():
     now=datetime(2026,12,3,tzinfo=timezone.utc)
     assert reception_status(True,(now-timedelta(seconds=300)).isoformat(),1,now)=='RECENT_RECEIPT'
     assert reception_status(True,(now-timedelta(seconds=301)).isoformat(),1,now)=='STALE_RECEIPT'
+
+
+def test_continuity_summary_scoped_and_unknown(health):
+    e,t,c,keys,field=health
+    run(t,keys['a'],field,'a')
+    r=c.get(BASE,headers=field)
+    assert r.headers['cache-control']=='no-store'
+    summary=r.json()['continuity']
+    assert summary['visible_device_count']==6
+    assert summary['reception_counts']['RECENT_RECEIPT']==3
+    assert summary['reception_counts']['NO_RECEIPTS']==3
+    assert summary['state']=='RECEPTION_REVIEW_REQUIRED'
+    assert not summary['partial_scope']
+    for name in ('physical_connectivity','power_supply','battery_charge_percent','edge_queue_depth','maintenance_required'):
+        assert summary[name] is None
+    assert summary['physical_health_verified'] is False
+    assert summary['operational_readiness_verified'] is False
+    with e.begin() as db:
+        db.execute(text("UPDATE forest_asu_set_grants SET active=false WHERE set_id='b'"))
+    scoped=c.get(BASE,headers=field).json()['continuity']
+    assert scoped['visible_device_count']==3
+    assert scoped['state']=='RECENT_RECEIPTS_IN_VISIBLE_SCOPE'
+    assert scoped['reception_counts']['NO_RECEIPTS']==0
+    empty=c.get(BASE.replace('/beat/','/other/'),headers=field).json()['continuity']
+    assert empty['state']=='NO_VISIBLE_DEVICES'
+    assert empty['visible_device_count']==0
+    assert empty['operational_readiness_verified'] is False
+
+
+def test_partial_continuity_never_asserts_global_health():
+    from app.device_health import continuity_summary
+    summary=continuity_summary([{'status':'RECENT_RECEIPT'}],True)
+    assert summary['partial_scope'] is True
+    assert summary['state']=='RECENT_RECEIPTS_IN_VISIBLE_SCOPE'
+    assert summary['operational_readiness_verified'] is False
