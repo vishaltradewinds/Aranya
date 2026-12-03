@@ -13,6 +13,7 @@ from .design_snapshot import snapshot, export_snapshot, canonical
 from .oem_qualification import QualificationIn, qualification_snapshot
 from .dossier_diagnostics import diagnostic_snapshot
 from .asset_lifecycle import LifecycleIn,lifecycle_snapshot
+from .asset_commissioning import CommissioningIn,commissioning_snapshot
 
 _AUTH = '''SELECT 1 FROM forest_dossier_grants d
 JOIN forest_context_grants g ON g.organization_id=d.organization_id AND g.unit_id=d.unit_id AND g.user_id=d.user_id
@@ -38,6 +39,7 @@ class DraftIn(BaseModel):
     qualification_input: QualificationIn | None = None
     diagnostic_candidate_indices: list[StrictInt] | None = Field(default=None,min_length=1,max_length=5)
     lifecycle_input: LifecycleIn | None = None
+    commissioning_input: CommissioningIn | None = None
 
     @model_validator(mode='after')
     def engineering_pair(self):
@@ -51,6 +53,8 @@ class DraftIn(BaseModel):
             raise ValueError('Diagnostics require qualification declarations')
         if self.lifecycle_input is not None and self.qualification_input is None:
             raise ValueError('Lifecycle plan requires qualification declarations')
+        if self.commissioning_input is not None and self.qualification_input is None:
+            raise ValueError('Commissioning declarations require qualification declarations')
         return self
 
 
@@ -93,7 +97,7 @@ def make_dossier_router(engine, *, simulation: bool):
         with engine.begin() as c:
             p = authorize(c, unit_id, principal)
             document={'organization':p['org'],'unit':p['unit'],'submitter':p['actor'],
-                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256','qualification_input','diagnostic_candidate_indices','lifecycle_input'})}
+                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256','qualification_input','diagnostic_candidate_indices','lifecycle_input','commissioning_input'})}
             if payload.engineering_input is not None:
                 document['engineering']=snapshot(payload.engineering_input,payload.engineering_input_sha256,p['org'],p['unit'],p['actor'])
             if payload.qualification_input is not None:
@@ -114,6 +118,12 @@ def make_dossier_router(engine, *, simulation: bool):
                         payload.lifecycle_input,canonical)
                 except ValueError:
                     raise HTTPException(422,'Invalid candidate lifecycle plan') from None
+            if payload.commissioning_input is not None:
+                try:
+                    document['commissioning']=commissioning_snapshot(payload.qualification_input,document['qualification'],
+                        payload.commissioning_input,canonical)
+                except ValueError:
+                    raise HTTPException(422,'Invalid equipment commissioning declarations') from None
             body=json.dumps(document,sort_keys=True,separators=(',',':'),ensure_ascii=True)
             p.update(id=str(uuid4()), key=payload.request_key, payload=body, digest=_digest(body),
                      now=datetime.now(timezone.utc).isoformat())
