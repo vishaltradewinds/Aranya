@@ -10,18 +10,22 @@ const resultFields=[["daily_load_wh","Equipment energy Wh/day"],["daily_source_w
 type Result={unit_id:string;input_sha256:string;site_reference:string;simulated:boolean;persisted:boolean;engineering_approval:boolean;procurement_authorized_inr:number;physical_activation_authorized:boolean;equipment:{function:string;quantity:number|null;existing_quantity:number|null;new_quantity:number|null;incremental_equipment_inr:number|null}[];missing_equipment_functions:string[];cost_exclusions:string[]} & Record<string,unknown>
 const format=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:3}):"Unknown"
 
-export default function PlanningPanel({unit,request,busy}:{unit:string;request:(body:object)=>Promise<Result>;busy:boolean}){
+export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:object)=>Promise<Result>;save:(body:object)=>Promise<void>;busy:boolean}){
   const [site,setSite]=useState("VIRTUAL-PLANNING")
   const [basis,setBasis]=useState("SYNTHETIC_SCENARIO")
   const [values,setValues]=useState<Record<string,string>>({})
   const [video,setVideo]=useState("")
   const [result,setResult]=useState<Result|null>(null)
+  const [snapshotInput,setSnapshotInput]=useState<object|null>(null)
+  const [reference,setReference]=useState("")
+  const [purpose,setPurpose]=useState("Synthetic engineering planning")
+  const [sets,setSets]=useState("")
   const [loading,setLoading]=useState(false)
   const [error,setError]=useState("")
   const change=(key:string,value:string)=>{setValues(old=>({...old,[key]:value}));setResult(null);setError("")}
   const number=(key:string)=>values[key]?.trim()?Number(values[key]):null
   async function calculate(){
-    setResult(null);setError("");setLoading(true)
+    setResult(null);setSnapshotInput(null);setError("");setLoading(true)
     try{
       const lines=equipment.flatMap((_,i)=>{
         const code="EQ"+String(i+1).padStart(2,"0")
@@ -30,9 +34,10 @@ export default function PlanningPanel({unit,request,busy}:{unit:string;request:(
         if(q===null||existing===null)throw new Error("Enter required and reusable counts together, or leave the equipment function unknown.")
         return [{function:code,...Object.fromEntries(fields.map(([key])=>[key,number(code+key)]))}]
       })
-      const response=await request({site_reference:site,input_basis:basis,equipment:lines,...Object.fromEntries(parameters.map(([key])=>[key,number(key)])),video_transmit:video===""?null:video==="yes"})
+      const input={site_reference:site,input_basis:basis,equipment:lines,...Object.fromEntries(parameters.map(([key])=>[key,number(key)])),video_transmit:video===""?null:video==="yes"}
+      const response=await request(input)
       if(response.unit_id!==unit||response.site_reference!==site||response.simulated!==true||response.persisted!==false||response.engineering_approval!==false||response.procurement_authorized_inr!==0||response.physical_activation_authorized!==false)throw new Error("Unexpected planning scope")
-      setResult(response)
+      setResult(response);setSnapshotInput(input)
     }catch(e){setError(e instanceof Error?e.message:"Calculation unavailable")}
     finally{setLoading(false)}
   }
@@ -57,6 +62,16 @@ export default function PlanningPanel({unit,request,busy}:{unit:string;request:(
       {resultFields.map(([key,label])=><p key={key}>{label}: <strong>{format(result[key])}</strong></p>)}
       <h3>Equipment quantities</h3>{result.equipment.map(x=><p key={x.function}>{x.function}: required {format(x.quantity)} · reusable {format(x.existing_quantity)} · new {format(x.new_quantity)} · incremental INR {format(x.incremental_equipment_inr)}</p>)}
       <p>Unspecified functions: {result.missing_equipment_functions.join(", ")||"None"}</p>
-      <p>Cost exclusions: {result.cost_exclusions.join(", ")}.</p><p>Preview only; not persisted. Procurement and field activation remain on hold.</p></div>}
+      <p>Cost exclusions: {result.cost_exclusions.join(", ")}.</p><p>Preview only; not persisted. Procurement and field activation remain on hold.</p>
+      {snapshotInput&&<form onSubmit={e=>{e.preventDefault();void save({request_key:reference,virtual_site:result.site_reference,purpose,virtual_sets:Number(sets),engineering_input:snapshotInput,engineering_input_sha256:result.input_sha256})}}>
+        <h3>Record engineering draft</h3>
+        <fieldset disabled={busy||loading}>
+          <label>Unique dossier request reference<input required maxLength={80} value={reference} onChange={e=>setReference(e.target.value)}/></label>
+          <label>Purpose<textarea required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
+          <label>Explicit virtual set count<input required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)}/></label>
+          <button disabled={!reference.trim()||!purpose.trim()||sets===""}>Save design as draft dossier</button>
+        </fieldset>
+      </form>}
+    </div>}
   </section>
 }
