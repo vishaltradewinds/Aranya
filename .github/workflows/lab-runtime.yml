@@ -50,6 +50,13 @@ jobs:
           docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
       - name: Native TLS MQTT device provisioning, telemetry and review journey
         run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo --mqtt
+      - name: Install isolated Chromium acceptance tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aranya-browser"
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m pip install playwright==1.51.1
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Native browser departmental workflow acceptance
+        run: "$RUNNER_TEMP/aranya-browser/bin/python frontend/tests/forest_browser.py"
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
