@@ -1,0 +1,50 @@
+name: ARANYA isolated runtime acceptance
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.lab.yml'
+      - '.github/workflows/lab-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: aranya-ci-lab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable lab secrets
+        shell: bash
+        run: |
+          db_secret=$(openssl rand -hex 24)
+          jwt_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$db_secret"
+          echo "::add-mask::$jwt_secret"
+          printf 'ARANYA_LAB_DB_PASSWORD=%s\nARANYA_LAB_JWT_SECRET=%s\n' "$db_secret" "$jwt_secret" >> "$GITHUB_ENV"
+      - name: Validate and build isolated stack
+        run: |
+          docker compose -f compose.lab.yml config --quiet
+          docker compose -f compose.lab.yml build migrate api web
+      - name: Native PostgreSQL and PostGIS migration replay
+        run: |
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0012_synthetic_spatial'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+      - name: API and frontend startup
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          docker compose -f compose.lab.yml up -d --no-deps web
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
+          grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
+      - name: Remove disposable lab resources
+        if: always()
+        run: docker compose -f compose.lab.yml down -v --remove-orphans
