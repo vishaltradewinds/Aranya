@@ -106,3 +106,47 @@ def test_limit_and_no_secrets(tmp_path,multi):
         assert private not in data and private.hex().encode() not in data
     assert field['Authorization'].encode() not in data
     assert queue(tmp_path).drain(transport(c,field))['delivered']==3
+
+
+@pytest.mark.parametrize('field,value',[
+    ('path','/unexpected/path'),('digest','0'*64),('expected','WRONG'),
+    ('sequence',True),('run','wrong'),('device','other'),('key_id','wrong'),
+])
+def test_semantically_corrupt_cache_never_transmitted(tmp_path,multi,field,value):
+    from hashlib import sha256
+    import json
+    from app.edge_outbox import encode
+    _,_,_,keys,_,_=multi
+    q=queue(tmp_path);q.stage(run='integrity',keys=keys['a'])
+    with sqlite3.connect(q.path) as db:
+        row=db.execute('SELECT id,body FROM pending ORDER BY id LIMIT 1').fetchone()
+        item=json.loads(row[1]);item[field]=value;body=encode(item)
+        db.execute('UPDATE pending SET body=?,checksum=? WHERE id=?',(body,sha256(body.encode()).hexdigest(),row[0]))
+    assert q.drain(lambda *_:pytest.fail('Corrupt cache transmitted'))['outcome']=='BLOCKED'
+    assert q.status()['pending']==5
+    with sqlite3.connect(q.path) as db:
+        assert db.execute('SELECT blocked FROM pending ORDER BY id LIMIT 1').fetchone()[0]=='CACHE_STRUCTURE'
+
+
+def test_abrupt_process_exit_rolls_back_uncommitted_local_deletion(tmp_path,multi):
+    import subprocess
+    import sys
+    _,c,_,keys,_,field=multi
+    q=queue(tmp_path);q.stage(run='powerloss',keys=keys['a'])
+    with sqlite3.connect(q.path) as db:
+        before=db.execute('SELECT event_key,body,checksum FROM pending ORDER BY id').fetchall()
+    code="""import os,sys
+from app.edge_outbox import Outbox
+q=Outbox(sys.argv[1],organization='org',unit='beat',actor='field',set_id='a')
+with q.transaction() as db:
+    db.execute('DELETE FROM pending WHERE id=(SELECT MIN(id) FROM pending)')
+    os._exit(23)
+"""
+    result=subprocess.run([sys.executable,'-c',code,str(q.path)],timeout=20,check=False)
+    assert result.returncode==23
+    reopened=queue(tmp_path)
+    with sqlite3.connect(reopened.path) as db:
+        assert db.execute('SELECT event_key,body,checksum FROM pending ORDER BY id').fetchall()==before
+        assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+    assert reopened.drain(transport(c,field))['delivered']==5
+    assert reopened.status()['pending']==0
