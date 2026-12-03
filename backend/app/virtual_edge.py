@@ -50,6 +50,8 @@ def prepare_set(*, run, organization, unit, actor, keys, set_id=None, source=Non
         if set_id is not None:
             data['set_id'] = set_id
         raw = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+        if len(raw) > 2048:
+            raise ValueError('Signed payload exceeds ingestion limit')
         digest = hashlib.sha256(raw).hexdigest()
         packet = {'payload_hex': raw.hex(), 'signature_hex': key.private_key.sign((DOMAIN if set_id is None else SET_DOMAIN) + raw).hex()}
         expected = 'OBSERVATION_ONLY' if frame.observation() else 'TELEMETRY_ONLY'
