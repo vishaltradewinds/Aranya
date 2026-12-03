@@ -150,3 +150,86 @@ with q.transaction() as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
     assert reopened.drain(transport(c,field))['delivered']==5
     assert reopened.status()['pending']==0
+
+
+def test_diagnostic_cache_restart_and_isolated_quota(tmp_path,multi):
+    from app.oem_interoperability import PROFILES
+    _,_,_,keys,_,_=multi
+    q=queue(tmp_path,capacity=5)
+    q.stage(run='telemetry',keys=keys['a'])
+    status=q.stage_diagnostics(run='diag',sequence=1,profiles=list(PROFILES))
+    assert status==dict(retained_diagnostics=1,diagnostic_capacity=5,simulated=True,
+        delivery_authorized=False,physical_activation_authorized=False)
+    assert q.status()['pending']==5
+    record=q.read_diagnostics(run='diag',sequence=1)
+    reopened=queue(tmp_path,capacity=5)
+    assert reopened.read_diagnostics(run='diag',sequence=1)==record
+    assert reopened.stage_diagnostics(run='diag',sequence=1,profiles=list(reversed(PROFILES)))==status
+    assert record['operational_ingestion_authorized'] is False
+    with pytest.raises(QueueError,match='conflict'):
+        reopened.stage_diagnostics(run='diag',sequence=1,profiles=[next(iter(PROFILES))])
+    with pytest.raises(QueueError):queue(tmp_path,capacity=5,actor='other')
+    assert reopened.diagnostic_status()==status
+
+
+def test_diagnostics_never_sent_by_telemetry_drain(tmp_path):
+    from app.onvif_camera_profile import PROFILE
+    q=queue(tmp_path,capacity=1)
+    q.stage_diagnostics(run='diag',sequence=1,profiles=[PROFILE])
+    assert q.drain(lambda *_:pytest.fail('Diagnostic evidence transmitted'))['outcome']=='EMPTY'
+    with pytest.raises(QueueError,match='full'):
+        q.stage_diagnostics(run='diag',sequence=2,profiles=[PROFILE])
+    assert q.diagnostic_status()['retained_diagnostics']==1
+    assert q.read_diagnostics(run='diag',sequence=1)['physical_units_tested']==0
+    with pytest.raises(QueueError,match='not found'):q.read_diagnostics(run='diag',sequence=2)
+
+
+@pytest.mark.parametrize('mutation',['checksum','authority','scope','identity','noncanonical','oversize'])
+def test_diagnostic_cache_rejects_corruption(tmp_path,mutation):
+    import json
+    from hashlib import sha256
+    from app.onvif_camera_profile import PROFILE
+    from app.oem_interoperability import canonical,digest
+    q=queue(tmp_path)
+    q.stage_diagnostics(run='diag',sequence=1,profiles=[PROFILE])
+    with sqlite3.connect(q.path) as db:
+        raw,checksum=db.execute('SELECT body,checksum FROM diagnostic_captures').fetchone()
+        value=json.loads(raw)
+        if mutation=='checksum':checksum='0'*64
+        elif mutation=='noncanonical':
+            raw=' '+raw
+            checksum=sha256(raw.encode()).hexdigest()
+        else:
+            if mutation=='authority':value['operational_ingestion_authorized']=True
+            elif mutation=='scope':value['scope']['unit_id']='another-beat'
+            elif mutation=='identity':value['sequence']=2
+            else:value['extra']='x'*65537
+            value['capture_sha256']=digest({k:v for k,v in value.items() if k!='capture_sha256'})
+            raw=canonical(value)
+            checksum=sha256(raw.encode()).hexdigest()
+        db.execute('UPDATE diagnostic_captures SET body=?,checksum=?',(raw,checksum))
+    with pytest.raises(QueueError,match='integrity failure'):q.read_diagnostics(run='diag',sequence=1)
+    assert q.diagnostic_status()['retained_diagnostics']==1
+    assert q.drain(lambda *_:pytest.fail('Corrupt diagnostic transmitted'))['outcome']=='EMPTY'
+
+
+def test_diagnostic_cache_abrupt_exit_preserves_committed_capture(tmp_path):
+    import subprocess
+    import sys
+    from app.onvif_camera_profile import PROFILE
+    q=queue(tmp_path)
+    q.stage_diagnostics(run='diag',sequence=1,profiles=[PROFILE])
+    record=q.read_diagnostics(run='diag',sequence=1)
+    code="""import os,sys
+from app.edge_outbox import Outbox
+q=Outbox(sys.argv[1],organization='org',unit='beat',actor='field',set_id='a')
+with q.transaction() as db:
+    db.execute('DELETE FROM diagnostic_captures')
+    os._exit(24)
+"""
+    result=subprocess.run([sys.executable,'-c',code,str(q.path)],timeout=20,check=False)
+    assert result.returncode==24
+    reopened=queue(tmp_path)
+    assert reopened.read_diagnostics(run='diag',sequence=1)==record
+    with sqlite3.connect(reopened.path) as db:
+        assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
