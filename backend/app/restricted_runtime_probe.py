@@ -366,7 +366,9 @@ def probe_actor_api(owner, passwords):
             plan['physical_activation_authorized'] is False and plan['procurement_authorized_inr']==0,
             'Unexpected restricted design result')
         call(fc,'POST',other+'/site-design',field,404,inputs)
-        call(fc,'POST',base+'/site-design',reviewer,403,inputs)
+        # Supervisor role is eligible for dossier submission, but the field
+        # login cannot see the reviewer's identity or grant. Denial is scoped.
+        call(fc,'POST',base+'/site-design',reviewer,404,inputs)
         checks+=3
         body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1,
             engineering_input=inputs,engineering_input_sha256=plan['input_sha256'])
@@ -499,8 +501,14 @@ def main():
         restricted=create_engine(url,hide_parameters=True,pool_pre_ping=True)
         result=probe(restricted,engine)
         result['actor_login_checks'],result['actor_api_checks']=probe_actor_logins(engine)
-    except Exception:
-        # Never leak generated password via DDL/connection exceptions or tracebacks.
+    except Exception as exc:
+        # Only controlled frame coordinates and exception type, never exception
+        # text, SQL parameters, credentials, or arbitrary traceback contents.
+        from traceback import extract_tb
+        frames=[{'function':frame.name,'line':frame.lineno}
+            for frame in extract_tb(exc.__traceback__)
+            if frame.filename.endswith('/restricted_runtime_probe.py')]
+        print(json.dumps({'failure_type':type(exc).__name__,'probe_frames':frames},sort_keys=True),flush=True)
         raise RuntimeError('Restricted login acceptance failed; inspect guarded stage separately') from None
     finally:
         if restricted is not None: restricted.dispose()
