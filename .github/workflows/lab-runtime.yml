@@ -80,6 +80,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
       - name: Native gateway lifecycle and restricted diagnostic receipt isolation
         run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
+      - name: Restricted gateway receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
