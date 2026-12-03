@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .virtual_lab import scenario
 
 DOMAIN = b'ARANYA/virtual-telemetry/v1\x00'
+SET_DOMAIN = b'ARANYA/virtual-telemetry/v2\x00'
 DEVICES = frozenset({'camera-01', 'gas-01', 'weather-01'})
 
 
@@ -28,7 +29,7 @@ class ReceiptError(RuntimeError):
     pass
 
 
-def send_set(*, run, organization, unit, actor, keys, send):
+def send_set(*, run, organization, unit, actor, keys, send, set_id=None):
     """Send deterministic frames through the signed intake contract.
 
     send(path, packet) returns (HTTP status, decoded JSON). On failure stop;
@@ -41,6 +42,8 @@ def send_set(*, run, organization, unit, actor, keys, send):
         raise ValueError('Explicit key required for each virtual device')
     if len({k.key_id for k in keys.values()}) != 3 or len({k.private_key.public_key().public_bytes_raw() for k in keys.values()}) != 3:
         raise ValueError('Each virtual device needs a distinct key')
+    if set_id is not None and not re.fullmatch(r'[A-Za-z0-9_-]{1,36}', set_id):
+        raise ValueError('Invalid set identifier')
     frames = scenario(run)
     path = f'/api/v1/virtual-lab/units/{quote(unit, safe="")}/telemetry'
     receipts = []
@@ -48,9 +51,11 @@ def send_set(*, run, organization, unit, actor, keys, send):
         key = keys[frame.device]
         data = {'organization_id': organization, 'unit_id': unit, 'actor_id': actor,
                 'key_id': key.key_id, 'frame': frame.model_dump(mode='json')}
+        if set_id is not None:
+            data['set_id'] = set_id
         raw = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
         digest = hashlib.sha256(raw).hexdigest()
-        packet = {'payload_hex': raw.hex(), 'signature_hex': key.private_key.sign(DOMAIN + raw).hex()}
+        packet = {'payload_hex': raw.hex(), 'signature_hex': key.private_key.sign((DOMAIN if set_id is None else SET_DOMAIN) + raw).hex()}
         status, receipt = send(path, packet)
         expected = 'OBSERVATION_ONLY' if frame.observation() else 'TELEMETRY_ONLY'
         if (status not in (200, 201) or not isinstance(receipt, dict)
@@ -95,7 +100,7 @@ def localhost_transport(port, token):
 
 def main():
     parser = argparse.ArgumentParser(description='Send virtual ASU-01 frames to a local lab API')
-    for field in ('run', 'organization', 'unit', 'actor', 'key-file'):
+    for field in ('run', 'organization', 'unit', 'actor', 'key-file', 'set-id'):
         parser.add_argument('--' + field, required=True)
     parser.add_argument('--port', type=int, default=8000)
     args = parser.parse_args()
@@ -104,7 +109,7 @@ def main():
         keys = {device: DeviceKey(v['key_id'], Ed25519PrivateKey.from_private_bytes(bytes.fromhex(v['private_key_hex'])))
                 for device, v in cfg.items()}
         result = send_set(run=args.run, organization=args.organization, unit=args.unit, actor=args.actor, keys=keys,
-                          send=localhost_transport(args.port, os.environ.get('ARANYA_LAB_TOKEN', '')))
+                          set_id=args.set_id, send=localhost_transport(args.port, os.environ.get('ARANYA_LAB_TOKEN', '')))
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ReceiptError):
         parser.exit(1, 'Virtual send failed; check lab configuration and receipts. No live activation.\n')
     print(json.dumps(result, indent=2))
