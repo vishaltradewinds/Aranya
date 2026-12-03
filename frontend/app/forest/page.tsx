@@ -3,12 +3,15 @@
 import { useState } from "react"
 import styles from "./workspace.module.css"
 
-type Mode = "field" | "review"
+type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
 type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
 type Session = { token: string; unit: string; mode: Mode }
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
+type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
+type EquipmentSnapshot = Queue<Equipment> & { as_of: string; fresh_seconds: number; physical_health_verified: boolean }
+const statusLabels: Record<string, string> = { RECENT_RECEIPT: "Recent receipt", STALE_RECEIPT: "Stale receipt", NO_RECEIPTS: "No receipts", KEY_INACTIVE: "Key inactive", HISTORICAL_TIME_UNKNOWN: "Historical time unknown", TIME_UNKNOWN: "Time unknown" }
 const api = process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
 
 async function call<T>(session: Session, path: string, body?: object): Promise<T> {
@@ -40,6 +43,7 @@ export default function ForestWorkspace() {
   const [context, setContext] = useState<Context | null>(null)
   const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
+  const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
@@ -52,7 +56,13 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setErrors([])
+    setDossiers(null); setObservations(null); setEquipment(null); setErrors([])
+    try {
+      const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
+      if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
+      setEquipment(data)
+    } catch { setErrors(e => [...e, "Equipment reception status unavailable or not granted."]) }
+    if (s.mode === "equipment") return
     const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
     const results = await Promise.allSettled(jobs)
     const dossierResult = results[0]
@@ -83,7 +93,7 @@ export default function ForestWorkspace() {
     finally { setBusy(false) }
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setToken(""); setReason(""); setErrors([]); setNotice("")
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setToken(""); setReason(""); setErrors([]); setNotice("")
   }
   return <main className={styles.shell}>
     <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
@@ -91,12 +101,26 @@ export default function ForestWorkspace() {
       <h2>Connect to authorised lab workspace</h2>
       <label>Unit identifier<input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} disabled={busy}/></label>
       <label>Lab access token<input required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} disabled={busy}/></label>
-      <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option></select></label>
+      <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option><option value="equipment">Equipment status / IT</option></select></label>
       <p>Use an existing scoped test identity. No token is stored in browser storage. Access is checked by the API.</p>
       <button disabled={busy || !token.trim() || !unit.trim()}>{busy ? "Connecting…" : "Connect"}</button>
     </form> : <>
-      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
-      <div className={styles.grid}>
+      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      <section className={styles.panel} aria-label="Synthetic equipment reception status">
+        <h2>ASU equipment reception</h2>
+        <p>Lab receipt activity only. No physical device health, connectivity or readiness is verified.</p>
+        {equipment ? <>
+          <p>Snapshot: {equipment.as_of} · Recent threshold: {equipment.fresh_seconds} seconds</p>
+          <p>{equipment.items.length}{equipment.has_more ? "+" : ""} granted device records shown. Refresh for current status.</p>
+          {equipment.items.map(d => <article className={styles.record} key={d.key_id}>
+            <strong>{d.set_label} ({d.set_id}) · {d.device}</strong>
+            <p>{statusLabels[d.status] ?? "Unknown status"} · {d.receipt_count} signed receipts</p>
+            <p>Last new receipt: {d.last_received_at ?? "Unknown"}</p>
+          </article>)}
+          {equipment.items.length === 0 && <p>No accessible device records. This does not establish absence of equipment.</p>}
+        </> : <p>Equipment status unavailable. No health assumption.</p>}
+      </section>
+      {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
         {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
@@ -110,7 +134,7 @@ export default function ForestWorkspace() {
       </section>
       <section className={styles.panel}><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
         {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
-      </section></div>
+      </section></div>}
     </>}
     <div aria-live="polite" className={styles.messages}>{busy && <p>Processing request…</p>}{notice && <p>{notice}</p>}{errors.map((e,i)=><p key={i}>{e}</p>)}</div>
   </main>
