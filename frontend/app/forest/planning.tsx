@@ -4,6 +4,7 @@ import {useState} from "react"
 import styles from "./workspace.module.css"
 import QualificationEditor,{type Qualification,type OfflineCatalog,eligibleDiagnostic} from "./qualification"
 import LifecycleEditor,{type Lifecycle,emptyLifecycle} from "./lifecycle"
+import CommissioningEditor,{type Commissioning,emptyCommissioning} from "./commissioning"
 
 const equipment=["Visible / thermal imaging","Weather station","Environmental instrument","Industrial edge","Industrial I/O","Cellular backhaul","LoRaWAN","Solar generation","Charge controller","Battery storage","DC energy monitoring","Enclosure and mounts","Electrical protection","Installation accessories"]
 const fields=[["quantity","Required count",1],["existing_quantity","Reusable count",1],["watts_per_unit","Load W per unit","any"],["hours_per_day","Hours/day","any"],["unit_cost_inr","New unit cost INR","any"],["annual_maintenance_inr_per_unit","Annual service INR/unit","any"]] as const
@@ -22,7 +23,8 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
   const [qualification,setQualification]=useState<Qualification>({basis:"SYNTHETIC_SCENARIO",candidates:[]})
   const [diagnosticIndices,setDiagnosticIndices]=useState<number[]>([])
   const [lifecycle,setLifecycle]=useState<Lifecycle>(emptyLifecycle)
-  const editQualification=(next:Qualification)=>{setQualification(next);setDiagnosticIndices([]);setLifecycle(emptyLifecycle())}
+  const [commissioning,setCommissioning]=useState<Commissioning>(emptyCommissioning)
+  const editQualification=(next:Qualification)=>{setQualification(next);setDiagnosticIndices([]);setLifecycle(emptyLifecycle());setCommissioning(emptyCommissioning(next.basis))}
   const [reference,setReference]=useState("")
   const [purpose,setPurpose]=useState("Synthetic engineering planning")
   const [sets,setSets]=useState("")
@@ -31,7 +33,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
   const change=(key:string,value:string)=>{setValues(old=>({...old,[key]:value}));setResult(null);setError("")}
   const number=(key:string)=>values[key]?.trim()?Number(values[key]):null
   async function calculate(){
-    setResult(null);setSnapshotInput(null);setQualification({basis:"SYNTHETIC_SCENARIO",candidates:[]});setDiagnosticIndices([]);setLifecycle(emptyLifecycle());setError("");setLoading(true)
+    setResult(null);setSnapshotInput(null);setQualification({basis:"SYNTHETIC_SCENARIO",candidates:[]});setDiagnosticIndices([]);setLifecycle(emptyLifecycle());setCommissioning(emptyCommissioning());setError("");setLoading(true)
     try{
       const lines=equipment.flatMap((_,i)=>{
         const code="EQ"+String(i+1).padStart(2,"0")
@@ -70,7 +72,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
       <h3>Equipment quantities</h3>{result.equipment.map(x=><p key={x.function}>{x.function}: required {format(x.quantity)} · reusable {format(x.existing_quantity)} · new {format(x.new_quantity)} · incremental INR {format(x.incremental_equipment_inr)}</p>)}
       <p>Unspecified functions: {result.missing_equipment_functions.join(", ")||"None"}</p>
       <p>Cost exclusions: {result.cost_exclusions.join(", ")}.</p><p>Preview only; not persisted. Procurement and field activation remain on hold.</p>
-      {snapshotInput&&<form onSubmit={e=>{e.preventDefault();void save({request_key:reference,virtual_site:result.site_reference,purpose,virtual_sets:Number(sets),engineering_input:snapshotInput,engineering_input_sha256:result.input_sha256,...(qualification.candidates.length?{qualification_input:qualification}:{}),...(diagnosticIndices.length?{diagnostic_candidate_indices:diagnosticIndices}:{}),...(lifecycle.candidates.length?{lifecycle_input:lifecycle}:{})})}}>
+      {snapshotInput&&<form onSubmit={e=>{e.preventDefault();void save({request_key:reference,virtual_site:result.site_reference,purpose,virtual_sets:Number(sets),engineering_input:snapshotInput,engineering_input_sha256:result.input_sha256,...(qualification.candidates.length?{qualification_input:qualification}:{}),...(diagnosticIndices.length?{diagnostic_candidate_indices:diagnosticIndices}:{}),...(lifecycle.candidates.length?{lifecycle_input:lifecycle}:{}),...(commissioning.assets.length?{commissioning_input:commissioning}:{})})}}>
         <h3>Record engineering draft</h3>
         <fieldset disabled={busy||loading}>
           <QualificationEditor rows={result.equipment} value={qualification} onChange={editQualification} catalog={result.offline_interoperability}/>
@@ -82,6 +84,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
             })}
           </fieldset>}
           {!!qualification.candidates.length&&<LifecycleEditor qualification={qualification} value={lifecycle} onChange={setLifecycle}/>}
+          {!!qualification.candidates.length&&<CommissioningEditor qualification={qualification} value={commissioning} onChange={setCommissioning}/>}
           <label>Unique dossier request reference<input required maxLength={80} value={reference} onChange={e=>setReference(e.target.value)}/></label>
           <label>Purpose<textarea required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)}/></label>
           <label>Explicit virtual set count<input required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)}/></label>
