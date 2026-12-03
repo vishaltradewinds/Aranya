@@ -39,3 +39,35 @@ def test_connection_failure():
     with pytest.raises(Exception):
         readiness.check_database(db, managed=False)
     db.dispose()
+
+
+def test_restricted_role_gate_rejects_non_postgres(engine):
+    with engine.connect() as connection:
+        with pytest.raises(RuntimeError, match='PostgreSQL role assurance'):
+            readiness.check_runtime_role(connection)
+
+
+@pytest.mark.parametrize('failed', [None, *readiness._ROLE_CHECKS, 'missing', 'null'])
+def test_restricted_role_catalog_decision(failed):
+    from types import SimpleNamespace
+    row = {key: True for key in readiness._ROLE_CHECKS}
+    if failed in readiness._ROLE_CHECKS:
+        row[failed] = False
+    elif failed == 'missing':
+        row.pop('safe_flags')
+    elif failed == 'null':
+        row['safe_flags'] = None
+    class Connection:
+        dialect = SimpleNamespace(name='postgresql')
+        def execute(self, statement):
+            assert 'pg_catalog.pg_roles' in str(statement)
+            return self
+        def mappings(self):
+            return self
+        def one_or_none(self):
+            return row
+    if failed is None:
+        readiness.check_runtime_role(Connection())
+    else:
+        with pytest.raises(RuntimeError, match='role is not permitted'):
+            readiness.check_runtime_role(Connection())
