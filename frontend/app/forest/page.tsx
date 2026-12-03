@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import styles from "./workspace.module.css"
+import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 
 type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
@@ -44,6 +45,8 @@ export default function ForestWorkspace() {
   const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
   const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
+  const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
+  const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
@@ -56,12 +59,17 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setEquipment(null); setErrors([])
+    setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setWorkspaceVersion(v=>v+1); setErrors([])
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
       setEquipment(data)
     } catch { setErrors(e => [...e, "Equipment reception status unavailable or not granted."]) }
+    try {
+      const data = await call<EquipmentWorkspace>(s, forestPath(s) + "/equipment-workspace")
+      if (data.simulated !== true || data.physical_activation_authorized !== false) throw new Error("Unexpected workspace mode")
+      setWorkspace(data)
+    } catch { setErrors(e => [...e, "Scoped equipment workspace unavailable or not granted."]) }
     if (s.mode === "equipment") return
     const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
     const results = await Promise.allSettled(jobs)
@@ -93,7 +101,7 @@ export default function ForestWorkspace() {
     finally { setBusy(false) }
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setToken(""); setReason(""); setErrors([]); setNotice("")
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setToken(""); setReason(""); setErrors([]); setNotice("")
   }
   return <main className={styles.shell}>
     <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
@@ -120,6 +128,7 @@ export default function ForestWorkspace() {
           {equipment.items.length === 0 && <p>No accessible device records. This does not establish absence of equipment.</p>}
         </> : <p>Equipment status unavailable. No health assumption.</p>}
       </section>
+      <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
