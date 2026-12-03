@@ -49,6 +49,8 @@ def loopback_tls_transport(*,port,cafile,token):
             return response.status,value
         except ssl.SSLError:
             raise ReceiptError('Diagnostic TLS authentication failed') from None
+        except (http.client.RemoteDisconnected,http.client.IncompleteRead):
+            raise OSError('Diagnostic response interrupted') from None
         except http.client.HTTPException:
             raise ReceiptError('Invalid diagnostic HTTP response') from None
         finally:
