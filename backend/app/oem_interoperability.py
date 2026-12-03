@@ -60,7 +60,7 @@ def evaluate_fixture(profile, *, equipment_function, arguments):
         result=p.decode(**arguments)
     except (ValueError,TypeError,OverflowError):
         raise ValueError('Invalid offline OEM fixture') from None
-    if (result.get('profile')!=profile or result.get('equipment_function',p.function)!=p.function
+    if (result.get('profile')!=profile or result.get('equipment_function')!=p.function
             or result.get('evidence_basis')!='SYNTHETIC_RESPONSE'
             or result.get('physical_acceptance_verified') is not False
             or result.get('physical_activation_authorized') is not False):
