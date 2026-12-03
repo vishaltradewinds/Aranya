@@ -58,7 +58,7 @@ def decode_fixture(*,identity:CapturedRead,samples:dict):
         items.append(dict(quantity=name,address=address,raw_word=word,unit=units,
             value=raw/divisor if status=='DECODED_SYNTHETIC' else None,status=status,
             response_hex=capture.response.hex(),response_sha256=sha256(capture.response).hexdigest()))
-    return dict(profile=PROFILE,source=SOURCE,source_revision='M211840EN-G',
+    return dict(profile=PROFILE,equipment_function='EQ02',source=SOURCE,source_revision='M211840EN-G',
         unit_address=unit,model='WXT536',software_version_suffix=ident&255,
         identification_response_hex=identity.response.hex(),items=items,
         missing_quantities=[name for name in REGISTERS if name not in samples],
