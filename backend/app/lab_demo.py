@@ -1,5 +1,7 @@
 """One-shot synthetic acceptance, never a production bootstrap or public endpoint."""
 from datetime import datetime, timezone
+from contextlib import nullcontext
+import argparse
 import json
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -44,7 +46,7 @@ def require(result, message):
     if not result: raise RuntimeError(message)
 
 
-def demonstrate(request):
+def demonstrate(request, transport=None):
     """Exercise the normal API with separate lab identities; never print credentials."""
     def call(user,path,body=None,status=200):
         code, data=request(user,path,body)
@@ -58,12 +60,12 @@ def demonstrate(request):
         require(request('field',DEV+'/'+key.key_id+'/approve-test',{'digest':record['digest']})[0]==403,'Field approval not denied')
         approved=call('reviewer',DEV+'/'+key.key_id+'/approve-test',{'digest':record['digest']})
         require(approved['active'] == True and approved['physical_activation_authorized'] is False,'Unexpected approval authority')
-    with TemporaryDirectory(prefix='aranya-synthetic-') as temp:
+    direct = lambda path,packet: request('field',path,packet)
+    with (nullcontext(direct) if transport is None else transport(keys,request)) as send, TemporaryDirectory(prefix='aranya-synthetic-') as temp:
         q=Outbox(Path(temp)/'queue.sqlite',organization=ORG,unit=UNIT,actor='field',set_id=SET)
         q.stage(run='acceptance',keys=keys)
         q.stage(run='acceptance',keys=keys,source=RegisterSource(profile='SYNTHETIC-WX-1',registers=[65524,450,123,12],run='acceptance',sequence=6,observed_at=datetime(2026,1,1,tzinfo=timezone.utc),quality='SUSPECT'))
         require(q.status()['pending']==6,'Unexpected staged count')
-        def send(path,packet): return request('field',path,packet)
         require(q.drain(send)['delivered']==6 and q.status()['pending']==0,'Delivery incomplete')
         q.stage(run='acceptance',keys=keys)
         def replay(path,packet):
@@ -88,6 +90,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def main():
+    parser=argparse.ArgumentParser(description="Disposable synthetic acceptance")
+    parser.add_argument("--mqtt",action="store_true")
+    args=parser.parse_args()
     from .db import engine, RUNTIME
     from .schema_readiness import check_database
     require(RUNTIME.integrated_lab and RUNTIME.environment=='test' and RUNTIME.simulation and engine.dialect.name=='postgresql','Disposable integrated lab required')
@@ -104,7 +109,11 @@ def main():
             with opener.open(req,timeout=10) as r: return r.status,json.loads(r.read(524288))
         except HTTPError as e:
             e.close();return e.code,None
-    print(json.dumps(demonstrate(request),sort_keys=True))
+    transport=None
+    if args.mqtt:
+        from .mqtt_acceptance import broker_transport
+        transport=broker_transport
+    print(json.dumps(demonstrate(request,transport=transport),sort_keys=True))
 
 
 if __name__=='__main__': main()
