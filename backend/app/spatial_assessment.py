@@ -62,10 +62,31 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
 
     @router.post('/satellite-fixtures',status_code=201)
     def ingest(body: FixtureIn, response: Response, unit_id: str=Path(min_length=1,max_length=40),
-               set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}
+               set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), principal: Principal=Depends(current_forest_principal)):
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
+            raise HTTPException(403,'Synthetic satellite import not permitted')
+        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,actor=principal.user_id,role=principal.role.value)
+        with engine.begin() as c:
+            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN IMMEDIATE'); lock=''
+            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
+            else: raise HTTPException(503,'Unsupported database')
+            bounds,_=assessment_context(c,p,lock)
+            grant(c,p,lock,'can_import')
+            raw,batch=decode_fixture(body,bounds)
+            inserted,receipt=store_fixture(c,p,lock,raw,batch)
+            if not inserted: response.status_code=200
+        return receipt
+
+    @router.get('')
     def read(response: Response, unit_id: str=Path(min_length=1,max_length=40),
              set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), run: str=Query(pattern=r'^[a-z0-9-]{1,20}$'),
-             fixture_sha256: str | None=Query(default=None,pattern=r'^[0-9a-f]{64}
+             fixture_sha256: str | None=Query(default=None,pattern=r'^[0-9a-f]{64}$'),
+             radius: int=Query(default=0,ge=0,le=1000000), window_seconds: int=Query(default=60,ge=0,le=86400),
+             principal: Principal=Depends(current_forest_principal)):
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
+            raise HTTPException(403,'Synthetic assessment not permitted')
         p=dict(org=principal.organization_id,unit=unit_id,set=set_id,run=run,actor=principal.user_id,role=principal.role.value)
         with engine.begin() as c:
             if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN'); lock=''
@@ -118,197 +139,4 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
             except (ValueError,TypeError,KeyError,OverflowError):
                 raise HTTPException(409,'Satellite comparison integrity failure') from None
         return result
-    return router
-), principal: Principal=Depends(current_forest_principal)):
-        response.headers['Cache-Control']='no-store'
-        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
-            raise HTTPException(403,'Synthetic satellite import not permitted')
-        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,actor=principal.user_id,role=principal.role.value)
-        with engine.begin() as c:
-            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN IMMEDIATE'); lock=''
-            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
-            else: raise HTTPException(503,'Unsupported database')
-            bounds,_=assessment_context(c,p,lock)
-            grant(c,p,lock,'can_import')
-            raw,batch=decode_fixture(body,bounds)
-            inserted,receipt=store_fixture(c,p,lock,raw,batch)
-            if not inserted: response.status_code=200
-        return receipt
-
-    @router.get('')
-    def read(response: Response, unit_id: str=Path(min_length=1,max_length=40),
-             set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), run: str=Query(pattern=r'^[a-z0-9-]{1,20}$'),
-             principal: Principal=Depends(current_forest_principal)):
-        response.headers['Cache-Control']='no-store'
-        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
-            raise HTTPException(403,'Synthetic assessment not permitted')
-        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,run=run,actor=principal.user_id,role=principal.role.value)
-        with engine.begin() as c:
-            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN'); lock=''
-            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
-            else: raise HTTPException(503,'Unsupported database')
-            bounds,point=assessment_context(c,p,lock)
-            raw=None
-            if fixture_sha256 is not None:
-                grant(c,p,lock,'can_read')
-                raw,batch,_=load_fixture(c,{**p,'sha':fixture_sha256},lock)
-                if any(not contains(bounds,{'x':a.x,'y':a.y}) for a in batch.alerts):
-                    raise HTTPException(409,'Satellite fixture outside current envelope')
-            rows=c.execute(text('''SELECT k.id AS key,k.actor_id AS operator,k.device,k.public_key_hex AS pub,k.active,
-                e.sequence,e.payload_hex,e.signature_hex,e.payload_sha256,e.observation_id,e.received_at
-                FROM virtual_device_keys k JOIN virtual_signed_events e ON e.key_id=k.id
-                WHERE k.organization_id=:org AND k.unit_id=:unit AND k.set_id=:set AND e.run=:run
-                ORDER BY k.id,e.sequence LIMIT 101'''+(lock+' OF k,e' if lock else '')),p).mappings().all()
-            if len(rows)>LIMIT: raise HTTPException(409,'Assessment evidence limit exceeded; no partial inference')
-            evidence=[]
-            try:
-                for row in rows:
-                    binding={**p,**row}
-                    r=c.execute(text('''SELECT digest,approved_by,approved_at,registered_by,revoked_by,revoked_at
-                        FROM virtual_device_provision_records WHERE key_id=:key'''+lock),binding).mappings().one_or_none()
-                    if r is None or not r['approved_by'] or not r['approved_at'] or r['approved_by']==r['registered_by'] or r['digest']!=digest(binding):
-                        raise ValueError('Invalid provisioning provenance')
-                    numeric=project(row,row,binding)
-                    frame=SetSignedPayload.model_validate_json(bytes.fromhex(row['payload_hex'])).frame
-                    obs=observation_evidence(c,binding,row,frame)
-                    evidence.append({'key_id':row['key'],'device':row['device'],'sequence':row['sequence'],'payload_sha256':row['payload_sha256'],
-                        'observed_at':frame.observed_at.isoformat(),'credential_active':bool(row['active']) and not r['revoked_by'] and not r['revoked_at'],
-                        'measurements':numeric['measurements'] if numeric else [],'observation':obs})
-            except (ValueError,TypeError,InvalidSignature,OverflowError):
-                raise HTTPException(409,'Assessment evidence integrity failure') from None
-        try:
-            advisory=evaluate(evidence)
-        except (ValueError,TypeError,KeyError):
-            raise HTTPException(409,'Advisory consistency failure') from None
-        signals=[x['observation'] for x in evidence if x['observation'] is not None]
-        measurements=[m for x in evidence for m in x['measurements']]
-        pending=sum(x['review_status']=='PENDING_INDEPENDENT_REVIEW' for x in signals)
-        state='REVIEW_REQUIRED' if pending else 'SYNTHETIC_SIGNALS_REVIEWED' if signals else 'MEASUREMENTS_ONLY' if measurements else 'NO_CANDIDATE_EVIDENCE'
-        return {'set_id':set_id,'run':run,'grid':_GRID,'current_set_position':dict(point),'position_at_event_verified':False,
-                'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
-                'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
-                'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
-    return router
-),
-             radius: int=Query(default=0,ge=0,le=1000000), window_seconds: int=Query(default=60,ge=0,le=86400),
-             principal: Principal=Depends(current_forest_principal)):
-        response.headers['Cache-Control']='no-store'
-        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
-            raise HTTPException(403,'Synthetic assessment not permitted')
-        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,run=run,actor=principal.user_id,role=principal.role.value)
-        with engine.begin() as c:
-            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN'); lock=''
-            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
-            else: raise HTTPException(503,'Unsupported database')
-            bounds,point=assessment_context(c,p,lock)
-            raw=None
-            if fixture_sha256 is not None:
-                grant(c,p,lock,'can_read')
-                raw,batch,_=load_fixture(c,{**p,'sha':fixture_sha256},lock)
-                if any(not contains(bounds,{'x':a.x,'y':a.y}) for a in batch.alerts):
-                    raise HTTPException(409,'Satellite fixture outside current envelope')
-            rows=c.execute(text('''SELECT k.id AS key,k.actor_id AS operator,k.device,k.public_key_hex AS pub,k.active,
-                e.sequence,e.payload_hex,e.signature_hex,e.payload_sha256,e.observation_id,e.received_at
-                FROM virtual_device_keys k JOIN virtual_signed_events e ON e.key_id=k.id
-                WHERE k.organization_id=:org AND k.unit_id=:unit AND k.set_id=:set AND e.run=:run
-                ORDER BY k.id,e.sequence LIMIT 101'''+(lock+' OF k,e' if lock else '')),p).mappings().all()
-            if len(rows)>LIMIT: raise HTTPException(409,'Assessment evidence limit exceeded; no partial inference')
-            evidence=[]
-            try:
-                for row in rows:
-                    binding={**p,**row}
-                    r=c.execute(text('''SELECT digest,approved_by,approved_at,registered_by,revoked_by,revoked_at
-                        FROM virtual_device_provision_records WHERE key_id=:key'''+lock),binding).mappings().one_or_none()
-                    if r is None or not r['approved_by'] or not r['approved_at'] or r['approved_by']==r['registered_by'] or r['digest']!=digest(binding):
-                        raise ValueError('Invalid provisioning provenance')
-                    numeric=project(row,row,binding)
-                    frame=SetSignedPayload.model_validate_json(bytes.fromhex(row['payload_hex'])).frame
-                    obs=observation_evidence(c,binding,row,frame)
-                    evidence.append({'key_id':row['key'],'device':row['device'],'sequence':row['sequence'],'payload_sha256':row['payload_sha256'],
-                        'observed_at':frame.observed_at.isoformat(),'credential_active':bool(row['active']) and not r['revoked_by'] and not r['revoked_at'],
-                        'measurements':numeric['measurements'] if numeric else [],'observation':obs})
-            except (ValueError,TypeError,InvalidSignature,OverflowError):
-                raise HTTPException(409,'Assessment evidence integrity failure') from None
-        try:
-            advisory=evaluate(evidence)
-        except (ValueError,TypeError,KeyError):
-            raise HTTPException(409,'Advisory consistency failure') from None
-        signals=[x['observation'] for x in evidence if x['observation'] is not None]
-        measurements=[m for x in evidence for m in x['measurements']]
-        pending=sum(x['review_status']=='PENDING_INDEPENDENT_REVIEW' for x in signals)
-        state='REVIEW_REQUIRED' if pending else 'SYNTHETIC_SIGNALS_REVIEWED' if signals else 'MEASUREMENTS_ONLY' if measurements else 'NO_CANDIDATE_EVIDENCE'
-        return {'set_id':set_id,'run':run,'grid':_GRID,'current_set_position':dict(point),'position_at_event_verified':False,
-                'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
-                'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
-                'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
-    return router
-), principal: Principal=Depends(current_forest_principal)):
-        response.headers['Cache-Control']='no-store'
-        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
-            raise HTTPException(403,'Synthetic satellite import not permitted')
-        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,actor=principal.user_id,role=principal.role.value)
-        with engine.begin() as c:
-            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN IMMEDIATE'); lock=''
-            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
-            else: raise HTTPException(503,'Unsupported database')
-            bounds,_=assessment_context(c,p,lock)
-            grant(c,p,lock,'can_import')
-            raw,batch=decode_fixture(body,bounds)
-            inserted,receipt=store_fixture(c,p,lock,raw,batch)
-            if not inserted: response.status_code=200
-        return receipt
-
-    @router.get('')
-    def read(response: Response, unit_id: str=Path(min_length=1,max_length=40),
-             set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), run: str=Query(pattern=r'^[a-z0-9-]{1,20}$'),
-             principal: Principal=Depends(current_forest_principal)):
-        response.headers['Cache-Control']='no-store'
-        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
-            raise HTTPException(403,'Synthetic assessment not permitted')
-        p=dict(org=principal.organization_id,unit=unit_id,set=set_id,run=run,actor=principal.user_id,role=principal.role.value)
-        with engine.begin() as c:
-            if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN'); lock=''
-            elif c.dialect.name=='postgresql': lock=' FOR SHARE'
-            else: raise HTTPException(503,'Unsupported database')
-            bounds,point=assessment_context(c,p,lock)
-            raw=None
-            if fixture_sha256 is not None:
-                grant(c,p,lock,'can_read')
-                raw,batch,_=load_fixture(c,{**p,'sha':fixture_sha256},lock)
-                if any(not contains(bounds,{'x':a.x,'y':a.y}) for a in batch.alerts):
-                    raise HTTPException(409,'Satellite fixture outside current envelope')
-            rows=c.execute(text('''SELECT k.id AS key,k.actor_id AS operator,k.device,k.public_key_hex AS pub,k.active,
-                e.sequence,e.payload_hex,e.signature_hex,e.payload_sha256,e.observation_id,e.received_at
-                FROM virtual_device_keys k JOIN virtual_signed_events e ON e.key_id=k.id
-                WHERE k.organization_id=:org AND k.unit_id=:unit AND k.set_id=:set AND e.run=:run
-                ORDER BY k.id,e.sequence LIMIT 101'''+(lock+' OF k,e' if lock else '')),p).mappings().all()
-            if len(rows)>LIMIT: raise HTTPException(409,'Assessment evidence limit exceeded; no partial inference')
-            evidence=[]
-            try:
-                for row in rows:
-                    binding={**p,**row}
-                    r=c.execute(text('''SELECT digest,approved_by,approved_at,registered_by,revoked_by,revoked_at
-                        FROM virtual_device_provision_records WHERE key_id=:key'''+lock),binding).mappings().one_or_none()
-                    if r is None or not r['approved_by'] or not r['approved_at'] or r['approved_by']==r['registered_by'] or r['digest']!=digest(binding):
-                        raise ValueError('Invalid provisioning provenance')
-                    numeric=project(row,row,binding)
-                    frame=SetSignedPayload.model_validate_json(bytes.fromhex(row['payload_hex'])).frame
-                    obs=observation_evidence(c,binding,row,frame)
-                    evidence.append({'key_id':row['key'],'device':row['device'],'sequence':row['sequence'],'payload_sha256':row['payload_sha256'],
-                        'observed_at':frame.observed_at.isoformat(),'credential_active':bool(row['active']) and not r['revoked_by'] and not r['revoked_at'],
-                        'measurements':numeric['measurements'] if numeric else [],'observation':obs})
-            except (ValueError,TypeError,InvalidSignature,OverflowError):
-                raise HTTPException(409,'Assessment evidence integrity failure') from None
-        try:
-            advisory=evaluate(evidence)
-        except (ValueError,TypeError,KeyError):
-            raise HTTPException(409,'Advisory consistency failure') from None
-        signals=[x['observation'] for x in evidence if x['observation'] is not None]
-        measurements=[m for x in evidence for m in x['measurements']]
-        pending=sum(x['review_status']=='PENDING_INDEPENDENT_REVIEW' for x in signals)
-        state='REVIEW_REQUIRED' if pending else 'SYNTHETIC_SIGNALS_REVIEWED' if signals else 'MEASUREMENTS_ONLY' if measurements else 'NO_CANDIDATE_EVIDENCE'
-        return {'set_id':set_id,'run':run,'grid':_GRID,'current_set_position':dict(point),'position_at_event_verified':False,
-                'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
-                'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
-                'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
     return router
