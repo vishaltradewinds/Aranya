@@ -107,3 +107,28 @@ full legacy application are intentionally excluded. A future runtime design
 must resolve write/lock privileges and trusted identity binding without
 granting role escalation or unrestricted grant writes. Native CI success is
 required to claim actual restricted login acceptance.
+
+## I4b — restricted dossier write profile
+The complementary `app.restricted_runtime_probe` runs after the two-read-login
+probe has cleaned up. It creates a distinct synthetic tenant, two synthetic
+departmental identities and a non-owner login with tenant-specific SELECT,
+INSERT and narrow UPDATE policies on eight tables. Six authorization tables
+receive a constrained false-only lock marker for PostgreSQL row-lock privilege;
+the runtime login cannot modify actual authority columns. Only the dossier
+request timestamp can be updated by this login on the dossier record.
+The real context and dossier routers are exercised through ASGI with a separate
+database login: create, identical replay, review request, independent review,
+wrong-tenant denial and field-review denial. The SQL probe also checks role
+escalation, unauthorized DDL, grant changes and cross-tenant insertion.
+
+This is a one-shot disposable lab profile, not a migration or the live server
+database role. The synthetic write fixture and policies persist until the
+disposable CI database/volume is destroyed; evidence guards are not disabled
+to remove them. The owner-connected lab API continues to bypass these
+temporary policies. The login still has tenant-wide insert permissions on
+the two dossier tables; unit/action authority and reviewer independence
+remain application-enforced, so compromised credentials are not equivalent
+to a fully mediated write boundary. The test-only lock markers are not a
+production schema decision. Native success is required before claiming this
+write path works. The permanent role and per-action transaction design
+remains a release gate.
