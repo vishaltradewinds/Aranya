@@ -61,3 +61,25 @@ switching in the live API. It does not test per-set read RLS or every table.
 
 No managed database changes or production deployment are authorized by this
 document or by success of the rollback-only probe.
+
+## I3 — additive evidence guards
+Migration 0013 adds update/delete guards on six canonical tables and PostgreSQL
+TRUNCATE guards. Observations and terminal wildfire/dossier decisions are
+append-only under ordinary DML; signed receipt bytes, signature, digest,
+reception time and identity cannot be updated. A single null-to-observation
+link is allowed only for the canonical signed event identity and matching
+organization, unit and submitter. A dossier may acquire its first review
+request timestamp; device key bindings cannot be rewritten but active state
+can change. SQLite supports update/delete triggers for isolated development
+tests, not PostgreSQL-equivalent privileged security.
+
+This is a narrow integrity layer, not a trusted insertion/authorization
+boundary: it does not cryptographically verify SQL inserts, prove that receipt
+linkage occurs in its original transaction, prevent a privileged owner from
+disabling triggers, or prevent arbitrary key active-state changes by a
+privileged SQL writer. SQLite replacement statements and connections with
+different trigger settings are outside the tested guarantee. Provisioning
+decision records, correction workflows, permanent runtime RLS, migration
+owner separation and backup/restore remain separate gates. The new native
+probe requires the guard migration and rolls back its test changes; native
+MQTT acceptance must still pass with all guards installed.
