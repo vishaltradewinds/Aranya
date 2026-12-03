@@ -86,6 +86,13 @@ class Outbox:
             db.execute('''CREATE TABLE IF NOT EXISTS diagnostic_captures (
                 run TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 10000),
                 body TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(run,sequence))''')
+            db.execute('''CREATE TABLE IF NOT EXISTS diagnostic_delivery (
+                run TEXT NOT NULL, sequence INTEGER NOT NULL,
+                gateway_id TEXT NOT NULL, key_id TEXT NOT NULL,
+                body TEXT NOT NULL, checksum TEXT NOT NULL,
+                receipt TEXT, receipt_checksum TEXT, blocked TEXT,
+                PRIMARY KEY(run,sequence), FOREIGN KEY(run,sequence) REFERENCES diagnostic_captures(run,sequence),
+                CHECK((receipt IS NULL)=(receipt_checksum IS NULL)))''')
             config = encode({'version':1,'scope':self.scope,'capacity':capacity})
             db.execute('INSERT OR IGNORE INTO metadata VALUES (1,?)',(config,))
             if db.execute('SELECT config FROM metadata WHERE id=1').fetchone()[0]!=config:
@@ -133,7 +140,7 @@ class Outbox:
         """Retain synthetic diagnostic capture in the same private SQLite file.
 
         Separate bounded quota prevents diagnostics from consuming telemetry
-        queue slots. No transport or deletion is enabled for this record type.
+        queue slots. Source records are retained even after diagnostic delivery.
         """
         from .edge_oem_capture import capture,MAX_BYTES
         from .oem_interoperability import canonical
@@ -192,6 +199,90 @@ class Outbox:
         record=self.read_diagnostics(run=run,sequence=sequence)
         return sign_capture(record,**self._diagnostic_scope(),actor_id=self.scope['actor'],
             gateway_id=gateway_id,key_id=key_id,private_key=private_key)
+
+    def stage_diagnostic_delivery(self, *, run, sequence, gateway_id, key_id, private_key):
+        """Persist exact signed bytes before any delivery attempt."""
+        from .diagnostic_delivery import checked_packet,MAX_ENVELOPE
+        from .oem_interoperability import canonical
+        record=self.read_diagnostics(run=run,sequence=sequence)
+        packet=self.sign_diagnostics(run=run,sequence=sequence,gateway_id=gateway_id,key_id=key_id,private_key=private_key)
+        checked_packet(packet,scope=self.scope,gateway_id=gateway_id,key_id=key_id,
+            public_key=private_key.public_key(),source=record)
+        body=canonical(packet)
+        if len(body)>MAX_ENVELOPE:raise QueueError('Diagnostic envelope too large')
+        checksum=sha256(body.encode('ascii')).hexdigest()
+        with self.transaction() as db:
+            old=db.execute('SELECT gateway_id,key_id,body,checksum FROM diagnostic_delivery WHERE run=? AND sequence=?',(run,sequence)).fetchone()
+            if old is not None:
+                if old!=(gateway_id,key_id,body,checksum):raise QueueError('Diagnostic delivery identity conflict')
+            else:
+                db.execute('INSERT INTO diagnostic_delivery(run,sequence,gateway_id,key_id,body,checksum) VALUES (?,?,?,?,?,?)',
+                    (run,sequence,gateway_id,key_id,body,checksum))
+        return self.diagnostic_delivery_status()
+
+    def diagnostic_delivery_status(self):
+        """Local counts only; not a fresh server authority check."""
+        with self.transaction() as db:
+            count,ack,blocked=db.execute('SELECT count(*),count(receipt),count(blocked) FROM diagnostic_delivery').fetchone()
+        return dict(staged=count,locally_acknowledged=ack,pending=count-ack,blocked=blocked,
+            simulated=True,physical_activation_authorized=False)
+
+    def deliver_diagnostic(self, send, *, run, sequence, gateway_id, key_id, public_key, retry_blocked=False):
+        """One bounded attempt. Trusted authenticated transport required.
+
+        Keep original capture and signed packet even after acknowledgement.
+        A lost response or local transaction failure causes exact-byte replay.
+        This is a simulation-only client, not a production transport.
+        """
+        from .diagnostic_delivery import checked_packet,checked_local_json,path_for,validate_diagnostic_receipt,MAX_ENVELOPE
+        from .edge_oem_capture import verify_capture,MAX_BYTES
+        from .oem_interoperability import canonical
+        if type(run) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,40}',run) or type(sequence) is not int or not 1<=sequence<=10000:
+            raise ValueError('Invalid diagnostic delivery identity')
+        if type(retry_blocked) is not bool:raise ValueError('Explicit retry flag required')
+        with self.transaction() as db:
+            args=(run,sequence)
+            row=db.execute('SELECT gateway_id,key_id,body,checksum,receipt,receipt_checksum,blocked FROM diagnostic_delivery WHERE run=? AND sequence=?',args).fetchone()
+            if row is None:raise QueueError('Diagnostic delivery not staged')
+            stored_gateway,stored_key,body,checksum,receipt,receipt_checksum,blocked=row
+            if (stored_gateway,stored_key)!=(gateway_id,key_id):raise QueueError('Diagnostic delivery credential mismatch')
+            def block(reason):
+                db.execute('UPDATE diagnostic_delivery SET blocked=? WHERE run=? AND sequence=?',(reason,*args))
+                return dict(outcome='BLOCKED',reason=reason,simulated=True,physical_activation_authorized=False)
+            try:
+                source_row=db.execute('SELECT body,checksum FROM diagnostic_captures WHERE run=? AND sequence=?',args).fetchone()
+                if source_row is None:raise ValueError('Missing source')
+                source=verify_capture(checked_local_json(*source_row,limit=MAX_BYTES),**self._diagnostic_scope())
+                if (source['scope']['run'],source['sequence'])!=args:raise ValueError('Source identity mismatch')
+                packet=checked_local_json(body,checksum,limit=MAX_ENVELOPE)
+                expected=checked_packet(packet,scope=self.scope,gateway_id=gateway_id,key_id=key_id,public_key=public_key,source=source)
+                if receipt is not None:
+                    saved=checked_local_json(receipt,receipt_checksum,limit=4096)
+                    validate_diagnostic_receipt(expected,200,saved)
+                    if blocked is not None: return dict(outcome='BLOCKED',reason=blocked,simulated=True,physical_activation_authorized=False)
+                    return dict(outcome='ALREADY_ACKNOWLEDGED',receipt=saved,simulated=True,physical_activation_authorized=False)
+                if receipt_checksum is not None:raise ValueError('Orphan receipt checksum')
+            except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError,ReceiptError):
+                return block('CACHE_INTEGRITY')
+            if blocked is not None and not retry_blocked:
+                return dict(outcome='BLOCKED',reason=blocked,simulated=True,physical_activation_authorized=False)
+            try:
+                status,reply=send(path_for(expected),packet)
+            except ReceiptError:
+                return block('TRANSPORT_INTEGRITY')
+            except (OSError,ValueError):
+                return dict(outcome='RETRY_LATER',simulated=True,physical_activation_authorized=False)
+            if type(status) is int and (status in (408,429) or 500<=status<=599):
+                return dict(outcome='RETRY_LATER',simulated=True,physical_activation_authorized=False)
+            try:
+                validate_diagnostic_receipt(expected,status,reply)
+                raw=canonical(reply)
+                if len(raw)>4096:raise ReceiptError('Receipt exceeds cache limit')
+            except (ReceiptError,ValueError,TypeError):
+                return block('RECEIPT_OR_AUTHORITY')
+            db.execute('UPDATE diagnostic_delivery SET receipt=?,receipt_checksum=?,blocked=NULL WHERE run=? AND sequence=?',
+                (raw,sha256(raw.encode('ascii')).hexdigest(),*args))
+            return dict(outcome='ACKNOWLEDGED',receipt=reply,simulated=True,physical_activation_authorized=False)
 
     def drain(self, send, *, limit=100, retry_blocked=False):
         """One bounded attempt per head; never discard without canonical receipt.
