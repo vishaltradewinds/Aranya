@@ -48,6 +48,8 @@ if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     app.include_router(make_device_provision_router(engine, simulation=True))
     from .device_health import make_device_health_router
     app.include_router(make_device_health_router(engine, simulation=True))
+    from .measurement_monitor import make_measurement_router
+    app.include_router(make_measurement_router(engine, simulation=True))
 init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
