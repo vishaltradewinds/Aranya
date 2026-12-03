@@ -1,10 +1,12 @@
 import pytest
+from contextlib import nullcontext
+from app.mqtt_link import Binding, Bridge, make_transport
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.pool import StaticPool
 from test_set_bound_telemetry import migrate
-from app.lab_demo import seed_empty, demonstrate, USERS, ORG
+from app.lab_demo import seed_empty, demonstrate, USERS, ORG, UNIT, SET
 from app.auth import Principal, issue_token
 from app.device_provisioning import make_device_provision_router
 from app.virtual_signed_intake import make_signed_router
@@ -28,7 +30,8 @@ def empty():
     e.dispose()
 
 
-def test_seed_and_complete_demo(empty):
+@pytest.mark.parametrize("via_bridge",[False,True])
+def test_seed_and_complete_demo(empty,via_bridge):
     with empty.begin() as c:
         seed_empty(c)
         assert c.execute(text('SELECT count(*) FROM virtual_device_keys')).scalar_one()==0
@@ -39,7 +42,14 @@ def test_seed_and_complete_demo(empty):
         def request(user,path,body=None):
             r=client.request('GET' if body is None else 'POST',path,json=body,headers={'Authorization':'Bearer '+tokens[user]})
             return r.status_code,r.json()
-        assert demonstrate(request)=={'synthetic':True,'devices':3,'receipts':6,'replayed':5,'measurements':4,'reviews':3,'physical_activation_authorized':False}
+        def transport(keys,req):
+            bindings=[Binding(ORG,UNIT,"field",SET,k.key_id,d,k.private_key.public_key().public_bytes_raw().hex()) for d,k in keys.items()]
+            bridge=Bridge(bindings,lambda b,path,packet:req("field",path,packet))
+            def exchange(b,raw):
+                topic,receipt=bridge.receive(b.request_topic,raw)
+                return topic,receipt,False
+            return nullcontext(make_transport(bindings,exchange))
+        assert demonstrate(request,transport=transport if via_bridge else None)=={'synthetic':True,'devices':3,'receipts':6,'replayed':5,'measurements':4,'reviews':3,'physical_activation_authorized':False}
     with empty.connect() as c:assert c.execute(text('SELECT count(*) FROM virtual_signed_events')).scalar_one()==6
     with pytest.raises(RuntimeError,match='empty'):
         with empty.begin() as c:seed_empty(c)
