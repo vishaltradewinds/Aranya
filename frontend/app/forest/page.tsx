@@ -156,6 +156,10 @@ export default function ForestWorkspace() {
   }
   function disconnect() {
     setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    // Replace the entire document and JS session; no scoped React subtree,
+    // outstanding child request or history entry is used to reconnect.
+    // This is local logout, not revocation of a separately issued bearer token.
+    window.location.replace(window.location.pathname)
   }
   return <main className={styles.shell} data-session-state={session ? "connected" : "disconnected"}>
     <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
