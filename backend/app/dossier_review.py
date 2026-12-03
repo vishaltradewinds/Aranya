@@ -1,5 +1,6 @@
 """Independent synthetic dossier review; no statutory approval or phase advance."""
 import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -71,9 +72,17 @@ def make_dossier_review_router(engine, *, simulation: bool):
             p=authorize(c,unit_id,principal)
             p.update(id=dossier_id,digest=payload.digest,decision=payload.decision,reason=payload.reason,now=datetime.now(timezone.utc).isoformat())
             lock=' FOR UPDATE OF d' if c.dialect.name=='postgresql' else ''
-            row=c.execute(text('SELECT d.payload,d.digest FROM forest_deployment_dossiers d WHERE '+SCOPE+' AND d.id=:id'+lock),p).mappings().one_or_none()
+            row=c.execute(text('SELECT d.id,d.submitted_by,d.payload,d.digest FROM forest_deployment_dossiers d WHERE '+SCOPE+' AND d.id=:id'+lock),p).mappings().one_or_none()
             if row is None: raise HTTPException(404,'Review candidate not found')
             integrity(row)
+            try:
+                body=json.loads(row['payload'])
+            except (ValueError,TypeError):
+                raise HTTPException(409,'Dossier payload invalid') from None
+            if not isinstance(body,dict):
+                raise HTTPException(409,'Dossier payload invalid')
+            if 'engineering' in body:
+                export_snapshot(row,p['org'],unit_id)
             if row['digest']!=payload.digest: raise HTTPException(409,'Dossier digest not acknowledged')
             inserted=c.execute(text('''INSERT INTO forest_dossier_reviews
                 (organization_id,unit_id,dossier_id,reviewed_by,digest,decision,reason,reviewed_at)
