@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
+from .forest_rbac import role_permits
 
 _AUTH = '''SELECT 1 FROM forest_dossier_grants d
 JOIN forest_context_grants g ON g.organization_id=d.organization_id AND g.unit_id=d.unit_id AND g.user_id=d.user_id
@@ -49,8 +50,8 @@ def make_dossier_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/forest/units/{unit_id}/dossiers', tags=['deployment-dossiers'])
 
     def authorize(c, unit, principal):
-        if not simulation:
-            raise HTTPException(403, 'Simulation disabled')
+        if not simulation or not role_permits(principal.role, 'dossier:submit'):
+            raise HTTPException(403, 'Synthetic dossier access not permitted')
         if c.dialect.name not in {'sqlite','postgresql'}:
             raise HTTPException(503, 'Unsupported database')
         if c.dialect.name == 'sqlite':
