@@ -3,6 +3,7 @@ import hashlib
 import json
 from fastapi import HTTPException
 from .hierarchy_bom import SiteDesign,site_design
+from .oem_qualification import QualificationIn,qualification_snapshot
 
 CONTRACT='ARANYA-ASU-DESIGN/1'
 
@@ -43,10 +44,17 @@ def export_snapshot(row,org,unit):
         expected=snapshot(inputs,design['input_sha256'],org,unit,row['submitted_by'])
         if canonical(expected)!=canonical(design):
             raise ValueError('Calculation mismatch')
+        qualification=None
+        if 'qualification' in body:
+            qualification=body['qualification']
+            declared=QualificationIn.model_validate_json(canonical(qualification['declaration']))
+            rebuilt=qualification_snapshot(inputs,declared,design['input_sha256'],canonical)
+            if canonical(rebuilt)!=canonical(qualification):
+                raise ValueError('Qualification declaration mismatch')
     except HTTPException:
         raise
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
         raise HTTPException(409,'Engineering snapshot integrity failure') from None
     return {'contract':CONTRACT,'dossier_id':row['id'],'dossier_sha256':row['digest'],
-            'unit_id':unit,'engineering':design,'simulated':True,
+            'unit_id':unit,'engineering':design,**({'qualification':qualification} if qualification is not None else {}),'simulated':True,
             'procurement_authorized_inr':0,'physical_activation_authorized':False}
