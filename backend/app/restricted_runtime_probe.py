@@ -1,0 +1,148 @@
+"""One-shot restricted-login proof for context and dossier routers in disposable CI.
+Not the full application runtime or a production role installation.
+"""
+import json
+from secrets import token_hex
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from .db_security_probe import identity, scalar, require, expect_sqlstate
+
+ROLE = 'aranya_dossier_probe'
+ORG = 'synthetic-restricted-probe'
+UNIT = 'synthetic-beat'
+FIELD = 'restricted-field'
+REVIEWER = 'restricted-reviewer'
+LOCK_TABLES = ('organizations','users','forest_units','forest_context_grants',
+               'forest_dossier_grants','forest_dossier_review_grants')
+TABLES = LOCK_TABLES + ('forest_deployment_dossiers','forest_dossier_reviews')
+
+
+def policy_sql(table):
+    if table not in TABLES:
+        raise ValueError('Unknown policy table')
+    column = 'id' if table == 'organizations' else 'organization_id'
+    predicate = f"{column} = '{ORG}'"
+    statements = [f'ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY',
+                  f'GRANT SELECT ON public.{table} TO {ROLE}',
+                  f'CREATE POLICY {ROLE}_read ON public.{table} FOR SELECT TO {ROLE} USING ({predicate})']
+    if table in LOCK_TABLES:
+        # PostgreSQL requires UPDATE privilege on at least one column for row locks.
+        # This fixed-value column confers no grant, identity or jurisdiction write.
+        statements += [f'ALTER TABLE public.{table} ADD COLUMN probe_lock_marker boolean NOT NULL DEFAULT false CHECK (probe_lock_marker=false)',
+                       f'GRANT UPDATE (probe_lock_marker) ON public.{table} TO {ROLE}',
+                       f'CREATE POLICY {ROLE}_lock ON public.{table} FOR UPDATE TO {ROLE} USING ({predicate}) WITH CHECK ({predicate})']
+    else:
+        statements += [f'GRANT INSERT ON public.{table} TO {ROLE}',
+                       f'CREATE POLICY {ROLE}_insert ON public.{table} FOR INSERT TO {ROLE} WITH CHECK ({predicate})']
+        if table == 'forest_deployment_dossiers':
+            statements += [f'GRANT UPDATE (review_requested_at) ON public.{table} TO {ROLE}',
+                           f'CREATE POLICY {ROLE}_request ON public.{table} FOR UPDATE TO {ROLE} USING ({predicate}) WITH CHECK ({predicate})']
+    return statements
+
+
+def install(engine, password):
+    require(len(password)==48 and all(x in '0123456789abcdef' for x in password),'Invalid ephemeral credential')
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,"SELECT count(*) FROM public.organizations")==1,'Expected original synthetic lab only')
+        require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:role',{'role':ROLE})==0,'Probe role already exists')
+        for table in TABLES:
+            require(scalar(c,'SELECT NOT relrowsecurity FROM pg_class WHERE oid=to_regclass(:table)',{'table':'public.'+table}),'Existing RLS must not be replaced')
+            require(scalar(c,"SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename=:table",{'table':table})==0,'Existing policies must not be replaced')
+        p={'org':ORG,'unit':UNIT}
+        c.execute(text("INSERT INTO public.organizations(id,name,org_type,created_at) VALUES (:org,'Restricted synthetic tenant','FOREST_DEPARTMENT',now())"),p)
+        c.execute(text("INSERT INTO public.forest_units(organization_id,id,name,kind,active) VALUES (:org,:unit,'Restricted synthetic beat','BEAT',true)"),p)
+        for user,role,grant in ((FIELD,'FOREST_FIELD','forest_dossier_grants'),(REVIEWER,'FOREST_SUPERVISOR','forest_dossier_review_grants')):
+            q={**p,'user':user,'role':role}
+            c.execute(text('INSERT INTO public.users(id,organization_id,name,role,active,created_at) VALUES (:user,:org,:user,:role,true,now())'),q)
+            c.execute(text('INSERT INTO public.forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),q)
+            c.execute(text(f'INSERT INTO public.{grant}(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:user,true)'),q)
+        # Closed role name and generated hex only; suppress driver error details upstream.
+        c.exec_driver_sql(f"CREATE ROLE {ROLE} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.execute(text(f'GRANT CONNECT ON DATABASE aranya_lab TO {ROLE}'))
+        c.execute(text(f'GRANT USAGE ON SCHEMA public TO {ROLE}'))
+        for table in TABLES:
+            for statement in policy_sql(table):
+                c.execute(text(statement))
+
+
+def probe(engine):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from .auth import Principal, Role, issue_token
+    from .forest_context import make_forest_router
+    from .deployment_dossier import make_dossier_router
+    from .dossier_review import make_dossier_review_router
+    checks=0
+    with engine.begin() as c:
+        require(tuple(c.execute(text('SELECT current_database(),current_user,session_user')).one())==('aranya_lab',ROLE,ROLE),'Not a restricted login')
+        require(scalar(c,'SELECT NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolinherit OR rolreplication) FROM pg_roles WHERE rolname=current_user'),'Unsafe login flags')
+        require(scalar(c,"SELECT NOT pg_has_role(current_user,'aranya_lab','MEMBER')"),'Owner role membership')
+        require(scalar(c,"SELECT NOT has_schema_privilege(current_user,'public','CREATE')"),'Schema creation privilege')
+        require(scalar(c,'SELECT count(*) FROM public.organizations')==1,'Tenant leak')
+        require(scalar(c,'SELECT organization_id FROM public.forest_units WHERE id=:unit',{'unit':UNIT})==ORG,'Unit collision leak')
+        require(scalar(c,'SELECT count(*) FROM public.users')==2,'Identity visibility leak')
+        require(scalar(c,"SELECT count(*) FROM public.forest_units WHERE organization_id='synthetic-lab'")==0,'Cross-tenant visibility')
+        checks+=8
+        for statement,code in (
+            ('SET ROLE aranya_lab','42501'),
+            ('UPDATE public.users SET role=role WHERE false','42501'),
+            ('UPDATE public.forest_context_grants SET active=false WHERE false','42501'),
+            ('UPDATE public.forest_dossier_grants SET active=false WHERE false','42501'),
+            ('UPDATE public.forest_units SET probe_lock_marker=true','23514'),
+            ('DELETE FROM public.forest_deployment_dossiers WHERE false','42501'),
+            ('UPDATE public.forest_deployment_dossiers SET payload=payload WHERE false','42501'),
+            ('SELECT * FROM public.virtual_signed_events','42501'),
+            ('ALTER TABLE public.forest_deployment_dossiers DISABLE ROW LEVEL SECURITY','42501'),
+            ('CREATE TABLE public.restricted_probe_forbidden(id integer)','42501'),
+            ("INSERT INTO public.forest_deployment_dossiers VALUES ('synthetic-lab','synthetic-beat','wrong','field','wrong','{}',repeat('a',64),'time',NULL)",'42501'),
+        ):
+            expect_sqlstate(c,statement,code); checks+=1
+    app=FastAPI()
+    app.include_router(make_forest_router(engine))
+    app.include_router(make_dossier_router(engine,simulation=True))
+    app.include_router(make_dossier_review_router(engine,simulation=True))
+    base='/api/v1/forest/units/'+UNIT
+    def auth(user,role,org=ORG):
+        return {'Authorization':'Bearer '+issue_token(Principal(user,org,role),expires_minutes=5)}
+    field=auth(FIELD,Role.FOREST_FIELD); reviewer=auth(REVIEWER,Role.FOREST_SUPERVISOR)
+    with TestClient(app) as client:
+        def call(method,path,h,status,body=None):
+            response=client.request(method,base+path,headers=h,json=body)
+            require(response.status_code==status,'Restricted API unexpected status: '+method+' '+path)
+            return response.json()
+        require(call('GET','/context',field,200)['name']=='Restricted synthetic beat','Wrong context')
+        call('GET','/context',auth('field',Role.FOREST_FIELD,'synthetic-lab'),404)
+        draft=call('POST','/dossiers',field,201,dict(request_key='restricted-proof',virtual_site='VIRTUAL-PROBE',purpose='Restricted login proof',virtual_sets=1))
+        require(draft['phase']=='DRAFT' and draft['physical_activation_authorized'] is False,'Unexpected dossier authority')
+        require(call('POST','/dossiers',field,200,dict(request_key='restricted-proof',virtual_site='VIRTUAL-PROBE',purpose='Restricted login proof',virtual_sets=1))['id']==draft['id'],'Replay mismatch')
+        require(call('POST','/dossiers/'+draft['id']+'/request-review',field,200,dict(digest=draft['digest']))['review_requested'],'Review request not recorded')
+        call('GET','/dossier-review',field,403)
+        require(len(call('GET','/dossier-review',reviewer,200)['items'])==1,'Review queue mismatch')
+        decision=call('POST','/dossier-review/'+draft['id'],reviewer,201,dict(digest=draft['digest'],decision='READY_FOR_SYNTHETIC_ASSESSMENT',reason='Restricted synthetic proof'))
+        require(decision['phase']=='DRAFT' and decision['physical_activation_authorized'] is False,'Unexpected review authority')
+        require(call('GET','/dossier-review',reviewer,200)['items']==[],'Review still pending')
+    return {'restricted_login_sql_checks':checks,'restricted_api_checks':9,'runtime_profile':'CONTEXT_DOSSIER_ONLY','synthetic':True}
+
+
+def main():
+    from .db import engine,RUNTIME
+    from .schema_readiness import check_database
+    require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=='test' and engine.dialect.name=='postgresql','Disposable lab required')
+    check_database(engine,managed=True)
+    password=token_hex(24)
+    restricted=None
+    try:
+        install(engine,password)
+        url=make_url(RUNTIME.database_url).set(username=ROLE,password=password)
+        restricted=create_engine(url,hide_parameters=True,pool_pre_ping=True)
+        result=probe(restricted)
+    except Exception:
+        # Never leak generated password via DDL/connection exceptions or tracebacks.
+        raise RuntimeError('Restricted login acceptance failed; inspect guarded stage separately') from None
+    finally:
+        if restricted is not None: restricted.dispose()
+    print(json.dumps(result,sort_keys=True))
+
+
+if __name__=='__main__':main()
