@@ -155,19 +155,19 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice("")
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
   }
-  return <main className={styles.shell}>
+  return <main className={styles.shell} data-session-state={session ? "connected" : "disconnected"}>
     <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
-    {!session ? <form className={styles.panel} onSubmit={e => { e.preventDefault(); void connect() }}>
+    {!session ? <form key="disconnected" className={styles.panel} data-session-login="true" onSubmit={e => { e.preventDefault(); void connect() }}>
       <h2>Connect to authorised lab workspace</h2>
       <label>Unit identifier<input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} disabled={busy}/></label>
-      <label>Lab access token<input required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} disabled={busy}/></label>
+      <label>Lab access token<input id="forest-lab-token" required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} disabled={busy}/></label>
       <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option><option value="equipment">Equipment status / IT</option></select></label>
       <p>Use an existing scoped test identity. No token is stored in browser storage. Access is checked by the API.</p>
       <button disabled={busy || !token.trim() || !unit.trim()}>{busy ? "Connecting…" : "Connect"}</button>
     </form> : <>
-      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
       <section className={styles.panel} aria-label="Synthetic equipment reception status">
         <h2>ASU equipment reception</h2>
         <p>Lab receipt activity only. No physical device health, connectivity or readiness is verified.</p>
