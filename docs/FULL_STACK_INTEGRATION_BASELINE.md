@@ -456,3 +456,34 @@ from charger voltage/current. Independent battery-monitor EQ11 profile
 and site power commissioning remain separate gates. No electrical
 installation or procurement authorization. 25 new offline tests added
 at 9db3867; execution pending.
+
+
+## EFPE-43 — independent battery-monitor profile (3 December 2026)
+
+SPS30 commit 177fa2f passed CI 47142153257 and native 47142153339.
+Solar controller commit 2b390ab passed CI 47142787390 (739 backend
+tests, including 25 solar cases, 129 warnings; frontend build passed).
+Native 47142787347 was still running at initial verification.
+
+EQ11 candidate: Victron SmartShunt 500A/50mV, product ID 0xA389.
+Primary protocol reference, VE.Direct 3.34:
+https://www.victronenergy.com/upload/documents/VE.Direct-Protocol-3.34.pdf
+Reviewed pages 6, 7, 11 and 14, including product ID, units, unavailable
+values and alarm mask semantics. Operational limitations:
+https://www.victronenergy.com/media/pg/SmartShunt/en/operation.html
+https://www.victronenergy.com/media/pg/SmartShunt/en/technical-data.html
+
+VICTRON-SMARTSHUNT-500A-TEXT-FIXTURE/1 reuses the bounded text block
+checksum parser. Decodes reported voltage, current, instantaneous power,
+consumed charge, SOC and time-to-go. CE/SOC/TTG unavailable marker is
+not zero; TTG -1 indicates device-reported non-discharge, not verified
+unlimited autonomy. Alarm mask preserves recognized and unknown bits.
+Missing alarm is not an inactive alarm. Exact identity fields are
+synthetic declarations. Raw bytes and digest retained. No control,
+calibration, battery parameter writes, serial connection, live data or
+certified electrical metering. Project parser limits are not electrical
+ratings. Battery configuration, synchronization, physical installation,
+measurement accuracy, battery health and load-test evidence remain
+HOLD. Do not treat device estimates as independently verified capacity
+or power continuity. 21 regression cases added at a8d9897; execution
+pending. No procurement or physical activation.
