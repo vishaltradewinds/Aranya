@@ -553,3 +553,34 @@ revocation, replay, forged receipt rejection and corrupted signatures.
 Execution pending at this checkpoint. Native loopback/TLS transport
 and independent verifier integration in the delivery path remain to
 be validated. No production DB, procurement or physical activation.
+
+
+## EFPE-55–58 — gateway communication and departmental readiness (3 December 2026)
+
+Verified baseline 4e79602: application CI 47171797196, 878 passed
+(171 warnings), frontend build passed; native 47171797007 passed
+server-authenticated loopback TLS, untrusted certificate and bearer
+denial, response-loss replay, separate signature attestation and
+restricted receipt insertion. Migration 0016 adds explicit gateway
+read grants. Gateway workspace revalidates the latest historical
+signed receipt; it does not assert live connectivity or physical health.
+
+EFPE-57 adds native browser credential registration, independent
+approval, diagnostic submission, revocation and logout checks, plus
+a static restricted reader with explicit grant revocation and row
+locking. At e35ca39 application CI 47173120011 passed; the new native
+run was not visible when checked. Do not claim the new probe passed.
+
+EFPE-58 adds a mobile-friendly, read-only operational overview within
+the existing departmental session. It joins only already authorised
+sensor reception, equipment registry, gateway workspace and synthetic
+spatial snapshots by ASU ID in the selected beat. Source retrieval
+times and permissions differ; no atomic or complete inventory is
+claimed. Partial and unavailable results remain explicit. Dossiers
+are unit-level only, not allocated to sets by inference. No new
+authority, API, database or score is introduced. Live connectivity,
+power, battery, local queue, physical maintenance, installed assets,
+qualification and statutory authority remain unknown or HOLD.
+Browser checks cover granted/absent scope, verified gateway history
+and cleanup. Latest execution pending; no physical or production
+deployment, procurement or operating authority.
