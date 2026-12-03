@@ -279,6 +279,113 @@ def actor_policy_sql(login):
     return statements
 
 
+def actor_lock_policy_sql(login):
+    """Narrow privileges required by existing API row locks, disposable only."""
+    if login not in ACTOR_LOGINS:
+        raise ValueError('Unknown actor login')
+    statements = []
+    for statement in actor_policy_sql(login):
+        if not statement.startswith(f'CREATE POLICY {login}_read ON public.'):
+            continue
+        table = statement.split(' ON public.',1)[1].split(' ',1)[0]
+        if table not in LOCK_TABLES:
+            continue
+        predicate = statement.split(' USING (',1)[1][:-1]
+        statements.extend((f'GRANT UPDATE (probe_lock_marker) ON public.{table} TO {login}',
+            f'CREATE POLICY {login}_lock ON public.{table} FOR UPDATE TO {login} USING ({predicate}) WITH CHECK ({predicate})'))
+    # Both routes lock the dossier itself FOR UPDATE. The existing immutable
+    # evidence trigger allows only the first null-to-timestamp transition.
+    # The reviewer sees requested dossiers only, so its lock privilege cannot
+    # change their timestamp. No other dossier columns can be changed.
+    dossier = next(s for s in actor_policy_sql(login)
+        if s.startswith(f'CREATE POLICY {login}_read ON public.forest_deployment_dossiers '))
+    predicate = dossier.split(' USING (',1)[1][:-1]
+    statements.extend((f'GRANT UPDATE (review_requested_at) ON public.forest_deployment_dossiers TO {login}',
+        f'CREATE POLICY {login}_request_lock ON public.forest_deployment_dossiers FOR UPDATE TO {login} USING ({predicate}) WITH CHECK ({predicate})'))
+    return statements
+
+
+def probe_actor_api(owner, passwords):
+    """Use existing routers with dedicated restricted engines; no live API routing."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from .auth import Principal, Role, issue_token
+    from .deployment_dossier import make_dossier_router
+    from .dossier_review import make_dossier_review_router
+    from .forest_context import make_forest_router
+    from contextlib import ExitStack
+    base='/api/v1/forest/units/'+UNIT
+    other='/api/v1/forest/units/'+DECOY
+    field={'Authorization':'Bearer '+issue_token(Principal(FIELD,ORG,Role.FOREST_FIELD),expires_minutes=5)}
+    reviewer={'Authorization':'Bearer '+issue_token(Principal(REVIEWER,ORG,Role.FOREST_SUPERVISOR),expires_minutes=5)}
+    checks=0
+    with owner.begin() as c:
+        identity(c)
+        for login in ACTOR_LOGINS:
+            for statement in actor_lock_policy_sql(login):
+                c.execute(text(statement))
+    with ExitStack() as stack:
+        clients={}
+        engines={}
+        for login,(actor,_) in ACTOR_LOGINS.items():
+            db=create_engine(owner.url.set(username=login,password=passwords[login]),hide_parameters=True,pool_size=1,max_overflow=0,pool_pre_ping=True)
+            stack.callback(db.dispose)
+            engines[actor]=db
+            app=FastAPI()
+            app.include_router(make_forest_router(db))
+            if actor==FIELD:
+                app.include_router(make_dossier_router(db,simulation=True))
+            else:
+                app.include_router(make_dossier_review_router(db,simulation=True))
+            clients[actor]=stack.enter_context(TestClient(app))
+        fc,rc=clients[FIELD],clients[REVIEWER]
+        def call(client,method,path,h,status,body=None):
+            response=client.request(method,path,headers=h,json=body)
+            require(response.status_code==status,'Actor API unexpected status '+method+' '+path)
+            return response.json()
+        call(fc,'GET',base+'/context',field,200)
+        call(rc,'GET',base+'/context',reviewer,200)
+        call(fc,'GET',base+'/context',reviewer,404)
+        call(rc,'GET',base+'/context',field,404)
+        call(fc,'GET',other+'/context',field,404)
+        call(rc,'GET',other+'/context',reviewer,404)
+        checks+=6
+        body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1)
+        draft=call(fc,'POST',base+'/dossiers',field,201,body)
+        require(call(fc,'POST',base+'/dossiers',field,200,body)['id']==draft['id'],'Actor replay mismatch')
+        # A forged field-role token with the reviewer identity cannot reach
+        # the underlying field grant through the field connection.
+        forged={'Authorization':'Bearer '+issue_token(Principal(REVIEWER,ORG,Role.FOREST_FIELD),expires_minutes=5)}
+        call(fc,'POST',base+'/dossiers',forged,404,body)
+        call(fc,'POST',other+'/dossiers',field,404,body)
+        require(call(fc,'POST',base+'/dossiers/'+draft['id']+'/request-review',field,200,dict(digest=draft['digest']))['review_requested'],'Review request missing')
+        checks+=5
+        queue=call(rc,'GET',base+'/dossier-review',reviewer,200)
+        require(any(x['id']==draft['id'] for x in queue['items']),'Actor review queue missing draft')
+        review_body=dict(digest=draft['digest'],decision='RETURN_FOR_CORRECTION',reason='Synthetic actor proof')
+        call(rc,'POST',other+'/dossier-review/'+draft['id'],reviewer,404,review_body)
+        decision=call(rc,'POST',base+'/dossier-review/'+draft['id'],reviewer,201,review_body)
+        require(decision['reviewed_by']==REVIEWER and not decision['physical_activation_authorized'],'Review authority mismatch')
+        require(call(rc,'POST',base+'/dossier-review/'+draft['id'],reviewer,200,review_body)['reviewed_by']==REVIEWER,'Review replay mismatch')
+        require(not any(x['id']==draft['id'] for x in call(rc,'GET',base+'/dossier-review',reviewer,200)['items']),'Reviewed dossier remains queued')
+        checks+=5
+        # Verify the reviewer cannot use its row-lock grant to mutate an
+        # already requested timestamp. The migration 0013 trigger rejects it.
+        with engines[REVIEWER].begin() as c:
+            expect_sqlstate(c,f"UPDATE public.forest_deployment_dossiers SET review_requested_at='forbidden' WHERE id='{draft['id']}'",'23514')
+        checks+=1
+        # Exercise repeated pooled sessions without any identity override.
+        for actor,db in engines.items():
+            with db.begin() as c:
+                c.execute(text("SELECT set_config('aranya.actor','wrong',true)"))
+                require(scalar(c,'SELECT id FROM public.users')==actor,'Unexpected actor')
+            with db.begin() as c:
+                require(scalar(c,'SELECT id FROM public.users')==actor,'Pooled identity changed')
+                require(scalar(c,"SELECT coalesce(current_setting('aranya.actor',true),'')")=='','Transaction setting leaked')
+            checks+=3
+    return checks
+
+
 def probe_actor_logins(owner):
     from hashlib import sha256
     passwords = {login: token_hex(24) for login in ACTOR_LOGINS}
@@ -344,7 +451,7 @@ def probe_actor_logins(owner):
         require(scalar(c,"SELECT count(*) FROM public.forest_dossier_reviews WHERE dossier_id='actor-review-fixture'")==0,'Review proof not rolled back')
         checks+=2
     # Roles and seed are destroyed with the isolated CI volume, as with I4b.
-    return checks
+    return checks, probe_actor_api(owner,passwords)
 
 
 def main():
@@ -359,7 +466,7 @@ def main():
         url=make_url(RUNTIME.database_url).set(username=ROLE,password=password)
         restricted=create_engine(url,hide_parameters=True,pool_pre_ping=True)
         result=probe(restricted,engine)
-        result['actor_login_checks']=probe_actor_logins(engine)
+        result['actor_login_checks'],result['actor_api_checks']=probe_actor_logins(engine)
     except Exception:
         # Never leak generated password via DDL/connection exceptions or tracebacks.
         raise RuntimeError('Restricted login acceptance failed; inspect guarded stage separately') from None
