@@ -363,3 +363,32 @@ CI 47140320302 successful, 659 tests; native 47140320339 pending at
 initial checkpoint. New WXT536 implementation d3612966 introduces 17
 offline regression cases; final test execution pending. Existing
 qualification declarations are unverified references, not OEM approval.
+
+
+## EFPE-40 — camera read-response profile (3 December 2026)
+
+OEM UI commit b047bfd passed application CI 47140320302 and complete native
+acceptance 47140320339. WXT536 commit 2c36ede passed 676 backend tests
+(including 17 new WXT536 cases) and frontend build, CI 47140847977.
+
+EQ01 candidate: AXIS Q1952-E thermal camera. Manufacturer documentation:
+https://help.axis.com/en-us/axis-q1952-e
+https://www.axis.com/products/axis-q1952-e/support
+ONVIF operations index:
+https://www.onvif.org/onvif/ver20/util/operationIndex.html
+The manufacturer describes ONVIF accounts and media profiles. Exact
+firmware-specific ONVIF conformity and model/SKU applicability remain
+external qualification requirements. Direct WSDL retrieval was unavailable
+during this review; the implemented subset is not schema or conformance
+certification.
+
+Profile AXIS-Q1952-E-ONVIF-MEDIA1-FIXTURE/1 processes synthetic SOAP 1.2
+GetDeviceInformation, GetProfiles and GetStreamUri responses. Enforces
+bounded UTF-8 XML, forbids DTD/declarations/processing instructions,
+requires exact fixture identity and declared firmware, unique selected
+profile, supported Media 1 encoder, resolution and reserved
+camera.invalid RTSP URI. Outputs response digests, never the URI.
+No network discovery, connection, real credentials, video acquisition,
+configuration mutation, fire inference or stream-to-request binding claim.
+17 new offline test cases at 5d2f94f; execution pending.
+Physical acceptance and procurement remain HOLD.
