@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
 from sqlalchemy import text
 from .auth import Principal, Role, current_forest_principal
+from .forest_rbac import role_permits
 
 _SUBMIT_ROLES = frozenset({Role.FOREST_FIELD, Role.FOREST_CONTROL_ROOM, Role.FOREST_SUPERVISOR})
 _AUTHORITY = """
@@ -50,7 +51,7 @@ def make_observation_router(engine, *, simulation: bool):
                principal: Principal = Depends(current_forest_principal)):
         if not simulation:
             raise HTTPException(403, "Simulation intake disabled")
-        if principal.role not in _SUBMIT_ROLES:
+        if not role_permits(principal.role, 'observation:submit'):
             raise HTTPException(403, "Submission not permitted")
         if payload.client_event_id.startswith("signed:"):
             raise HTTPException(422, "Reserved event identifier")
