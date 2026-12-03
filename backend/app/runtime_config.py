@@ -18,7 +18,6 @@ class RuntimeConfig:
     def managed(self) -> bool:
         return self.environment in {"staging", "production"}
 
-
     @property
     def requires_migrations(self) -> bool:
         return self.managed or self.integrated_lab
