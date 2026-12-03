@@ -1,0 +1,57 @@
+#!/bin/sh
+# Disposable PostgreSQL lab only. No production backup or external storage.
+set -eu
+umask 077
+SRC=aranya_lab
+DST=aranya_recovery_probe
+export PGOPTIONS='-c timezone=UTC'
+[ "${POSTGRES_DB:-}" = "$SRC" ] && [ "${POSTGRES_USER:-}" = "$SRC" ] || exit 1
+query() {
+    psql -X -qAt -v ON_ERROR_STOP=1 -U "$SRC" -d "$1" -c "$2"
+}
+[ "$(query "$SRC" "SELECT current_database()||':'||current_user||':'||session_user")" = "$SRC:$SRC:$SRC" ]
+[ "$(query "$SRC" "SELECT current_setting('server_version_num')::int BETWEEN 160000 AND 169999")" = t ]
+[ "$(query "$SRC" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
+[ "$(query "$SRC" 'SELECT count(*) FROM public.organizations')" = 1 ]
+[ "$(query "$SRC" 'SELECT count(*) FROM public.virtual_signed_events')" = 6 ]
+[ "$(query "$SRC" 'SELECT count(*) FROM public.forest_deployment_dossiers')" = 0 ]
+[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0013_evidence_guards ]
+work=$(mktemp -d)
+created=0
+cleanup() {
+    if [ "$created" = 1 ]; then
+        dropdb -U "$SRC" "$DST" || { rm -rf "$work"; return 1; }
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+TABLES='alembic_version organizations users forest_units forest_context_grants forest_observation_grants wildfire_observations virtual_device_keys virtual_signed_events forest_review_grants wildfire_review_decisions forest_dossier_grants forest_deployment_dossiers forest_dossier_review_grants forest_dossier_reviews forest_asu_sets forest_asu_set_grants forest_device_admin_grants virtual_device_provision_records forest_spatial_grants forest_synthetic_envelopes forest_synthetic_set_points'
+manifest() {
+    database=$1
+    for table in $TABLES; do
+        printf '%s:' "$table"
+        query "$database" "SELECT count(*)::text || ':' || encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text,chr(10) ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),'UTF8')),'hex') FROM public.$table t"
+    done
+}
+manifest "$SRC" > "$work/source.before"
+pg_dump -U "$SRC" -d "$SRC" --format=custom --no-owner --no-privileges --file="$work/lab.dump"
+[ -s "$work/lab.dump" ]
+createdb -U "$SRC" -T template0 "$DST"
+created=1
+pg_restore -U "$SRC" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/lab.dump"
+manifest "$DST" > "$work/restored"
+cmp -s "$work/source.before" "$work/restored"
+[ "$(query "$DST" "SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))")" = t ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('aranya_protect_row','aranya_protect_truncate') AND tgrelid IN ('public.wildfire_observations'::regclass,'public.wildfire_review_decisions'::regclass,'public.forest_dossier_reviews'::regclass,'public.virtual_signed_events'::regclass,'public.forest_deployment_dossiers'::regclass,'public.virtual_device_keys'::regclass)")" = 12 ]
+query "$DST" 'DO $$ BEGIN UPDATE public.virtual_signed_events SET payload_hex=payload_hex; RAISE EXCEPTION '\''Missing update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+query "$DST" 'DO $$ BEGIN TRUNCATE public.virtual_signed_events; RAISE EXCEPTION '\''Missing truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+manifest "$DST" > "$work/restored.after"
+manifest "$SRC" > "$work/source.after"
+cmp -s "$work/source.before" "$work/restored.after"
+cmp -s "$work/source.before" "$work/source.after"
+cleanup
+created=0
+trap - EXIT
+[ "$(query "$SRC" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
+printf '%s\n' 'Native backup/restore acceptance: 22 table manifests matched; PostGIS and 12 triggers restored; update/truncate blocked; source unchanged; temporary database removed.'
