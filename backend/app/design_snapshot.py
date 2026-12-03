@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from .hierarchy_bom import SiteDesign,site_design
 from .oem_qualification import QualificationIn,qualification_snapshot
 from .dossier_diagnostics import diagnostic_snapshot
+from .asset_lifecycle import LifecycleIn,lifecycle_snapshot
 
 CONTRACT='ARANYA-ASU-DESIGN/1'
 
@@ -47,6 +48,7 @@ def export_snapshot(row,org,unit):
             raise ValueError('Calculation mismatch')
         qualification=None
         diagnostics=None
+        lifecycle=None
         if 'qualification' in body:
             qualification=body['qualification']
             declared=QualificationIn.model_validate_json(canonical(qualification['declaration']))
@@ -60,10 +62,18 @@ def export_snapshot(row,org,unit):
             expected_diagnostics=diagnostic_snapshot(inputs,declared,qualification,diagnostics['selected_candidate_indices'])
             if canonical(expected_diagnostics)!=canonical(diagnostics):
                 raise ValueError('Diagnostic evidence mismatch')
+        if 'lifecycle' in body:
+            if qualification is None:
+                raise ValueError('Missing lifecycle qualification')
+            lifecycle=body['lifecycle']
+            plan=LifecycleIn.model_validate_json(canonical(lifecycle['declaration']))
+            rebuilt=lifecycle_snapshot(declared,qualification,plan,canonical)
+            if canonical(rebuilt)!=canonical(lifecycle):
+                raise ValueError('Lifecycle plan mismatch')
     except HTTPException:
         raise
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
         raise HTTPException(409,'Engineering snapshot integrity failure') from None
     return {'contract':CONTRACT,'dossier_id':row['id'],'dossier_sha256':row['digest'],
-            'unit_id':unit,'engineering':design,**({'qualification':qualification} if qualification is not None else {}),**({'diagnostics':diagnostics} if diagnostics is not None else {}),'simulated':True,
+            'unit_id':unit,'engineering':design,**({'qualification':qualification} if qualification is not None else {}),**({'diagnostics':diagnostics} if diagnostics is not None else {}),**({'lifecycle':lifecycle} if lifecycle is not None else {}),'simulated':True,
             'procurement_authorized_inr':0,'physical_activation_authorized':False}
