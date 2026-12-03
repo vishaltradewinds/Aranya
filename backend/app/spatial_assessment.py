@@ -13,6 +13,7 @@ from .measurement_monitor import project
 from .device_provisioning import digest
 from .virtual_signed_intake import SetSignedPayload
 from .evidence_evaluation import evaluate
+from .sensor_measurement import scientific_input_inventory
 from .fsi_adapter import compare_fixture
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
 
@@ -122,6 +123,8 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
                 raise HTTPException(409,'Assessment evidence integrity failure') from None
         try:
             advisory=evaluate(evidence)
+            scientific_inputs=scientific_input_inventory(evidence)
+            scientific_inputs['source_manifest_sha256']=advisory['source_manifest_sha256']
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,'Advisory consistency failure') from None
         signals=[x['observation'] for x in evidence if x['observation'] is not None]
@@ -131,6 +134,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
         result={'set_id':set_id,'run':run,'grid':_GRID,'current_set_position':dict(point),'position_at_event_verified':False,
                 'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
                 'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
+                'scientific_inputs':scientific_inputs,
                 'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
         if raw is not None:
             try:
