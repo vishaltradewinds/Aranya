@@ -76,6 +76,8 @@ jobs:
         run: "$RUNNER_TEMP/aranya-browser/bin/python frontend/tests/forest_browser.py"
       - name: Restricted ASU numeric telemetry acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
+      - name: Restricted atomic observation lifecycle acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
