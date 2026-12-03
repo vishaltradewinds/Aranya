@@ -239,6 +239,14 @@ def run(page, tokens):
         expect(selector).not_to_be_checked()
         candidate.get_by_label('Firmware version',exact=True).fill('fixture-v1')
         selector.check()
+        step = 'candidate lifecycle planning'
+        panel.get_by_text('Asset lifecycle planning — optional, unverified',exact=True).click()
+        panel.get_by_label('Lifecycle planning date').fill('2026-12-03')
+        lifecycle=panel.locator('[data-lifecycle-candidate="0"]')
+        lifecycle.locator('summary').click()
+        lifecycle.get_by_label('Inspection target date').fill('2026-12-04')
+        lifecycle.get_by_label('Inspection responsible role or team').fill('Field inspection team')
+        lifecycle.get_by_label('Inspection declared evidence reference').select_option('0')
         panel.get_by_label('Unique dossier request reference').fill('browser-engineering')
         panel.get_by_label('Explicit virtual set count').fill('0')
         panel.get_by_role('button',name='Save design as draft dossier').click()
@@ -247,6 +255,7 @@ def run(page, tokens):
         step = 'OEM declaration persisted and exported'
         expect(design_dossier.locator('[data-oem-summary]')).to_have_text('1 OEM candidate declaration(s) — HOLD_UNVERIFIED')
         expect(design_dossier.locator('[data-oem-diagnostics]')).to_have_text('1 offline fixture(s) — 0 physical units tested')
+        expect(design_dossier.locator('[data-lifecycle-summary]')).to_have_text('1 candidate cohort(s) — lifecycle planning only; 0 physical assets verified')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export verified design JSON').click()
         packet=json.loads(download.value.path().read_text())
@@ -263,6 +272,12 @@ def run(page, tokens):
                 or diagnostics['qualification_sha256']!=qualification['declaration_sha256']
                 or diagnostics['manifest']['results'][0]['diagnostic_status']!='FIXTURE_DECODED'):
             raise RuntimeError('Unexpected offline diagnostic evidence')
+        lifecycle=packet['lifecycle']
+        inspection=next(x for x in lifecycle['candidate_plans'][0]['tasks'] if x['kind']=='INSPECTION')
+        if (lifecycle['qualification_sha256']!=qualification['declaration_sha256'] or lifecycle['physical_assets_verified']!=0
+                or lifecycle['maintenance_completion_verified'] is not False or inspection['days_from_planning_date']!=1
+                or inspection['completion_verified'] is not False or inspection['evidence_index']!=0):
+            raise RuntimeError('Unexpected lifecycle planning evidence')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export indicative BOQ CSV').click()
         if 'PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION' not in download.value.path().read_text():
