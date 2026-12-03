@@ -10,8 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
+from .forest_rbac import role_permits
 from .virtual_lab import VirtualFrame
-from .wildfire_observation import _AUTHORITY, _SUBMIT_ROLES, _INSERT, _GET
+from .wildfire_observation import _AUTHORITY, _INSERT, _GET
 
 DOMAIN = b'ARANYA/virtual-telemetry/v1\x00'
 
@@ -42,7 +43,7 @@ def make_signed_router(engine, *, simulation: bool):
     def ingest(envelope: Envelope, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                principal: Principal = Depends(current_forest_principal)):
-        if not simulation or principal.role not in _SUBMIT_ROLES:
+        if not simulation or not role_permits(principal.role, 'telemetry:submit'):
             raise HTTPException(403, 'Virtual intake not permitted')
         try:
             raw = bytes.fromhex(envelope.payload_hex)
