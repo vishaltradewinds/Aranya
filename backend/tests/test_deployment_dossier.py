@@ -295,3 +295,61 @@ def test_all_server_owned_profile_fixtures():
     assert result['missing_profile_functions']==[]
     assert result['review_required'] is False
     assert result['physical_acceptance_verified'] is False
+
+
+def lifecycle_payload():
+    p=diagnostic_payload()
+    p['lifecycle_input']={'planning_date':'2026-12-03','candidates':[{'candidate_index':0,'tasks':[
+        {'kind':'COMMISSIONING','target_date':'2026-12-02','evidence_index':0,'responsibility':'IT'},
+        {'kind':'INSPECTION','target_date':'2026-12-03'},
+        {'kind':'PREVENTIVE_SERVICE','target_date':'2027-01-03'}]}]}
+    return p
+
+def test_lifecycle_dossier_replay_and_export(lab):
+    _,_,c=lab
+    p=lifecycle_payload();r=c.post(BASE,json=p);assert r.status_code==201,r.text
+    d=r.json();body=d['payload'];plan=body['lifecycle']
+    assert plan['qualification_sha256']==body['qualification']['declaration_sha256']
+    assert plan['physical_assets_verified']==0 and plan['physical_activation_authorized'] is False
+    assert plan['procurement_authorized_inr']==0 and plan['status']=='HOLD_UNVERIFIED'
+    candidate=plan['candidate_plans'][0]
+    assert candidate['physical_asset_count'] is None and candidate['warranty_validity_verified'] is False
+    tasks={t['kind']:t for t in candidate['tasks']}
+    assert tasks['COMMISSIONING']['planning_status']=='PAST_TARGET'
+    assert tasks['INSPECTION']['days_from_planning_date']==0
+    assert tasks['PREVENTIVE_SERVICE']['days_from_planning_date']==31
+    assert tasks['CALIBRATION']['planning_status']=='UNSCHEDULED'
+    assert all(t['completion_verified'] is False for t in tasks.values())
+    assert c.post(BASE,json=p).status_code==200
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').json()['lifecycle']==plan
+    p['lifecycle_input']['planning_date']='2026-12-04'
+    assert c.post(BASE,json=p).status_code==409
+
+@pytest.mark.parametrize('mutation',['index','evidence','date','duplicate_task','duplicate_candidate','bool_index','completion','no_qualification','invalid_kind'])
+def test_lifecycle_rejects_invalid_declarations(lab,mutation):
+    e,_,c=lab;p=lifecycle_payload()
+    q=p['lifecycle_input'];row=q['candidates'][0];task=row['tasks'][0]
+    if mutation=='index':row['candidate_index']=1
+    elif mutation=='evidence':task['evidence_index']=1
+    elif mutation=='date':task['target_date']='2026-02-30'
+    elif mutation=='duplicate_task':row['tasks'].append(task.copy())
+    elif mutation=='duplicate_candidate':q['candidates'].append(row.copy())
+    elif mutation=='bool_index':row['candidate_index']=True
+    elif mutation=='completion':task['completion_verified']=True
+    elif mutation=='no_qualification':del p['qualification_input'];del p['diagnostic_candidate_indices']
+    else:task['kind']='PHYSICAL_APPROVAL'
+    assert c.post(BASE,json=p).status_code==422
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==0
+
+def test_lifecycle_rehashed_tampering_rejected(lab):
+    import json,hashlib
+    e,_,c=lab;d=c.post(BASE,json=lifecycle_payload()).json()
+    body=d['payload'];body['lifecycle']['maintenance_completion_verified']=True
+    raw=json.dumps(body,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+    with e.begin() as db:db.execute(text('UPDATE forest_deployment_dossiers SET payload=:p,digest=:d'),dict(p=raw,d=hashlib.sha256(raw.encode()).hexdigest()))
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==409
+
+def test_legacy_dossier_does_not_gain_lifecycle(lab):
+    _,_,c=lab;d=c.post(BASE,json=diagnostic_payload()).json()
+    assert 'lifecycle' not in d['payload']
+    assert 'lifecycle' not in c.get(BASE+'/'+d['id']+'/engineering-export').json()
