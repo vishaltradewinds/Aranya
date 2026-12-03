@@ -16,6 +16,7 @@ EXPECTED = {
     'device:revoke-test': (2, 4),
     'device:health:read': (0, 1, 2, 4),
     'measurement:read': (0, 1, 2, 5),
+    'spatial:read': (0, 1, 2, 3, 4, 5),
     'device:activate': (),
     'statutory:approve': (),
 }
