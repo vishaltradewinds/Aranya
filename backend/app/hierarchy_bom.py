@@ -37,7 +37,7 @@ def reference_bom(workspaces: dict, *, virtual_sets: int = 0) -> dict:
 
 # Site engineering is independent of administrative workspace counts.
 # All numeric inputs are explicit planning inputs, not certified site readings.
-from math import isfinite, ceil
+from math import prod
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -67,14 +67,14 @@ class SiteDesign(BaseModel):
     input_basis: Literal['SYNTHETIC_SCENARIO','UNVERIFIED_PLANNING_INPUT']
     # Require explicit acknowledgement even for non-required equipment.
     equipment: list[LoadLine] = Field(max_length=14)
-    conversion_efficiency: float | None = Field(default=None,gt=0,le=1)
+    conversion_efficiency: float | None = Field(default=None,ge=0.000001,le=1)
     peak_coincidence_assessed: Literal[False] = False
     autonomy_days: float | None = Field(default=None,gt=0,le=365)
-    battery_usable_fraction: float | None = Field(default=None,gt=0,le=1)
-    battery_derating_fraction: float | None = Field(default=None,gt=0,le=1)
-    battery_nominal_voltage_v: float | None = Field(default=None,gt=0,le=1000)
-    worst_month_sun_hours: float | None = Field(default=None,gt=0,le=24)
-    pv_system_efficiency: float | None = Field(default=None,gt=0,le=1)
+    battery_usable_fraction: float | None = Field(default=None,ge=0.000001,le=1)
+    battery_derating_fraction: float | None = Field(default=None,ge=0.000001,le=1)
+    battery_nominal_voltage_v: float | None = Field(default=None,ge=0.000001,le=1000)
+    worst_month_sun_hours: float | None = Field(default=None,ge=0.000001,le=24)
+    pv_system_efficiency: float | None = Field(default=None,ge=0.000001,le=1)
     telemetry_events_per_day: int | None = Field(default=None,ge=0,le=10000000)
     bytes_per_event: int | None = Field(default=None,gt=0,le=10000000)
     outage_days: float | None = Field(default=None,ge=0,le=365)
@@ -103,11 +103,11 @@ def _all_sum(values):
 
 
 def _mul(*values):
-    return None if any(v is None for v in values) else __import__('math').prod(values)
+    return None if any(v is None for v in values) else prod(values)
 
 
 def _div(value,*denominators):
-    return None if value is None or any(v is None for v in denominators) else value/__import__('math').prod(denominators)
+    return None if value is None or any(v is None for v in denominators) else value/prod(denominators)
 
 
 def site_design(request: SiteDesign) -> dict:
