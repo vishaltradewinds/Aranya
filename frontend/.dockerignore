@@ -1,0 +1,11 @@
+**
+!Dockerfile.lab
+!package.json
+!app/
+!app/**
+!public/
+!public/**
+!tsconfig.json
+**/.env*
+**/*.pem
+**/*.key
