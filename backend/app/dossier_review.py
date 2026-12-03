@@ -5,7 +5,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
-from .auth import Principal, Role, current_forest_principal
+from .auth import Principal, current_forest_principal
+from .forest_rbac import role_permits
 
 AUTH = '''SELECT 1 FROM forest_dossier_review_grants r
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -34,7 +35,7 @@ def make_dossier_review_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/dossier-review',tags=['dossier-review'])
 
     def authorize(c,unit,principal):
-        if not simulation or principal.role not in {Role.FOREST_SUPERVISOR,Role.FOREST_HEADQUARTERS}:
+        if not simulation or not role_permits(principal.role, 'dossier:review'):
             raise HTTPException(403,'Synthetic review not permitted')
         if c.dialect.name not in {'sqlite','postgresql'}:
             raise HTTPException(503,'Unsupported database')
