@@ -83,6 +83,9 @@ class Outbox:
             db.execute('''CREATE TABLE IF NOT EXISTS pending (
                 id INTEGER PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, body TEXT NOT NULL,
                 checksum TEXT NOT NULL, blocked TEXT)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS diagnostic_captures (
+                run TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 10000),
+                body TEXT NOT NULL, checksum TEXT NOT NULL, PRIMARY KEY(run,sequence))''')
             config = encode({'version':1,'scope':self.scope,'capacity':capacity})
             db.execute('INSERT OR IGNORE INTO metadata VALUES (1,?)',(config,))
             if db.execute('SELECT config FROM metadata WHERE id=1').fetchone()[0]!=config:
@@ -121,6 +124,63 @@ class Outbox:
         with self.transaction() as db:
             count, blocked = db.execute('SELECT COUNT(*),COUNT(blocked) FROM pending').fetchone()
         return {'pending':count,'blocked':blocked,'capacity':self.capacity,'simulated':True}
+
+
+    def _diagnostic_scope(self):
+        return dict(organization_id=self.scope['organization'],unit_id=self.scope['unit'],set_id=self.scope['set_id'])
+
+    def stage_diagnostics(self, *, run, sequence, profiles):
+        """Retain synthetic diagnostic capture in the same private SQLite file.
+
+        Separate bounded quota prevents diagnostics from consuming telemetry
+        queue slots. No transport or deletion is enabled for this record type.
+        """
+        from .edge_oem_capture import capture,MAX_BYTES
+        from .oem_interoperability import canonical
+        value=capture(**self._diagnostic_scope(),run=run,sequence=sequence,profiles=profiles)
+        body=canonical(value)
+        if len(body.encode('ascii'))>MAX_BYTES:
+            raise QueueError('Diagnostic capture exceeds local limit')
+        checksum=sha256(body.encode('ascii')).hexdigest()
+        with self.transaction() as db:
+            old=db.execute('SELECT body,checksum FROM diagnostic_captures WHERE run=? AND sequence=?',(run,sequence)).fetchone()
+            if old is not None:
+                if old!=(body,checksum):
+                    raise QueueError('Diagnostic capture identity conflict')
+            else:
+                if db.execute('SELECT COUNT(*) FROM diagnostic_captures').fetchone()[0]>=min(self.capacity,100):
+                    raise QueueError('Diagnostic cache full; no record staged')
+                db.execute('INSERT INTO diagnostic_captures(run,sequence,body,checksum) VALUES (?,?,?,?)',
+                           (run,sequence,body,checksum))
+        return self.diagnostic_status()
+
+    def diagnostic_status(self):
+        with self.transaction() as db:
+            count=db.execute('SELECT COUNT(*) FROM diagnostic_captures').fetchone()[0]
+        return dict(retained_diagnostics=count,diagnostic_capacity=min(self.capacity,100),
+                    simulated=True,delivery_authorized=False,physical_activation_authorized=False)
+
+    def read_diagnostics(self, *, run, sequence):
+        """Recheck identity, checksum and exact fixture before local export."""
+        from .edge_oem_capture import verify_capture,MAX_BYTES
+        from .oem_interoperability import canonical
+        if type(run) is not str or not re.fullmatch(r'[A-Za-z0-9_-]{1,40}',run) or type(sequence) is not int or not 1<=sequence<=10000:
+            raise ValueError('Invalid diagnostic capture identity')
+        with self.transaction() as db:
+            row=db.execute('SELECT body,checksum FROM diagnostic_captures WHERE run=? AND sequence=?',(run,sequence)).fetchone()
+            if row is None:
+                raise QueueError('Diagnostic capture not found')
+            body,checksum=row
+            try:
+                if type(body) is not str or not 1<=len(body)<=MAX_BYTES or not body.isascii() or sha256(body.encode('ascii')).hexdigest()!=checksum:
+                    raise ValueError('Invalid diagnostic cache checksum or size')
+                value=json.loads(body)
+                result=verify_capture(value,**self._diagnostic_scope())
+                if canonical(result)!=body or result['scope']['run']!=run or result['sequence']!=sequence:
+                    raise ValueError('Diagnostic cache identity mismatch')
+            except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
+                raise QueueError('Diagnostic cache integrity failure') from None
+        return result
 
     def drain(self, send, *, limit=100, retry_blocked=False):
         """One bounded attempt per head; never discard without canonical receipt.
@@ -171,11 +231,13 @@ class Outbox:
 
 def main():
     parser=argparse.ArgumentParser(description='Persistent virtual ASU edge delivery cache')
-    parser.add_argument('action',choices=['stage','drain','status'])
+    parser.add_argument('action',choices=['stage','drain','status','stage-diagnostics','read-diagnostics','diagnostic-status'])
     for arg in ('queue','organization','unit','actor','set-id'):
         parser.add_argument('--'+arg,required=True)
     parser.add_argument('--capacity',type=int,default=1000)
     parser.add_argument('--run'); parser.add_argument('--key-file'); parser.add_argument('--frame-file')
+    parser.add_argument('--sequence',type=int)
+    parser.add_argument('--profile',action='append')
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--retry-blocked',action='store_true')
     args=parser.parse_args()
@@ -188,6 +250,12 @@ def main():
             result=queue.stage(run=args.run,keys=keys,source=FixtureSource(args.frame_file) if args.frame_file else None)
         elif args.action=='drain':
             result=queue.drain(localhost_transport(args.port,os.environ.get('ARANYA_LAB_TOKEN','')),retry_blocked=args.retry_blocked)
+        elif args.action=='stage-diagnostics':
+            result=queue.stage_diagnostics(run=args.run,sequence=args.sequence,profiles=args.profile)
+        elif args.action=='read-diagnostics':
+            result=queue.read_diagnostics(run=args.run,sequence=args.sequence)
+        elif args.action=='diagnostic-status':
+            result=queue.diagnostic_status()
         else: result=queue.status()
     except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,QueueError):
         parser.exit(1,'Virtual outbox operation failed; inspect local configuration.\n')
