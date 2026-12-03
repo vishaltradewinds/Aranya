@@ -61,13 +61,14 @@ def disconnected(page):
           context: [...el.querySelectorAll('h2')].filter(h=>h.textContent.trim()==='Synthetic beat').length,
           device: el.textContent.includes('lab-weather-01'),
           equipment: el.querySelectorAll('[aria-label="Synthetic equipment reception status"]').length,
+          gateway: el.querySelectorAll('[data-gateway-workspace]').length,
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
