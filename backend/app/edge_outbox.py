@@ -182,6 +182,17 @@ class Outbox:
                 raise QueueError('Diagnostic cache integrity failure') from None
         return result
 
+    def sign_diagnostics(self, *, run, sequence, gateway_id, key_id, private_key):
+        """Export a signed diagnostic envelope; retain the original cache record.
+
+        The caller supplies the signing key. This method never persists the
+        private key, contacts a recipient, or claims current gateway authority.
+        """
+        from .signed_oem_diagnostics import sign_capture
+        record=self.read_diagnostics(run=run,sequence=sequence)
+        return sign_capture(record,**self._diagnostic_scope(),actor_id=self.scope['actor'],
+            gateway_id=gateway_id,key_id=key_id,private_key=private_key)
+
     def drain(self, send, *, limit=100, retry_blocked=False):
         """One bounded attempt per head; never discard without canonical receipt.
 
