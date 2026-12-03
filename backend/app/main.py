@@ -56,6 +56,8 @@ if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     app.include_router(make_asu_sets_router(engine, simulation=True))
     from .device_provisioning import make_device_provision_router
     app.include_router(make_device_provision_router(engine, simulation=True))
+    from .gateway_diagnostics import make_gateway_router
+    app.include_router(make_gateway_router(engine, simulation=True))
     from .device_health import make_device_health_router
     app.include_router(make_device_health_router(engine, simulation=True))
     from .measurement_monitor import make_measurement_router
