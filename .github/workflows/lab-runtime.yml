@@ -83,7 +83,8 @@ jobs:
       - name: Restricted gateway receipt write mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
       - name: Native Chromium gateway management lifecycle
-        run: "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
       - name: Restricted gateway workspace read and revocation
         run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_workspace_probe
       - name: Container diagnostics on failure
