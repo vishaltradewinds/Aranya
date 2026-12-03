@@ -325,3 +325,41 @@ explicitly represented. No procurement, external commitment or deployment.
 Evidence:
 - https://github.com/vishaltradewinds/Aranya/actions/runs/47138668868
 - https://github.com/vishaltradewinds/Aranya/actions/runs/47138669201
+
+
+## EFPE-39 — first documented OEM read profile (3 December 2026)
+
+EQ02 weather station: Vaisala WXT536, guide M211840EN-G, exact
+published input register map:
+https://docs.vaisala.com/r/M211840EN-G/en-US/GUID-7430D9C0-AC3F-4FD7-994E-2608A5966012/GUID-0448D1A6-416A-4E37-AA1E-7A61778ADCB7
+Register semantics:
+https://docs.vaisala.com/r/M211840EN-G/en-US/GUID-7430D9C0-AC3F-4FD7-994E-2608A5966012
+Project-local profile VAISALA-WXT536-M211840EN-G-RTU/1 uses existing
+Modbus RTU response validator, function 4 single-register declared
+request contexts, zero-based addressing, model identity high byte 6
+and software suffix (not exact firmware version). Maps humidity,
+temperature, wind speed/direction, absolute air pressure, absolute rain
+counter and wind quality; checks documented signedness, limits,
+divisors, invalid sentinels and rain saturation. No differential rain
+read or counter reset. No serial connection or polling. Synthetic
+fixture response bytes and per-response SHA-256 retained in returned
+offline result; read address context not echoed by Modbus RTU and not
+authenticated by CRC. No automatic live telemetry or scientific
+measurement promotion. Calibration, physical model/serial/firmware,
+golden device captures, timing, installed interface and site approval
+all remain HOLD.
+
+Indian-first EQ02 candidate Omicron WCD 6816:
+https://omicron.in/en/product/wcd-6816-compact-weather-station/
+Catalogue specifies RS485 Modbus, 12–24 VDC and IP66; manufacturer
+register map and exact firmware not located in the reviewed public
+page. Do not substitute Vaisala addresses or synthetic register map.
+Country-of-origin, availability, certification and quote remain
+unverified. No purchase or external commitment.
+
+Prior OEM backend contract exact commit cad0b43: 659 tests passed,
+CI 47139877034 and native 47139876969 successful. UI commit b047bfd:
+CI 47140320302 successful, 659 tests; native 47140320339 pending at
+initial checkpoint. New WXT536 implementation d3612966 introduces 17
+offline regression cases; final test execution pending. Existing
+qualification declarations are unverified references, not OEM approval.
