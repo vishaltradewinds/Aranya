@@ -247,6 +247,20 @@ def run(page, tokens):
         lifecycle.get_by_label('Inspection target date').fill('2026-12-04')
         lifecycle.get_by_label('Inspection responsible role or team').fill('Field inspection team')
         lifecycle.get_by_label('Inspection declared evidence reference').select_option('0')
+        step = 'equipment commissioning declaration'
+        panel.get_by_text('Equipment commissioning declarations — optional, unverified',exact=True).click()
+        panel.get_by_role('button',name='Add equipment instance',exact=True).click()
+        asset=panel.locator('[data-commissioning-asset="0"]')
+        asset.get_by_label('Declared serial number',exact=True).fill('FIXTURE-SERIAL-BROWSER')
+        asset.get_by_label('Declared asset tag',exact=True).fill('FIXTURE-TAG-BROWSER')
+        asset.get_by_label('Declared instance firmware',exact=True).fill('fixture-v1')
+        asset.get_by_label('Commissioning declaration date',exact=True).fill('2026-12-03')
+        check=asset.locator('[data-commissioning-check="ASSET_IDENTITY"]')
+        check.get_by_label('ASSET IDENTITY declaration').select_option('DECLARED_PASS')
+        check.get_by_label('Instance evidence reference',exact=True).fill('fixture://asset-record')
+        check.get_by_label('Instance evidence revision',exact=True).fill('1')
+        check.get_by_label('Instance evidence date',exact=True).fill('2026-12-03')
+        check.get_by_label('Declared instance evidence SHA-256',exact=True).fill('b'*64)
         panel.get_by_label('Unique dossier request reference').fill('browser-engineering')
         panel.get_by_label('Explicit virtual set count').fill('0')
         panel.get_by_role('button',name='Save design as draft dossier').click()
@@ -256,6 +270,7 @@ def run(page, tokens):
         expect(design_dossier.locator('[data-oem-summary]')).to_have_text('1 OEM candidate declaration(s) — HOLD_UNVERIFIED')
         expect(design_dossier.locator('[data-oem-diagnostics]')).to_have_text('1 offline fixture(s) — 0 physical units tested')
         expect(design_dossier.locator('[data-lifecycle-summary]')).to_have_text('1 candidate cohort(s) — lifecycle planning only; 0 physical assets verified')
+        expect(design_dossier.locator('[data-commissioning-summary]')).to_have_text('1 declared equipment instance(s) — 0 physical assets verified; HOLD')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export verified design JSON').click()
         packet=json.loads(download.value.path().read_text())
@@ -272,6 +287,14 @@ def run(page, tokens):
                 or diagnostics['qualification_sha256']!=qualification['declaration_sha256']
                 or diagnostics['manifest']['results'][0]['diagnostic_status']!='FIXTURE_DECODED'):
             raise RuntimeError('Unexpected offline diagnostic evidence')
+        commissioning=packet['commissioning']
+        instance=commissioning['assets'][0]
+        if (commissioning['qualification_sha256']!=qualification['declaration_sha256']
+                or commissioning['physical_assets_verified']!=0 or commissioning['physical_activation_authorized'] is not False
+                or instance['serial_number']!='FIXTURE-SERIAL-BROWSER' or instance['firmware_comparison']!='DECLARED_MATCH'
+                or instance['physical_identity_verified'] is not False or instance['installation_accepted'] is not False
+                or instance['checks'][0]['disposition']!='DECLARED_PASS' or instance['checks'][0]['document_bytes_verified'] is not False):
+            raise RuntimeError('Unexpected commissioning declaration')
         lifecycle=packet['lifecycle']
         inspection=next(x for x in lifecycle['candidate_plans'][0]['tasks'] if x['kind']=='INSPECTION')
         if (lifecycle['qualification_sha256']!=qualification['declaration_sha256'] or lifecycle['physical_assets_verified']!=0
