@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   native-lab:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: aranya-ci-lab
