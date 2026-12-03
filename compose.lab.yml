@@ -52,6 +52,11 @@ services:
         condition: service_healthy
     ports:
       - '127.0.0.1:3000:3000'
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/forest").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
+      interval: 5s
+      timeout: 5s
+      retries: 24
   mqtt:
     profiles: [mqtt]
     image: eclipse-mosquitto:2.0
