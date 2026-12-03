@@ -1,5 +1,6 @@
 import os
-os.environ["ARANYA_JWT_SECRET"]="test-secret"
+# Isolated test signing material, not a deployment credential.
+os.environ.setdefault("ARANYA_JWT_SECRET","synthetic-api-test-signing-key-0123456789")
 from fastapi.testclient import TestClient
 from app.main import app
 from app.auth import Principal,Role,issue_token
