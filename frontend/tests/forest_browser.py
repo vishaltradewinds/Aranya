@@ -89,11 +89,17 @@ def run(page, tokens):
         expect(page.get_by_text('1 numeric frames in',exact=False)).to_be_visible()
         assert_no_token_storage(page,tokens)
         step = 'field dossier submission'
-        page.get_by_label('Unique request reference').fill('browser-acceptance')
-        page.get_by_label('Virtual site',exact=True).fill('VIRTUAL-BROWSER')
-        page.get_by_label('Purpose',exact=True).fill('Native browser acceptance only')
+        page.locator('#dossier-request').fill('browser-acceptance')
+        page.locator('#dossier-site').fill('VIRTUAL-BROWSER')
+        page.locator('#dossier-purpose').fill('Native browser acceptance only')
+        page.locator('#dossier-count').fill('1')
+        step = 'dossier form validity'
+        invalid = page.locator('#dossier-request').evaluate("el => [...el.form.elements].filter(e => e.validity && !e.validity.valid).map(e => e.id)")
+        if invalid: raise RuntimeError('Invalid dossier controls')
+        step = 'dossier submission request'
         page.get_by_role('button',name='Create virtual dossier').click()
         expect(page.get_by_text('Virtual dossier saved',exact=True)).to_be_visible()
+        step = 'dossier review request'
         page.get_by_role('button',name='Request review',exact=True).click()
         expect(page.get_by_text('Review requested; dossier remains draft',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
