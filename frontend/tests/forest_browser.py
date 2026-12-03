@@ -282,6 +282,18 @@ def run(page, tokens):
             design_dossier.get_by_role('button',name='Export indicative BOQ CSV').click()
         if 'PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION' not in download.value.path().read_text():
             raise RuntimeError('BOQ warning missing')
+        step = 'lifecycle planning CSV'
+        import csv
+        with page.expect_download() as download:
+            design_dossier.get_by_role('button',name='Export lifecycle planning CSV').click()
+        records=list(csv.reader(download.value.path().read_text().splitlines()))
+        if records[0]!=['status','PLANNING_ONLY_NO_PHYSICAL_OR_PROCUREMENT_AUTHORIZATION'] or records[1]!=['dossier_sha256',packet['dossier_sha256']] or records[2]!=['lifecycle_sha256',lifecycle['lifecycle_sha256']]:
+            raise RuntimeError('Lifecycle CSV binding mismatch')
+        tasks={row[4]:row for row in records[6:]}
+        if len(tasks)!=6 or tasks['INSPECTION'][5:8]!=['2026-12-04','1','FUTURE_TARGET'] or tasks['CALIBRATION'][5:8]!=['UNKNOWN','UNKNOWN','UNSCHEDULED'] or any(row[-1]!='FALSE' for row in tasks.values()):
+            raise RuntimeError('Lifecycle CSV planning status mismatch')
+        if any('Field inspection team' in field or 'fixture://manual' in field for row in records for field in row):
+            raise RuntimeError('Unbounded free text in lifecycle CSV')
         step = 'reload clears authorization'
         page.reload(wait_until='networkidle')
         expect(page.get_by_label('Lab access token')).to_have_value('')
