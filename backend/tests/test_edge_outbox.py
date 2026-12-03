@@ -233,3 +233,21 @@ with q.transaction() as db:
     assert reopened.read_diagnostics(run='diag',sequence=1)==record
     with sqlite3.connect(reopened.path) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+
+
+def test_signed_diagnostic_cache_export_retains_original_and_no_key(tmp_path):
+    from app.onvif_camera_profile import PROFILE
+    from app.signed_oem_diagnostics import verify_signed_capture
+    q=queue(tmp_path)
+    q.stage_diagnostics(run='diag',sequence=1,profiles=[PROFILE])
+    key=Ed25519PrivateKey.generate()
+    packet=q.sign_diagnostics(run='diag',sequence=1,gateway_id='gateway-a',
+        key_id='diagnostic-key-a',private_key=key)
+    result=verify_signed_capture(packet,organization_id='org',unit_id='beat',set_id='a',
+        actor_id='field',gateway_id='gateway-a',key_id='diagnostic-key-a',public_key=key.public_key())
+    assert result['capture']==q.read_diagnostics(run='diag',sequence=1)
+    assert result['delivery_authorized'] is False
+    assert q.diagnostic_status()['retained_diagnostics']==1
+    raw=key.private_bytes_raw()
+    assert raw not in q.path.read_bytes() and raw.hex().encode() not in q.path.read_bytes()
+    assert q.drain(lambda *_:pytest.fail('Diagnostic sent'))['outcome']=='EMPTY'
