@@ -11,7 +11,9 @@ EXPECTED = {
     'wildfire:review': (1, 2),
     'dossier:submit': (0, 1, 2),
     'dossier:review': (2, 3),
-    'device:provision': (),
+    'device:provision': (4,),
+    'device:approve-test': (2,),
+    'device:revoke-test': (2, 4),
     'device:activate': (),
     'statutory:approve': (),
 }
