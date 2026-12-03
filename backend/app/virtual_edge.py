@@ -1,0 +1,114 @@
+"""ASU-01 synthetic edge sender. No physical device drivers or live operation."""
+import argparse
+import hashlib
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import UUID
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from .virtual_lab import scenario
+
+DOMAIN = b'ARANYA/virtual-telemetry/v1\x00'
+DEVICES = frozenset({'camera-01', 'gas-01', 'weather-01'})
+
+
+@dataclass(frozen=True)
+class DeviceKey:
+    key_id: str
+    private_key: Ed25519PrivateKey
+
+
+class ReceiptError(RuntimeError):
+    pass
+
+
+def send_set(*, run, organization, unit, actor, keys, send):
+    """Send deterministic frames through the signed intake contract.
+
+    send(path, packet) returns (HTTP status, decoded JSON). On failure stop;
+    retry the identical run and key mapping to replay committed receipts.
+    """
+    if any(not isinstance(v, str) or not 1 <= len(v) <= 40 or v.strip() != v
+           for v in (organization, unit, actor)) or not re.fullmatch(r'[A-Za-z0-9_-]+', unit):
+        raise ValueError('Invalid virtual scope')
+    if set(keys) != DEVICES or any(not re.fullmatch(r'[a-z0-9-]{1,36}', k.key_id) for k in keys.values()):
+        raise ValueError('Explicit key required for each virtual device')
+    if len({k.key_id for k in keys.values()}) != 3 or len({k.private_key.public_key().public_bytes_raw() for k in keys.values()}) != 3:
+        raise ValueError('Each virtual device needs a distinct key')
+    frames = scenario(run)
+    path = f'/api/v1/virtual-lab/units/{quote(unit, safe="")}/telemetry'
+    receipts = []
+    for frame in frames:
+        key = keys[frame.device]
+        data = {'organization_id': organization, 'unit_id': unit, 'actor_id': actor,
+                'key_id': key.key_id, 'frame': frame.model_dump(mode='json')}
+        raw = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+        digest = hashlib.sha256(raw).hexdigest()
+        packet = {'payload_hex': raw.hex(), 'signature_hex': key.private_key.sign(DOMAIN + raw).hex()}
+        status, receipt = send(path, packet)
+        expected = 'OBSERVATION_ONLY' if frame.observation() else 'TELEMETRY_ONLY'
+        if (status not in (200, 201) or not isinstance(receipt, dict)
+                or receipt.get('simulated') is not True or receipt.get('payload_sha256') != digest
+                or receipt.get('status') != expected or 'observation_id' not in receipt):
+            raise ReceiptError(f'Frame {frame.sequence} not acknowledged (HTTP {status})')
+        obs = receipt['observation_id']
+        if expected == 'OBSERVATION_ONLY':
+            try:
+                if str(UUID(obs)) != obs:
+                    raise ValueError('Noncanonical UUID')
+            except (ValueError, TypeError, AttributeError):
+                raise ReceiptError(f'Frame {frame.sequence} missing valid observation receipt') from None
+        elif obs is not None:
+            raise ReceiptError(f'Frame {frame.sequence} unexpected observation')
+        receipts.append({'device': frame.device, 'sequence': frame.sequence, 'http_status': status,
+                         'payload_sha256': digest, 'observation_id': obs, 'status': expected})
+    return {'run': run, 'simulated': True, 'physical_activation_authorized': False, 'receipts': receipts}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def localhost_transport(port, token):
+    if not isinstance(port, int) or not 1 <= port <= 65535 or not token or '\r' in token or '\n' in token:
+        raise ValueError('Valid local port and lab token required')
+    opener = build_opener(_NoRedirect())
+
+    def send(path, packet):
+        request = Request(f'http://127.0.0.1:{port}{path}', data=json.dumps(packet).encode(),
+                          headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}, method='POST')
+        try:
+            with opener.open(request, timeout=10) as response:
+                return response.status, json.loads(response.read(8192))
+        except HTTPError as exc:
+            exc.close()
+            return exc.code, None
+    return send
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Send virtual ASU-01 frames to a local lab API')
+    for field in ('run', 'organization', 'unit', 'actor', 'key-file'):
+        parser.add_argument('--' + field, required=True)
+    parser.add_argument('--port', type=int, default=8000)
+    args = parser.parse_args()
+    try:
+        cfg = json.loads(Path(args.key_file).read_text(encoding='utf-8'))
+        keys = {device: DeviceKey(v['key_id'], Ed25519PrivateKey.from_private_bytes(bytes.fromhex(v['private_key_hex'])))
+                for device, v in cfg.items()}
+        result = send_set(run=args.run, organization=args.organization, unit=args.unit, actor=args.actor, keys=keys,
+                          send=localhost_transport(args.port, os.environ.get('ARANYA_LAB_TOKEN', '')))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ReceiptError):
+        parser.exit(1, 'Virtual send failed; check lab configuration and receipts. No live activation.\n')
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()
