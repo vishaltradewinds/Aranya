@@ -54,6 +54,23 @@ Stop with `docker compose -f compose.lab.yml down`; do not remove persistent
 volumes unless explicitly discarding this disposable lab. Never apply these
 commands to production.
 
+## Native MQTT acceptance (disposable CI only)
+The CI acceptance journey now selects `python -m app.lab_demo --mqtt` in a fresh,
+explicit test-mode container. It installs Mosquitto, OpenSSL and Paho only in
+that disposable container. The harness generates temporary passwords and a
+one-day local TLS certificate, starts a loopback-only broker with exact device
+ACLs, and requires four negative probes (anonymous login, bad password,
+cross-device telemetry write, device receipt spoofing). It waits for the bridge
+subscriptions before sending the existing signed outbox records through the
+real broker, then exercises the same canonical API and independent review.
+The private broker runs as the mosquitto user; the test harness requires a root
+Linux container to prepare its private files. Ephemeral passwords are passed
+to the local password utility and could be inspected by local administrators
+during generation; do not use production secrets. Broker and bridge are cleaned
+up after the run. This is not a deployment of the optional Compose MQTT service,
+nor proof of real radio links, broker read isolation, or production key lifecycle.
+A native CI success is required before claiming network acceptance.
+
 ## Optional MQTT profile
 The profile is disabled by default. Prepare the private TLS certificate/key,
 password file and exact-topic ACL described in `MQTT_LAB_INTEGRATION.md` outside
