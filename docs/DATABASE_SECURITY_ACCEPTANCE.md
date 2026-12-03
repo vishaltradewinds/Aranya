@@ -132,3 +132,22 @@ to a fully mediated write boundary. The test-only lock markers are not a
 production schema decision. Native success is required before claiming this
 write path works. The permanent role and per-action transaction design
 remains a release gate.
+
+## I5 — disposable backup/restore acceptance
+The recovery script runs in the local PostgreSQL container after the read-login
+probe has cleaned up and before the restricted dossier fixture is installed.
+It requires the exact lab database, owner identity, PostgreSQL 16, migration
+0013 and expected synthetic fixture counts. It refuses a preexisting restore
+database. A private custom-format logical dump is restored into a distinct
+temporary database using a single transaction and exit-on-error.
+Ordered SHA-256 data manifests on 22 named tables compare source and restored
+rows. Native PostGIS containment and all twelve evidence guard triggers must
+survive; protected receipt update and truncation must fail after restoration.
+The original source manifests must remain unchanged. The temporary dump and
+restore database are removed on completion or ordinary errors.
+
+This bounded fixture test is not a production backup policy: ownership and
+ACLs are deliberately omitted from the restore, and the test does not cover
+point-in-time recovery, off-site encrypted backup storage, credential recovery,
+concurrent writes, actual disaster recovery objectives, or a large dataset.
+Native CI must pass before claiming successful restoration.
