@@ -9,7 +9,8 @@ from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .hierarchy_bom import SiteDesign
-from .design_snapshot import snapshot, export_snapshot
+from .design_snapshot import snapshot, export_snapshot, canonical
+from .oem_qualification import QualificationIn, qualification_snapshot
 
 _AUTH = '''SELECT 1 FROM forest_dossier_grants d
 JOIN forest_context_grants g ON g.organization_id=d.organization_id AND g.unit_id=d.unit_id AND g.user_id=d.user_id
@@ -32,12 +33,16 @@ class DraftIn(BaseModel):
     engineering_input: SiteDesign | None = None
     engineering_input_sha256: str | None = Field(default=None,pattern=r'^[0-9a-f]{64}$')
 
+    qualification_input: QualificationIn | None = None
+
     @model_validator(mode='after')
     def engineering_pair(self):
         if (self.engineering_input is None)!=(self.engineering_input_sha256 is None):
             raise ValueError('Engineering input and digest required together')
         if self.engineering_input is not None and self.engineering_input.site_reference!=self.virtual_site:
             raise ValueError('Engineering site must match dossier')
+        if self.qualification_input is not None and self.engineering_input is None:
+            raise ValueError('Qualification requires engineering design')
         return self
 
 
@@ -80,9 +85,15 @@ def make_dossier_router(engine, *, simulation: bool):
         with engine.begin() as c:
             p = authorize(c, unit_id, principal)
             document={'organization':p['org'],'unit':p['unit'],'submitter':p['actor'],
-                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256'})}
+                **payload.model_dump(exclude={'request_key','engineering_input','engineering_input_sha256','qualification_input'})}
             if payload.engineering_input is not None:
                 document['engineering']=snapshot(payload.engineering_input,payload.engineering_input_sha256,p['org'],p['unit'],p['actor'])
+            if payload.qualification_input is not None:
+                try:
+                    document['qualification']=qualification_snapshot(payload.engineering_input,payload.qualification_input,
+                        payload.engineering_input_sha256,canonical)
+                except ValueError:
+                    raise HTTPException(422,'Qualification quantities do not match engineering design') from None
             body=json.dumps(document,sort_keys=True,separators=(',',':'),ensure_ascii=True)
             p.update(id=str(uuid4()), key=payload.request_key, payload=body, digest=_digest(body),
                      now=datetime.now(timezone.utc).isoformat())
