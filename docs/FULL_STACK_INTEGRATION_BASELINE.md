@@ -392,3 +392,36 @@ No network discovery, connection, real credentials, video acquisition,
 configuration mutation, fire inference or stream-to-request binding claim.
 17 new offline test cases at 5d2f94f; execution pending.
 Physical acceptance and procurement remain HOLD.
+
+
+## EFPE-41 — particulate sensing component interoperability (3 December 2026)
+
+WXT536 commit 2c36ede: both CI 47140847977 and native 47140848159 passed.
+Camera commit d8e10c4: CI 47141381690 passed, 693 backend tests including
+17 new camera cases; native 47141381714 pending at initial verification.
+
+EQ03 component reference: Sensirion SPS30. Manufacturer datasheet,
+version 2.0 D1 June 2023:
+https://sensirion.com/file/datasheet_sps30
+Reviewed printed pages 2, 6, 18 and 19. The I2C 0x69 float-format
+fixture profile verifies 3-byte data-ready response and 60-byte measured
+value response; each two data bytes protected by CRC-8 (0x31, initial
+0xff). Manufacturer example BEEF -> 92. The ten big-endian float
+quantities represent four mass concentrations, five number concentrations
+and typical particle size. Mass range 0–1000 ug/m3 and number range
+0–3000 count/cm3 used for range screening. Nonfinite/negative values
+are not normalized to zero; typical particle size checked for finite,
+nonnegative value only (not a claimed manufacturer range).
+No-new-sample is distinct from zero particulate concentration.
+
+Profile SENSIRION-SPS30-I2C-FLOAT-FIXTURE/1 retains response bytes and
+SHA-256, does not transmit I2C commands, start measurements or select
+device mode. Caller-declared address, pointer and format are not
+authenticated by CRC. Integer-format and UART profiles are excluded.
+Data-ready does not independently prove measurement freshness or
+identity. The component is not a field-ready EQ03 instrument:
+qualified OEM enclosure, airflow, environmental range, power, data
+gateway, calibration evidence and outdoor placement remain open.
+CO/gas channels and wildfire thresholds remain separately unqualified.
+No custom hardware manufacturing or assembly scope is introduced.
+21 new offline tests added at b21cac8; execution pending.
