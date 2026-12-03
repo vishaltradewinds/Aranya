@@ -11,17 +11,27 @@ ROLES = ('aranya_read_a', 'aranya_read_b')
 TENANTS = ('synthetic-lab', 'synthetic-login-probe')
 USERS = ('field', 'login-probe-field')
 UNIT = 'synthetic-beat'
-DIRECT = ('users','forest_units','forest_context_grants','forest_asu_sets',
-          'forest_asu_set_grants','forest_device_admin_grants','virtual_device_keys')
-PREDICATES = {'organizations':'id = {tenant}', **{t:'organization_id = {tenant}' for t in DIRECT},
-    'virtual_device_provision_records':'EXISTS (SELECT 1 FROM public.virtual_device_keys k WHERE k.id=virtual_device_provision_records.key_id AND k.organization_id={tenant})',
-    'virtual_signed_events':'EXISTS (SELECT 1 FROM public.virtual_device_keys k WHERE k.id=virtual_signed_events.key_id AND k.organization_id={tenant})'}
+SET = 'asu-01'
+OTHER_UNIT = 'synthetic-scope-decoy'
+OTHER_SET = 'asu-decoy'
+PREDICATES = {
+    'organizations': 'id = {tenant}',
+    'users': 'organization_id = {tenant}',
+    'forest_units': 'organization_id = {tenant} AND id = {unit}',
+    'forest_context_grants': 'organization_id = {tenant} AND unit_id = {unit}',
+    'forest_asu_sets': 'organization_id = {tenant} AND unit_id = {unit} AND id = {asu}',
+    'forest_asu_set_grants': 'organization_id = {tenant} AND unit_id = {unit} AND set_id = {asu}',
+    'forest_device_admin_grants': 'organization_id = {tenant} AND unit_id = {unit} AND set_id = {asu}',
+    'virtual_device_keys': 'organization_id = {tenant} AND unit_id = {unit} AND set_id = {asu}',
+    'virtual_device_provision_records': 'EXISTS (SELECT 1 FROM public.virtual_device_keys k WHERE k.id=virtual_device_provision_records.key_id AND k.organization_id={tenant} AND k.unit_id={unit} AND k.set_id={asu})',
+    'virtual_signed_events': 'EXISTS (SELECT 1 FROM public.virtual_device_keys k WHERE k.id=virtual_signed_events.key_id AND k.organization_id={tenant} AND k.unit_id={unit} AND k.set_id={asu})',
+}
 
 
 def policy_sql(table, role, tenant):
     if table not in PREDICATES or (role,tenant) not in tuple(zip(ROLES,TENANTS)):
         raise ValueError('Unknown policy scope')
-    condition=PREDICATES[table].format(tenant="'"+tenant+"'")
+    condition=PREDICATES[table].format(tenant="'"+tenant+"'",unit="'"+UNIT+"'",asu="'"+SET+"'")
     return f'CREATE POLICY {role}_read ON public.{table} FOR SELECT TO {role} USING ({condition})'
 
 
@@ -40,6 +50,16 @@ def setup(engine, passwords):
         c.execute(text("INSERT INTO public.forest_context_grants VALUES (:org,:unit,:user,true)"),p)
         c.execute(text("INSERT INTO public.forest_asu_sets VALUES (:org,:unit,'asu-01','Other synthetic ASU',true)"),p)
         c.execute(text("INSERT INTO public.forest_asu_set_grants VALUES (:org,:unit,'asu-01',:user,true)"),p)
+        # Deliberately grant decoy scopes to the same users. Database login
+        # remains narrower than application grants; no device/evidence writes.
+        for tenant,user in zip(TENANTS,USERS):
+            q=dict(org=tenant,user=user,unit=OTHER_UNIT,other=OTHER_SET,allowed=UNIT)
+            c.execute(text("INSERT INTO public.forest_units(organization_id,id,name,kind,active) VALUES (:org,:unit,'Same tenant decoy beat','BEAT',true)"),q)
+            c.execute(text("INSERT INTO public.forest_context_grants VALUES (:org,:unit,:user,true)"),q)
+            for unit,asu in ((OTHER_UNIT,SET),(UNIT,OTHER_SET)):
+                scope={**q,'unit':unit,'set':asu}
+                c.execute(text("INSERT INTO public.forest_asu_sets VALUES (:org,:unit,:set,'Same tenant decoy set',true)"),scope)
+                c.execute(text("INSERT INTO public.forest_asu_set_grants VALUES (:org,:unit,:set,:user,true)"),scope)
         for role,tenant in zip(ROLES,TENANTS):
             # Passwords originate only from token_hex in this process, not user input.
             c.exec_driver_sql(f"CREATE ROLE {role} LOGIN PASSWORD '{passwords[role]}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
@@ -63,6 +83,13 @@ def cleanup(engine):
         for role in ROLES:
             c.execute(text(f'DROP OWNED BY {role}'))
             c.execute(text(f'DROP ROLE {role}'))
+        # Remove only the original tenant's exact decoys; the other tenant
+        # is removed by the existing scoped cleanup below.
+        q=dict(org=TENANTS[0],unit=OTHER_UNIT,allowed=UNIT,other=OTHER_SET)
+        for table,column in (('forest_asu_set_grants','set_id'),('forest_asu_sets','id')):
+            c.execute(text(f'DELETE FROM public.{table} WHERE organization_id=:org AND (unit_id=:unit OR (unit_id=:allowed AND {column}=:other))'),q)
+        c.execute(text('DELETE FROM public.forest_context_grants WHERE organization_id=:org AND unit_id=:unit'),q)
+        c.execute(text('DELETE FROM public.forest_units WHERE organization_id=:org AND id=:unit'),q)
         for table in ('forest_asu_set_grants','forest_asu_sets','forest_context_grants','forest_units','users'):
             c.execute(text(f'DELETE FROM public.{table} WHERE organization_id=:org'),{'org':TENANTS[1]})
         c.execute(text('DELETE FROM public.organizations WHERE id=:org'),{'org':TENANTS[1]})
@@ -78,13 +105,22 @@ def check_login(c, role, tenant, receipt_count):
     require(scalar(c,'SELECT id FROM public.organizations')==tenant,'Wrong organization visibility')
     require(scalar(c,'SELECT organization_id FROM public.forest_units WHERE id=:unit',{'unit':UNIT})==tenant,'Wrong beat visibility')
     require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events')==receipt_count,'Wrong receipt visibility')
+    q=dict(unit=OTHER_UNIT,other=OTHER_SET)
+    for sql in (
+        'SELECT count(*) FROM public.forest_units WHERE id=:unit',
+        'SELECT count(*) FROM public.forest_context_grants WHERE unit_id=:unit',
+        'SELECT count(*) FROM public.forest_asu_sets WHERE unit_id=:unit OR id=:other',
+        'SELECT count(*) FROM public.forest_asu_set_grants WHERE unit_id=:unit OR set_id=:other',
+    ):
+        require(scalar(c,sql,q)==0,'Same-tenant scope disclosure')
+    require(scalar(c,'SELECT count(*) FROM public.forest_asu_sets')==1,'Set scope not exclusive')
     denied=("SELECT * FROM public.lots", "UPDATE public.forest_context_grants SET active=false WHERE false",
             "UPDATE public.virtual_signed_events SET payload_hex='00' WHERE false", "TRUNCATE public.virtual_signed_events",
             "ALTER TABLE public.virtual_signed_events DISABLE ROW LEVEL SECURITY", "SET ROLE aranya_lab",
             'SET ROLE '+ROLES[1-ROLES.index(role)], 'CREATE TABLE public.aranya_forbidden(id integer)')
     for sql in denied:
         expect_sqlstate(c,sql,'42501')
-    return 6+len(denied)
+    return 11+len(denied)
 
 
 def api_checks(engine, index):
@@ -116,11 +152,16 @@ def api_checks(engine, index):
         require(not w['physical_activation_authorized'],'Unexpected activation')
         h=get('/device-health',index,200)
         require(sum(row['receipt_count'] for row in h['items'])==(6 if index==0 else 0),'Receipt scope mismatch')
+        require(len(get('/asu-sets',index,200)['items'])==1,'Same-beat set scope leak')
+        require(client.get('/api/v1/forest/units/'+OTHER_UNIT+'/context',headers=headers(index)).status_code==404,'Same-tenant beat disclosure')
+        for suffix in ('/asu-sets','/equipment-workspace','/device-health'):
+            response=client.get('/api/v1/forest/units/'+OTHER_UNIT+suffix,headers=headers(index))
+            require(response.status_code==200 and response.json()['items']==[],'Same-tenant beat router disclosure')
         get('/context',1-index,404)
         for suffix in ('/asu-sets','/equipment-workspace','/device-health'):
             require(get(suffix,1-index,200)['items']==[],'Cross-tenant router disclosure')
         require(client.get(prefix+'/context').status_code==401,'Anonymous access not denied')
-    return 10
+    return 15
 
 
 def probe(engine):
