@@ -353,3 +353,98 @@ def test_legacy_dossier_does_not_gain_lifecycle(lab):
     _,_,c=lab;d=c.post(BASE,json=diagnostic_payload()).json()
     assert 'lifecycle' not in d['payload']
     assert 'lifecycle' not in c.get(BASE+'/'+d['id']+'/engineering-export').json()
+
+
+def commissioning_payload():
+    p=lifecycle_payload()
+    p['commissioning_input']={'basis':'SYNTHETIC_SCENARIO','assets':[{
+        'candidate_index':0,'serial_number':'FIXTURE-SERIAL-001','asset_tag':'FIXTURE-TAG-001',
+        'declared_firmware':'fixture-v1','declaration_date':'2026-12-03',
+        'checks':[{'kind':'ASSET_IDENTITY','disposition':'DECLARED_PASS','evidence':{
+            'kind':'ASSET_RECORD','reference':'fixture://asset-record','revision':'1',
+            'source_date':'2026-12-03','document_sha256':'a'*64}},
+            {'kind':'CALIBRATION','disposition':'DECLARED_NOT_APPLICABLE','reason':'Fixture only'}]}]}
+    return p
+
+def test_commissioning_declarations_bound_to_candidate_and_dossier(lab):
+    from app.oem_interoperability import digest
+    _,_,c=lab;p=commissioning_payload()
+    r=c.post(BASE,json=p);assert r.status_code==201,r.text
+    d=r.json();body=d['payload'];record=body['commissioning']
+    assert record['qualification_sha256']==body['qualification']['declaration_sha256']
+    assert record['engineering_input_sha256']==body['engineering']['input_sha256']
+    assert record['status']=='HOLD_UNVERIFIED' and record['physical_assets_verified']==0
+    assert record['physical_activation_authorized'] is False and record['procurement_authorized_inr']==0
+    asset=record['assets'][0]
+    assert asset['candidate_sha256']==digest(body['qualification']['declaration']['candidates'][0])
+    assert asset['serial_number']=='FIXTURE-SERIAL-001'
+    assert asset['physical_identity_verified'] is False and asset['installation_accepted'] is False
+    assert asset['calibration_verified'] is False and asset['independent_acceptance_verified'] is False
+    checks={x['kind']:x for x in asset['checks']}
+    assert checks['ASSET_IDENTITY']['disposition']=='DECLARED_PASS'
+    assert checks['INSTALLATION_INSPECTION']['disposition']=='UNKNOWN'
+    assert checks['CALIBRATION']['disposition']=='DECLARED_NOT_APPLICABLE'
+    assert all(x['document_bytes_verified'] is False and x['independent_verification_completed'] is False for x in checks.values())
+    assert record['coverage']==[dict(candidate_index=0,declared_quantity=1,declared_instances=1,unallocated_instances=0)]
+    assert record['commissioning_sha256']==digest({k:v for k,v in record.items() if k!='commissioning_sha256'})
+    assert c.post(BASE,json=p).status_code==200
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').json()['commissioning']==record
+    p['commissioning_input']['assets'][0]['serial_number']='FIXTURE-SERIAL-002'
+    assert c.post(BASE,json=p).status_code==409
+
+@pytest.mark.parametrize('mutation',['quantity','duplicate_serial','duplicate_tag','unknown_candidate','bool_index','invalid_date','future_evidence','wrong_evidence','missing_evidence','forged_acceptance','invalid_na','no_reason','duplicate_check','basis','no_qualification'])
+def test_commissioning_invalid_declarations(lab,mutation):
+    from copy import deepcopy
+    e,_,c=lab;p=commissioning_payload()
+    plan=p['commissioning_input'];asset=plan['assets'][0];check=asset['checks'][0]
+    if mutation in ('quantity','duplicate_serial','duplicate_tag'):
+        second=deepcopy(asset)
+        second['serial_number']='FIXTURE-SERIAL-002'
+        second['asset_tag']='FIXTURE-TAG-002'
+        if mutation!='quantity':
+            p['engineering_input']['equipment'][0]['quantity']=2
+            p['qualification_input']['candidates'][0]['quantity']=2
+            from app.hierarchy_bom import SiteDesign
+            from app.design_snapshot import input_digest
+            # Use the fixture's existing verified identity from the submitted design.
+            original=c.post(BASE,json=commissioning_payload())
+            assert original.status_code==201,original.text
+            design=SiteDesign.model_validate(p['engineering_input'])
+            actor=original.json()['payload']['submitter']
+            p['engineering_input_sha256']=input_digest(design,'org','beat',actor)
+            p['request_key']='duplicate-identity'
+        if mutation=='duplicate_serial':second['serial_number']=asset['serial_number'].lower()
+        if mutation=='duplicate_tag':second['asset_tag']=asset['asset_tag'].lower()
+        plan['assets'].append(second)
+    elif mutation=='unknown_candidate':asset['candidate_index']=1
+    elif mutation=='bool_index':asset['candidate_index']=True
+    elif mutation=='invalid_date':asset['declaration_date']='2026-02-30'
+    elif mutation=='future_evidence':check['evidence']['source_date']='2026-12-04'
+    elif mutation=='wrong_evidence':check['evidence']['kind']='CATALOGUE'
+    elif mutation=='missing_evidence':del check['evidence']
+    elif mutation=='forged_acceptance':asset['installation_accepted']=True
+    elif mutation=='invalid_na':check.update(disposition='DECLARED_NOT_APPLICABLE',evidence=None,reason='Not applicable')
+    elif mutation=='no_reason':del asset['checks'][1]['reason']
+    elif mutation=='duplicate_check':asset['checks'].append(deepcopy(check))
+    elif mutation=='basis':plan['basis']='UNVERIFIED_DECLARATION'
+    else:
+        del p['qualification_input'];del p['diagnostic_candidate_indices'];del p['lifecycle_input']
+    assert c.post(BASE,json=p).status_code==422
+    with e.connect() as db:assert db.execute(text('SELECT count(*) FROM forest_deployment_dossiers')).scalar_one()==(1 if mutation in ('duplicate_serial','duplicate_tag') else 0)
+
+def test_commissioning_forged_record_rejected_after_rehash(lab):
+    from app.design_snapshot import canonical
+    import hashlib
+    e,_,c=lab
+    d=c.post(BASE,json=commissioning_payload()).json()
+    body=d['payload'];record=body['commissioning']
+    record['assets'][0]['installation_accepted']=True
+    record['commissioning_sha256']=hashlib.sha256(canonical({k:v for k,v in record.items() if k!='commissioning_sha256'}).encode('ascii')).hexdigest()
+    raw=canonical(body)
+    with e.begin() as db:db.execute(text('UPDATE forest_deployment_dossiers SET payload=:p,digest=:d'),dict(p=raw,d=hashlib.sha256(raw.encode()).hexdigest()))
+    assert c.get(BASE+'/'+d['id']+'/engineering-export').status_code==409
+
+def test_legacy_lifecycle_dossier_unchanged(lab):
+    _,_,c=lab;d=c.post(BASE,json=lifecycle_payload()).json()
+    assert 'commissioning' not in d['payload']
+    assert 'commissioning' not in c.get(BASE+'/'+d['id']+'/engineering-export').json()
