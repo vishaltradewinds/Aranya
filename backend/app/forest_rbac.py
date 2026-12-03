@@ -1,0 +1,29 @@
+"""Forest action RBAC. A permitted role is necessary, never sufficient.
+
+Existing routes must independently revalidate the current DB identity, explicit
+unit/action grant, resource scope and simulation configuration. No role grants
+statutory authority, provisioning authority or physical activation.
+"""
+from types import MappingProxyType
+
+_FIELD = frozenset({'FOREST_FIELD', 'FOREST_CONTROL_ROOM', 'FOREST_SUPERVISOR'})
+_REVIEW = frozenset({'FOREST_CONTROL_ROOM', 'FOREST_SUPERVISOR'})
+_DOSSIER_REVIEW = frozenset({'FOREST_HEADQUARTERS', 'FOREST_SUPERVISOR'})
+FOREST_ROLE_ACTIONS = MappingProxyType({
+    'observation:submit': _FIELD,
+    'telemetry:submit': _FIELD,
+    'wildfire:review': _REVIEW,
+    'dossier:submit': _FIELD,
+    'dossier:review': _DOSSIER_REVIEW,
+    # Reserved for a future independently tested provisioning service.
+    # The mere IT role never enables this action today.
+    'device:provision': frozenset(),
+    'device:activate': frozenset(),
+    'statutory:approve': frozenset(),
+})
+
+
+def role_permits(role, action: str) -> bool:
+    """Default deny, including unknown actions and legacy ADMIN."""
+    value = getattr(role, 'value', role)
+    return isinstance(value, str) and isinstance(action, str) and value in FOREST_ROLE_ACTIONS.get(action, ())
