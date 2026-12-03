@@ -148,10 +148,10 @@ export default function ForestWorkspace() {
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
         {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
-          <label>Unique request reference<input required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
-          <label>Virtual site<input required pattern="VIRTUAL-[A-Za-z0-9_\-]+" maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
-          <label>Purpose<textarea required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
-          <label>Virtual set count<input required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
+          <label>Unique request reference<input id="dossier-request" required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
+          <label>Virtual site<input id="dossier-site" required pattern={"VIRTUAL-[A-Za-z0-9_\\-]+"} maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
+          <label>Purpose<textarea id="dossier-purpose" required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
+          <label>Virtual set count<input id="dossier-count" required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
           <button disabled={busy}>Create virtual dossier</button>
         </form>}
         {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id}><strong>{dossierDetails(d.payload)}</strong><p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{session.mode === "field" ? <button disabled={busy || d.review_requested} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>{d.review_requested ? "Review requested" : "Request review"}</button> : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
