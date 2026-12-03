@@ -226,3 +226,57 @@ remaining gates. EQ03 and EQ14 have explicit finished-product gaps; EQ01
 visible/Indian alternatives remain open. No field operation, OEM contact,
 procurement or shared SHAKTI adoption authorized. Keep physical equipment,
 software, evidence and permission lifecycle in the same project baseline.
+
+
+## EFPE-28 — engineering lifecycle consolidation checkpoint (3 December 2026)
+
+Exact accepted application commit: 00fc78bf06f80a8e4765bc75bd2dbfcdcf7371b0.
+https://github.com/vishaltradewinds/Aranya/actions/runs/47132877809:
+frontend job successful; backend job 144347060816 recorded **643 passed,
+1042 warnings in 19.06s**. Warnings not yet classified; do not represent
+this as warning-free. Native workflow 47132877815 was in progress at
+checkpoint. The preceding EFPE-26 run 47131916408 failed at the browser
+dossier review request. Scoped selectors were corrected; root cause not
+independently established. The malformed dossier source replacement was
+repaired and the corrected source and digest expression read back.
+
+### Reconciled engineering evidence (supersedes earlier status snapshots)
+
+| Workstream | Exact evidence / disposition |
+|---|---|
+| EFPE-19 concurrent camera replay and device revocation | fc61a455; CI 47127821314 and native 47127821329 succeeded |
+| EFPE-20 durable edge cache, semantic integrity and abrupt process exit | 44b3a67b; CI 47128152181 and native 47128151782 succeeded; actual electrical interruption not tested |
+| EFPE-21 scoped equipment continuity | 26ad98b2; CI 47128905752 and native 47128905910 succeeded |
+| EFPE-22 synthetic infrastructure diagnostics | 5259dce1; CI 47129342022 and native 47129341859 succeeded; weather identity is lab proxy |
+| EFPE-23 offline read-only Modbus decoding | 4e0c9531; CI 47130177104 and native 47130177570 succeeded; no real bus I/O or OEM map |
+| EFPE-24 equipment discovery register | 6a6ccaa9; CI 47130795586 and native 47130795818 succeeded; fourteen function rows, none physically qualified |
+| EFPE-25 site engineering/BOQ calculation | 20232b68; CI 47131300384 and native 47131300338 succeeded |
+| EFPE-26 jurisdiction-scoped planning preview | 0414a51f; CI 47131916517 succeeded; native 47131916408 failed browser review request |
+| EFPE-27 corrected design dossier, review and export | 00fc78bf; application CI 47132877809 passed; native 47132877815 pending at checkpoint |
+
+Canonical planning path: hierarchy_bom.SiteDesign and site_design -> scoped
+site_design_api preview -> design_snapshot input digest -> existing
+deployment_dossier immutable payload -> independent dossier_review ->
+scoped engineering-export -> browser JSON or numeric-only indicative BOQ
+CSV. Legacy dossier payload shape preserved. No second dossier, database or
+procurement system. Calculation version ARANYA-ASU-DESIGN/1 must be kept
+reproducible; changing calculation semantics requires a new version and
+historical verification support. No authentic site inputs, model-specific
+qualification evidence, quotes, procurement or physical authorizations
+are included. A successful hash is not independent evidence of truth.
+The preview/dossier APIs are mounted only for simulation in development/test.
+
+### Release gate decisions
+
+E0 simulation scope remains authorized. E1/E2 official interface, science,
+equipment and commercial discovery partial; E3 permanent production
+privilege/identity architecture not accepted; E4 application regression
+successful, native integrated acceptance pending at this checkpoint;
+E5 physical validation and statutory evidence unavailable; E6 deployment
+and E7 field assurance HOLD. Do not widen engineering until native
+browser acceptance is reconciled. Next bounded work after success:
+site-specific evidence and model/firmware/quotation qualification inside
+the existing dossier contract, versioned historical design verification,
+and restricted native planning/export tests. No automatic approval based
+on a catalogue, numerical estimate or synthetic review. PR #2 remains
+draft; no main merge or production database changes.
