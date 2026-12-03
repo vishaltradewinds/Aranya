@@ -73,4 +73,4 @@ def test_defaults_and_fk(spatial):
     with pytest.raises(IntegrityError):
         with e.begin() as db:db.execute(text("INSERT INTO forest_synthetic_set_points VALUES ('org','beat','missing',1,1,true)"))
     with pytest.raises(IntegrityError):
-        with e.begin() as db:db.execute(text("UPDATE forest_synthetic_envelopes SET xmax=0"))
+        with e.begin() as db:db.execute(text("UPDATE forest_synthetic_envelopes SET max_x=0"))
