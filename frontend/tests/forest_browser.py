@@ -199,18 +199,44 @@ def run(page, tokens):
         step = 'engineering planning draft and export'
         panel=page.get_by_role('region',name='ASU engineering planning')
         panel.get_by_label('Virtual design reference').fill('VIRTUAL-BROWSER-DESIGN')
+        panel.get_by_text('Equipment quantities, reuse, energy and costs — 14 functions',exact=True).click()
+        equipment=panel.get_by_text('EQ01 — Visible / thermal imaging',exact=True).locator('..')
+        equipment.get_by_label('Required count').fill('1')
+        equipment.get_by_label('Reusable count').fill('0')
         panel.get_by_role('button',name='Calculate indicative design').click()
         expect(panel.get_by_role('heading',name='Indicative design — not approved')).to_be_visible()
+        step = 'OEM declaration entry'
+        panel.get_by_text('OEM qualification declarations — optional, unverified',exact=True).click()
+        panel.get_by_role('button',name='Add OEM candidate',exact=True).click()
+        candidate=panel.locator('[data-oem-candidate="0"]')
+        candidate.get_by_label('Manufacturer',exact=True).fill('Synthetic OEM')
+        candidate.get_by_label('Exact model',exact=True).fill('VIRTUAL-CAMERA')
+        candidate.get_by_label('Exact SKU',exact=True).fill('FIXTURE-01')
+        candidate.get_by_label('Firmware version',exact=True).fill('fixture-v1')
+        candidate.get_by_label('Interface profile reference').fill('SYNTHETIC-READ-ONLY')
+        candidate.get_by_role('button',name='Add evidence reference').click()
+        ev=candidate.locator('[data-oem-evidence="0"]')
+        ev.get_by_label('Document reference').fill('fixture://manual')
+        ev.get_by_label('Document revision').fill('1')
+        ev.get_by_label('Source date').fill('2026-12-03')
+        ev.get_by_label('Declared document SHA-256').fill('a'*64)
         panel.get_by_label('Unique dossier request reference').fill('browser-engineering')
         panel.get_by_label('Explicit virtual set count').fill('0')
         panel.get_by_role('button',name='Save design as draft dossier').click()
         expect(page.get_by_text('Engineering draft saved; no procurement approval',exact=True)).to_be_visible()
         design_dossier=page.get_by_text('VIRTUAL-BROWSER-DESIGN · 0 sets · Synthetic engineering planning',exact=True).locator('..')
+        step = 'OEM declaration persisted and exported'
+        expect(design_dossier.locator('[data-oem-summary]')).to_have_text('1 OEM candidate declaration(s) — HOLD_UNVERIFIED')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export verified design JSON').click()
         packet=json.loads(download.value.path().read_text())
         if packet['procurement_authorized_inr']!=0 or packet['engineering']['result']['daily_load_wh'] is not None:
             raise RuntimeError('Unknown planning inputs or authorization changed')
+        qualification=packet['qualification']
+        if (qualification['qualification_status']!='HOLD_UNVERIFIED' or qualification['document_bytes_verified'] is not False
+                or qualification['coverage'][0]['declared_new']!=1 or qualification['coverage'][0]['unallocated']!=0
+                or qualification['declaration']['candidates'][0]['firmware']!='fixture-v1'):
+            raise RuntimeError('Unexpected OEM declaration state')
         with page.expect_download() as download:
             design_dossier.get_by_role('button',name='Export indicative BOQ CSV').click()
         if 'PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION' not in download.value.path().read_text():
