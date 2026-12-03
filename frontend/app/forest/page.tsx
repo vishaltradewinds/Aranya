@@ -33,6 +33,19 @@ async function call<T>(session: Session, path: string, body?: object): Promise<T
   if (!response.ok) throw new Error(`Request denied or unavailable (HTTP ${response.status})`)
   return response.json() as Promise<T>
 }
+function hasEngineering(payload:unknown):boolean {
+  try {
+    const value=typeof payload==="string"?JSON.parse(payload):payload
+    return !!value&&typeof value==="object"&&value.engineering?.contract==="ARANYA-ASU-DESIGN/1"
+  }catch{return false}
+}
+type DesignExport={contract:string;dossier_id:string;dossier_sha256:string;unit_id:string;simulated:boolean;physical_activation_authorized:boolean;procurement_authorized_inr:number;engineering:{result:{equipment:Record<string,unknown>[]}}}
+function downloadExport(name:string,content:string,type:string){
+  const url=URL.createObjectURL(new Blob([content],{type}))
+  const a=document.createElement("a")
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
 function dossierDetails(payload: unknown): string {
   try {
     const value = typeof payload === "string" ? JSON.parse(payload) : payload
@@ -116,6 +129,29 @@ export default function ForestWorkspace() {
     catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
     finally { setBusy(false) }
   }
+  async function exportDesign(d:Dossier,format:"json"|"csv"){
+    if(!session||busy)return
+    setBusy(true);setErrors([])
+    try{
+      const area=session.mode==="review"?"dossier-review":"dossiers"
+      const packet=await call<DesignExport>(session,forestPath(session)+"/"+area+"/"+encodeURIComponent(d.id)+"/engineering-export")
+      if(packet.contract!=="ARANYA-ASU-DESIGN/1"||packet.dossier_id!==d.id||packet.dossier_sha256!==d.digest||packet.unit_id!==session.unit||packet.simulated!==true||packet.physical_activation_authorized!==false||packet.procurement_authorized_inr!==0)throw new Error("Unexpected export scope")
+      const name="aranya-design-"+d.id.replace(/[^a-zA-Z0-9-]/g,"")
+      if(format==="json")downloadExport(name+".json",JSON.stringify(packet,null,2),"application/json")
+      else{
+        const columns=["function","quantity","existing_quantity","new_quantity","daily_load_wh","incremental_equipment_inr","annual_maintenance_inr"]
+        const lines=packet.engineering.result.equipment.map(row=>columns.map(key=>{
+          const val=row[key]
+          if(val===null)return "UNKNOWN"
+          if(key==="function"&&typeof val==="string"&&/^EQ(?:0[1-9]|1[0-4])$/.test(val))return val
+          if(typeof val==="number"&&Number.isFinite(val)&&val>=0)return String(val)
+          throw new Error("Invalid export field")
+        }).join(","))
+        downloadExport(name+".csv",["dossier_sha256,"+packet.dossier_sha256,"status,PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION",columns.join(","),...lines].join("\r\n"),"text/csv;charset=utf-8")
+      }
+    }catch(e){setErrors([e instanceof Error?e.message:"Export denied or unavailable"])}
+    finally{setBusy(false)}
+  }
   function disconnect() {
     setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice("")
   }
@@ -153,7 +189,7 @@ export default function ForestWorkspace() {
       </section>
       <SpatialPanel data={spatial}/>
       <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
-      {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} busy={busy}/>}
+      {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
@@ -164,7 +200,7 @@ export default function ForestWorkspace() {
           <label>Virtual set count<input id="dossier-count" required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
           <button disabled={busy}>Create virtual dossier</button>
         </form>}
-        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id}><strong>{dossierDetails(d.payload)}</strong><p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{session.mode === "field" ? <button disabled={busy || d.review_requested} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>{d.review_requested ? "Review requested" : "Request review"}</button> : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
+        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id}><strong>{dossierDetails(d.payload)}</strong><p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button></div>}{session.mode === "field" ? <button disabled={busy || d.review_requested} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>{d.review_requested ? "Review requested" : "Request review"}</button> : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
       </section>
       <section className={styles.panel}><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
         {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
