@@ -1,5 +1,7 @@
 # ARANYA Standard Unit ASU-01 / v1.0
 
+**Revision notice:** For all general hierarchy-aware sizing and field deployment applicability, use [ASU-01 v1.1](ASU01_STATUTORY_AND_HIERARCHY_STANDARD_V1_1.md). The v1.0 fixed five-beat calculator remains a named synthetic test fixture only, not a field sizing rule.
+
 Date: 3 December 2026 IST. Proposed repeatable reference design for Pench, Kanha and Bandhavgarh; software-first, no government adoption, procurement or release approval. No fixed area coverage or guaranteed detection performance.
 
 ## Modular architecture
