@@ -40,6 +40,8 @@ if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     app.include_router(make_review_router(engine, simulation=True))
     from .deployment_dossier import make_dossier_router
     app.include_router(make_dossier_router(engine, simulation=True))
+    from .site_design_api import make_site_design_router
+    app.include_router(make_site_design_router(engine, simulation=True))
     from .dossier_review import make_dossier_review_router
     app.include_router(make_dossier_review_router(engine, simulation=True))
     from .asu_sets import make_asu_sets_router
