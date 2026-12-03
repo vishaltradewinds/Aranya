@@ -48,7 +48,8 @@ def disconnected(page):
     # Diagnostics contain booleans and counts only, never input values.
     stage='disconnect click'
     try:
-        page.locator('[data-session-disconnect="true"]').click()
+        with page.expect_navigation(wait_until='load'):
+            page.locator('[data-session-disconnect="true"]').click()
         stage='disconnected session state'
         expect(page.locator('main[data-session-state="disconnected"]')).to_be_visible()
         stage='login form restored'
@@ -59,13 +60,14 @@ def disconnected(page):
         counts=page.locator('main').evaluate("""el => ({
           context: [...el.querySelectorAll('h2')].filter(h=>h.textContent.trim()==='Synthetic beat').length,
           device: el.textContent.includes('lab-weather-01'),
+          equipment: el.querySelectorAll('[aria-label="Synthetic equipment reception status"]').length,
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
