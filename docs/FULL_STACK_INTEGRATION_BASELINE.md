@@ -48,3 +48,85 @@ No procurement, live forest data, production deployment or physical activation
 is authorized by this baseline. Hardware quantities and costs remain subject to
 site survey and OEM qualification. Existing statutory dossier gates remain
 independent of synthetic device approval.
+
+## EFPE-01 — ecosystem crosswalk and acceptance reconciliation (3 December 2026)
+
+Scope: public-source project research and existing simulation baseline, not operational
+integration, scientific approval or field permission. No external system access or
+real geographic data imported. Departmental authorities retain their systems of record.
+
+| Ecosystem / primary source | Existing implementation at f5a959d6 | Decision and next evidence |
+|---|---|---|
+| FSI NRT: https://fsiforestfire.gov.in/Home/NRTDetails | backend/app/fsi_adapter.py, fsi_register.py; migration 0014 | INTEGRATE approved samples only; verify official schema, source identity, corrections, CRS/time and access; distinguish alert from confirmed fire |
+| FSI risk maps: https://fsiforestfire.gov.in/Home/PreFireDetails and https://vanagniportal.fsiforestfire.gov.in/ | backend/app/spatial_assessment.py, spatial_workspace.py | ADAPT existing spatial workspace; confirm authorized WMS layer/version, time, CRS, staleness; risk is not observation |
+| MP FAMS: https://mpforest.gov.in/img/files/Initiative.pdf, printed pp10–11 (2012-era example, screenshots checked) | backend/app/forest_context.py, forest_rbac.py, wildfire_observation.py, wildfire_review.py | RETAIN existing departmental authority; INTEGRATE only after interface, current SOP and identity confirmation. Historic FAMS already maps alerts to jurisdictions, messages staff and records field feedback; do not duplicate dispatch |
+| SFRI: https://mpsfri.org/index.php/forest-utilization-division | backend/app/sensor_measurement.py, measurement_monitor.py, evidence_evaluation.py | ADAPT only after approved scientific method, inputs, validation and rights; March 2026 localized fire danger project lists objectives, not algorithm |
+| M-STrIPES: https://ntca.gov.in/a/m-stripes/ and https://backend.ntca.gov.in/faqs/ | No verified adapter in PR inventory | RETAIN official patrol/ecology/conflict workflows; HOLD interface pending demand and access; protect sensitive wildlife data |
+| e-Green Watch: https://egreenwatch.nic.in/ | No verified adapter in PR inventory | RETAIN forestry works system; HOLD future interoperability pending approved requirement and sample |
+| PARIVESH: https://cpc.parivesh.nic.in/SingleWindow.aspx | backend/app/statutory_policy.py, deployment_dossier.py, dossier_review.py | REUSE dossier and link authorized clearance evidence; no independent clearance issue or assumed API |
+| Departmental hierarchy and ASU-01 | backend/app/hierarchy_bom.py, asu_sets.py, forest_context.py | REUSE logical units and explicit direct grants; current approved hierarchy and site SOP required; no automatic authority inheritance or one-set-per-beat assumption |
+
+### Scientific backlog
+Public SFRI project listings establish research relevance, not findings or rights.
+Localized danger rating: versioned method reference, required input/units, missing
+data/uncertainty and independent evaluation. No fabricated coefficients.
+Fireline criteria (https://www.mpsfri.org/index.php/biotechnology-division):
+reference approved prescriptions and evaluate alternatives using synthetic GIS;
+no field execution. Post-fire vegetation and fauna assessments
+(https://mpsfri.org/index.php/habitat-ecology-division): record comparable
+observations and sampling provenance, not automatic ecological conclusions.
+Community coordination research (https://www.mpsfri.org/index.php/about-us/mission-and-goal):
+confirm actual JFMC role, consent and authority before implementing action workflows.
+Soil effects and fuel-load inputs require approved methods, baseline and calibration.
+Scientific method onboarding must retain exact source/version, applicability,
+validation, uncertainty, reviewer, approval and supersession. Until then use
+only explicitly fictional fixtures; no operational danger score or recommendation.
+
+### Hardware and commercial discovery
+Two documented weather instrument candidates: Vaisala WXT530 series including
+WXT536 (RS-485/Modbus RTU options:
+https://docs.vaisala.com/r/M211840EN-G/en-US/GUID-6B30C4BA-CEF6-40DF-9F60-41935D25AB9D)
+and Omicron WCD 6816 (RS485 Modbus:
+https://omicron.in/en/product/wcd-6816-compact-weather-station/).
+Exact installed configuration, register maps, calibration, supply, origin,
+certification applicability, price, power, environmental rating and support
+remain unqualified. Reuse existing compatible assets first. No procurement.
+Camera/thermal, particulate/gas, edge, communications, power/enclosure and
+service qualification remain open. Do not treat a catalogue as a tested BOM.
+Public tender leads: MP Noradehi Wildlife wireless equipment and Sidhi
+DFO/SDH/2024/Supply Fire Protection Equipment. These demonstrate procurement
+categories only, not a current open bid, award, customer commitment or eligibility.
+Source: https://mptenders.gov.in/nicgep/app (search by division/reference).
+Obtain tender specifications, acceptance terms, quantities, maintenance,
+qualification, budget and operating cost before commercial recommendation.
+
+### Native acceptance evidence reconciled
+PR #2 head f5a959d6ac649ecc3ed82b8aace837a9d128f806:
+- https://github.com/vishaltradewinds/Aranya/actions/runs/47093282308:
+  frontend npm build and backend pytest jobs succeeded.
+- https://github.com/vishaltradewinds/Aranya/actions/runs/47093282456:
+  isolated native-lab job succeeded, including container build, PostgreSQL/PostGIS
+  migration replay, startup, TLS MQTT, privilege/grant locking, evidence guards,
+  restricted login read routes, synthetic satellite evidence, backup/restore,
+  restricted dossier write and browser workflow. Failure diagnostics skipped
+  as expected. Job step conclusions checked; exact test totals not inspected.
+These results apply only to that commit and disposable simulation profile.
+No permanent runtime write authorization, per-set database isolation, actual
+government integration, physical equipment qualification or operational readiness
+is implied. Existing migration baseline and privilege issues remain open.
+PR #1 is a separate unmerged documentation change (two files); PR #2 is the
+existing engineering draft. No new PR, merge or duplicate policy proposed here.
+
+### Next engineering sequence and acceptance
+E0 scope: software simulation only; wildfire first, other domains discovery.
+E1 discovery and E2 crosswalk: PARTIAL/BLOCKED for official access, science,
+current SOPs, commercial and physical qualification.
+E3 architecture: existing stack retained; final architecture acceptance blocked
+by runtime privilege design and real interface evidence.
+E4 simulation: CI success above; broader production acceptance blocked.
+E5–E7 field validation, release and operational assurance: BLOCKED / not assessed.
+Next bounded batch: inspect full runtime privilege/locking paths and freeze
+historical migration baseline; define method provenance contract using existing
+evidence services, avoiding a second registry. Actual engineering changes
+require applicable research and scope gates; no new external connection, live
+data, deployment or purchasing. Independent review not performed in this batch.
