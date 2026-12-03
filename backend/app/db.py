@@ -177,7 +177,7 @@ class EvidenceObjectRecord(Base):
 
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
-    if RUNTIME.managed:
+    if RUNTIME.requires_migrations:
         return
     if not DATABASE_URL.startswith("sqlite") and not RUNTIME.allow_create_all:
         return
