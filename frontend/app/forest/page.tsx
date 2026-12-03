@@ -4,6 +4,7 @@ import { useState } from "react"
 import styles from "./workspace.module.css"
 import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
+import PlanningPanel from "./planning"
 
 type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
@@ -152,6 +153,7 @@ export default function ForestWorkspace() {
       </section>
       <SpatialPanel data={spatial}/>
       <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
+      {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} busy={busy}/>}
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
