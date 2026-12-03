@@ -75,3 +75,23 @@ def test_fail_closed(mutation):
 
 def test_registry_is_immutable():
     with pytest.raises(TypeError):registry.PROFILES['UNKNOWN']=None
+
+
+@pytest.mark.parametrize('field,value,remove',[
+    ('equipment_function',None,True),('equipment_function','EQ03',False),
+    ('physical_acceptance_verified',None,True),('physical_acceptance_verified',True,False),
+    ('physical_activation_authorized',True,False),
+])
+def test_decoder_boundary_is_explicit(monkeypatch,field,value,remove):
+    from dataclasses import replace
+    from types import MappingProxyType
+    original=registry.PROFILES[camera.PROFILE]
+    def altered(**kwargs):
+        result=original.decode(**kwargs)
+        if remove:result.pop(field,None)
+        else:result[field]=value
+        return result
+    monkeypatch.setattr(registry,'PROFILES',MappingProxyType({
+        **registry.PROFILES,camera.PROFILE:replace(original,decode=altered)}))
+    with pytest.raises(ValueError,match='Unexpected decoder evidence boundary'):
+        registry.evaluate_fixture(**entries()[0])
