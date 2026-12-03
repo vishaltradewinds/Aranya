@@ -62,13 +62,14 @@ def disconnected(page):
           device: el.textContent.includes('lab-weather-01'),
           equipment: el.querySelectorAll('[aria-label="Synthetic equipment reception status"]').length,
           gateway: el.querySelectorAll('[data-gateway-workspace]').length,
+          readiness: el.querySelectorAll('[data-readiness-workspace]').length,
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'readiness':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -101,6 +102,14 @@ def run(page, tokens):
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         step = 'field workspace connection'
         connected(page,tokens['field'],'field')
+        step = 'field readiness overview'
+        readiness=page.locator('[data-readiness-workspace]')
+        expect(readiness.locator('[data-readiness-hold]')).to_have_text('Physical and statutory readiness: HOLD — not verified.')
+        summary=readiness.locator('[data-readiness-set="asu-01"]')
+        expect(summary.get_by_text('Equipment registry: 3 visible credentials.',exact=True)).to_be_visible()
+        expect(summary.get_by_text('Gateway registry: No visible gateway set; unknown.',exact=True)).to_be_visible()
+        expect(summary.get_by_text('Spatial evidence: No visible position; unknown.',exact=True)).to_be_visible()
+        expect(summary.get_by_text('Live connectivity, battery, local pending evidence, physical maintenance condition and installed inventory: unknown.',exact=True)).to_be_visible()
         step = 'field action visibility'
         expect(page.get_by_role('button',name='Register inactive device')).to_have_count(0)
         expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
@@ -180,6 +189,7 @@ def run(page, tokens):
         disconnected(page)
         step = 'IT revocation'
         connected(page,tokens['it'],'equipment')
+        expect(page.locator('[data-readiness-dossiers]').get_by_text('Not requested in equipment mode.',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='View measurements')).to_have_count(0)
         expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
         device(page,'weather-01').get_by_role('button',name='Review revocation').click()
