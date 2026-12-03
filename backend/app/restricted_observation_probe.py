@@ -81,7 +81,15 @@ def install(owner,passwords,public_key):
         active=f"""EXISTS (SELECT 1 FROM public.virtual_device_keys k
             JOIN public.forest_asu_set_grants g ON (g.organization_id,g.unit_id,g.set_id,g.user_id)=(k.organization_id,k.unit_id,k.set_id,k.actor_id)
             JOIN public.virtual_device_provision_records r ON r.key_id=k.id
-            WHERE k.id='{KEY}' AND k.active AND g.active AND r.approved_by IS NOT NULL
+            JOIN public.forest_asu_sets s ON (s.organization_id,s.unit_id,s.id)=(k.organization_id,k.unit_id,k.set_id)
+            JOIN public.forest_observation_grants a ON (a.organization_id,a.unit_id,a.user_id)=(k.organization_id,k.unit_id,k.actor_id)
+            JOIN public.forest_context_grants x ON (x.organization_id,x.unit_id,x.user_id)=(k.organization_id,k.unit_id,k.actor_id)
+            JOIN public.forest_units f ON (f.organization_id,f.id)=(k.organization_id,k.unit_id)
+            JOIN public.organizations o ON o.id=k.organization_id
+            JOIN public.users u ON u.id=k.actor_id AND u.organization_id=k.organization_id
+            WHERE k.id='{KEY}' AND k.active AND g.active AND s.active AND a.active AND x.active AND f.active AND u.active
+            AND u.role='FOREST_FIELD' AND o.org_type='FOREST_DEPARTMENT'
+            AND r.approved_by IS NOT NULL AND r.approved_at IS NOT NULL AND r.approved_by<>r.registered_by
             AND r.revoked_by IS NULL AND r.revoked_at IS NULL)"""
         c.exec_driver_sql(f'GRANT SELECT, INSERT, UPDATE (observation_id) ON public.virtual_signed_events TO {WRITER}')
         c.exec_driver_sql(f"CREATE POLICY {WRITER}_read ON public.virtual_signed_events FOR SELECT TO {WRITER} USING (key_id='{KEY}')")
@@ -121,6 +129,71 @@ def install(owner,passwords,public_key):
         c.exec_driver_sql("""CREATE CONSTRAINT TRIGGER observation_probe_complete
             AFTER INSERT OR UPDATE ON public.virtual_signed_events DEFERRABLE INITIALLY DEFERRED
             FOR EACH ROW EXECUTE FUNCTION public.observation_probe_complete()""")
+
+
+def attest_observation(verifier, body, public):
+    fields=verified_fields(body,public)
+    with verifier.begin() as c:
+        c.execute(text(f"""INSERT INTO public.{TABLE}
+            (key_id,run,sequence,payload_hex,signature_hex,payload_sha256,event_id,kind,observed_at,note,observation_digest)
+            VALUES (:key,:run,:seq,:raw,:sig,:digest,:event,:kind,:observed,:note,:obs_digest)"""),fields)
+    return fields
+
+
+def prove_concurrency_and_revocation(owner, writer, verifier, app, path, headers, private, public):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi.testclient import TestClient
+    body=packet(private,2)
+    attest_observation(verifier,body,public)
+    barrier=Barrier(2,timeout=10)
+    def send():
+        with TestClient(app) as client:
+            barrier.wait()
+            response=client.post(path,json=body,headers=headers)
+            return response.status_code,response.json()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures=[pool.submit(send) for _ in range(2)]
+        results=[f.result(timeout=30) for f in futures]
+    require(sorted(code for code,_ in results)==[200,201],'Concurrent replay not serialized')
+    ids={data['observation_id'] for _,data in results}
+    require(len(ids)==1 and None not in ids,'Concurrent receipt linkage mismatch')
+    with writer.begin() as c:
+        require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events')==2,'Concurrent receipt count mismatch')
+        require(scalar(c,'SELECT count(*) FROM public.wildfire_observations')==2,'Concurrent observation count mismatch')
+        require(scalar(c,'SELECT count(DISTINCT observation_id) FROM public.virtual_signed_events')==2,'Concurrent linkage count mismatch')
+    # A previously verified event must still be denied after committed revocation.
+    third=packet(private,3)
+    fields=attest_observation(verifier,third,public)
+    with writer.begin() as holder:
+        require(scalar(holder,f"SELECT active FROM public.virtual_device_keys WHERE id='{KEY}' FOR SHARE") is True,'Device lock unavailable')
+        with owner.begin() as c:
+            identity(c)
+            c.execute(text("SET LOCAL lock_timeout='500ms'"))
+            expect_sqlstate(c,f"UPDATE public.virtual_device_keys SET active=false WHERE id='{KEY}'",'55P03')
+    with owner.begin() as c:
+        identity(c)
+        require(c.execute(text("UPDATE public.virtual_device_keys SET active=false WHERE id=:key AND active"),{'key':KEY}).rowcount==1,'Device revoke failed')
+        require(c.execute(text("""UPDATE public.virtual_device_provision_records SET revoked_by='numeric-it',revoked_at='time'
+            WHERE key_id=:key AND revoked_by IS NULL"""),{'key':KEY}).rowcount==1,'Revocation provenance missing')
+    with TestClient(app) as client:
+        require(client.post(path,json=third,headers=headers).status_code==401,'Revoked attested event accepted')
+        require(client.post(path,json=body,headers=headers).status_code==401,'Revoked replay accepted')
+    with writer.begin() as c:
+        sp=c.begin_nested()
+        try:
+            c.execute(text("""INSERT INTO public.virtual_signed_events
+                (key_id,run,sequence,payload_hex,signature_hex,payload_sha256,received_at)
+                VALUES (:key,:run,:seq,:raw,:sig,:digest,'time')"""),fields)
+        except DBAPIError as exc:
+            sp.rollback()
+            require(getattr(exc.orig,'sqlstate',None)=='42501','Unexpected direct-write rejection')
+        else:
+            sp.rollback()
+            raise RuntimeError('Revoked direct write accepted')
+        require(scalar(c,'SELECT count(*) FROM public.virtual_signed_events')==2,'Revocation changed historical evidence')
+        require(scalar(c,'SELECT count(*) FROM public.wildfire_observations')==2,'Revocation changed observations')
+    return {'concurrent_replay':'PASSED','committed_revocation':'PASSED','historical_evidence_preserved':True}
 
 
 def run(owner):
@@ -179,7 +252,8 @@ def run(owner):
             require(scalar(c,'SELECT observation_id FROM public.virtual_signed_events')==obs,'Link mismatch')
             expect_sqlstate(c,'UPDATE public.virtual_signed_events SET observation_id=NULL','23514')
             expect_sqlstate(c,'DELETE FROM public.wildfire_observations WHERE false','42501')
-        return {'atomic_observation_lifecycle':'PASSED','synthetic':True,'production_role_installed':False}
+        results=prove_concurrency_and_revocation(owner,writer,verifier,app,path,headers,key,public)
+        return {**results,'atomic_observation_lifecycle':'PASSED','synthetic':True,'production_role_installed':False}
     finally:
         writer.dispose()
         verifier.dispose()
