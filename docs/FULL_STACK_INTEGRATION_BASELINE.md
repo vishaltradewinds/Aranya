@@ -425,3 +425,34 @@ gateway, calibration evidence and outdoor placement remain open.
 CO/gas channels and wildfire thresholds remain separately unqualified.
 No custom hardware manufacturing or assembly scope is introduced.
 21 new offline tests added at b21cac8; execution pending.
+
+
+## EFPE-42 — solar controller diagnostics (3 December 2026)
+
+Camera commit d8e10c4 passed CI 47141381690 and native 47141381714.
+SPS30 commit 177fa2f passed CI 47142153257 (714 backend cases, 129
+warnings, frontend build); native 47142153339 pending at initial check.
+
+EQ09 candidate: Victron SmartSolar MPPT 100/30, PID 0xA056.
+Primary references:
+https://www.victronenergy.com/upload/documents/VE.Direct-Protocol-3.34.pdf
+https://www.victronenergy.com/media/pg/Manual_SmartSolar_MPPT_100-30__100-50/en/technical-specifications.html
+https://www.victronenergy.com/live/vedirect_protocol:faq
+Protocol revision 3.34 (14 April 2025), printed pages 5, 6, 12, 15.
+VE.Direct text blocks use CRLF, tab-separated labels and values,
+and one terminal binary checksum byte (sum modulo 256 equals zero).
+Profile VICTRON-SMARTSOLAR-100-30-TEXT-FIXTURE/1 decodes V, I, VPV,
+PPV, CS and ERR. Retains raw response and SHA-256. Reports missing
+measurements and unknown/fault states explicitly. Project-local parser
+bounds are not electrical limits. Strict synthetic serial and firmware
+matching is not proof of physical identity. Unknown fields are ignored
+with their names retained. Text-only single-block subset: asynchronous
+HEX interleaving and stream reconstruction excluded, no serial I/O,
+no commands, no configuration. Manufacturer-recommended isolated
+interface and exact SKU/firmware qualification remain mandatory.
+
+Battery state of charge, state of health and autonomy cannot be inferred
+from charger voltage/current. Independent battery-monitor EQ11 profile
+and site power commissioning remain separate gates. No electrical
+installation or procurement authorization. 25 new offline tests added
+at 9db3867; execution pending.
