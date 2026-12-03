@@ -15,9 +15,9 @@ FOREST_ROLE_ACTIONS = MappingProxyType({
     'wildfire:review': _REVIEW,
     'dossier:submit': _FIELD,
     'dossier:review': _DOSSIER_REVIEW,
-    # Reserved for a future independently tested provisioning service.
-    # The mere IT role never enables this action today.
-    'device:provision': frozenset(),
+    'device:provision': frozenset({'FOREST_IT'}),
+    'device:approve-test': frozenset({'FOREST_SUPERVISOR'}),
+    'device:revoke-test': frozenset({'FOREST_IT', 'FOREST_SUPERVISOR'}),
     'device:activate': frozenset(),
     'statutory:approve': frozenset(),
 })
