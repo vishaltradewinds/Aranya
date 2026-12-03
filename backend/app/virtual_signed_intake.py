@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import inspect, text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
+from .device_provisioning import digest as provisioning_digest
 from .virtual_lab import VirtualFrame
 from .wildfire_observation import _AUTHORITY, _INSERT, _GET
 
@@ -84,12 +85,20 @@ def make_signed_router(engine, *, simulation: bool, legacy_fixture: bool = False
                     AND organization_id=:org AND unit_id=:unit AND actor_id=:actor AND device=:device AND active=true'''
                 key = c.execute(text(query + lock), p).scalar_one_or_none()
             else:
-                query = '''SELECT k.public_key_hex FROM virtual_device_keys k
+                query = '''SELECT k.public_key_hex,r.digest FROM virtual_device_keys k
+                    JOIN virtual_device_provision_records r ON r.key_id=k.id
                     JOIN forest_asu_sets s ON (s.organization_id,s.unit_id,s.id)=(k.organization_id,k.unit_id,k.set_id)
                     JOIN forest_asu_set_grants g ON (g.organization_id,g.unit_id,g.set_id,g.user_id)=(k.organization_id,k.unit_id,k.set_id,k.actor_id)
                     WHERE k.id=:key AND k.organization_id=:org AND k.unit_id=:unit AND k.actor_id=:actor
-                    AND k.device=:device AND k.set_id=:set AND k.active=true AND s.active=true AND g.active=true'''
-                key = c.execute(text(query + (lock + ' OF k,s,g' if lock else '')), p).scalar_one_or_none()
+                    AND k.device=:device AND k.set_id=:set AND k.active=true AND s.active=true AND g.active=true
+                    AND r.approved_by IS NOT NULL AND r.approved_at IS NOT NULL
+                    AND r.approved_by<>r.registered_by AND r.revoked_by IS NULL AND r.revoked_at IS NULL'''
+                record = c.execute(text(query + (lock + ' OF k,s,g,r' if lock else '')), p).mappings().one_or_none()
+                key = None
+                if record is not None:
+                    expected = provisioning_digest({**p, 'operator': p['actor'], 'pub': record['public_key_hex']})
+                    if record['digest'] == expected:
+                        key = record['public_key_hex']
             try:
                 if key is None:
                     raise ValueError('Missing key')
