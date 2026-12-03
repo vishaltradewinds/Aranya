@@ -6,7 +6,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from secrets import token_hex
 from shutil import chown
-from subprocess import DEVNULL, Popen, run
+from subprocess import DEVNULL, Popen, TimeoutExpired, run
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import os
@@ -116,7 +116,7 @@ user mosquitto
             exchange=make_exchange(HOST,PORT,str(cert),lambda binding:passwords['device-'+binding.key_id])
             yield make_transport(bindings,exchange)
         finally:
-            if child is not None:
+            if child is not None and child.pid is not None:
                 child.terminate()
                 child.join(5)
                 if child.is_alive():
@@ -125,6 +125,6 @@ user mosquitto
             broker.terminate()
             try:
                 broker.wait(timeout=5)
-            except TimeoutError:
+            except TimeoutExpired:
                 broker.kill()
                 broker.wait(timeout=5)
