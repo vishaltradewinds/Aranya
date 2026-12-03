@@ -15,7 +15,7 @@ query() {
 [ "$(query "$SRC" 'SELECT count(*) FROM public.organizations')" = 1 ]
 [ "$(query "$SRC" 'SELECT count(*) FROM public.virtual_signed_events')" = 6 ]
 [ "$(query "$SRC" 'SELECT count(*) FROM public.forest_deployment_dossiers')" = 0 ]
-[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0014_satellite_fixtures ]
+[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0015_gateway_diagnostics ]
 work=$(mktemp -d)
 created=0
 cleanup() {
