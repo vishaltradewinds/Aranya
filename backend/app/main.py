@@ -78,7 +78,7 @@ class EvidenceVerifyIn(BaseModel):
 def startup():
     init_db()
     if RUNTIME.requires_migrations:
-        check_database(engine, managed=True)
+        check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
 def to_lot(r):
     return Lot(id=r.id,producer_id=r.producer_id,product=r.product,species=r.species,quantity_kg=r.quantity_kg,origin_state=r.origin_state,origin_district=r.origin_district,source_type=r.source_type,evidence_status=EvidenceStatus(r.evidence_status),regulatory_status=LotStatus(r.regulatory_status),status=LotStatus(r.status),created_at=r.created_at)
 def audit(db,action,entity_id,actor,data):
@@ -94,7 +94,7 @@ def health_live():
 @app.get("/health/ready")
 def health_ready():
     try:
-        check_database(engine, managed=RUNTIME.requires_migrations)
+        check_database(engine, managed=RUNTIME.requires_migrations, require_restricted_role=RUNTIME.managed)
     except Exception:
         return JSONResponse(status_code=503, content={"status":"not_ready"})
     return {"status":"ready"}
