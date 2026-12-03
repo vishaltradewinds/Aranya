@@ -100,9 +100,10 @@ def run(page, tokens):
         page.get_by_role('button',name='Create virtual dossier').click()
         expect(page.get_by_text('Virtual dossier saved',exact=True)).to_be_visible()
         step = 'dossier review request'
-        page.get_by_role('button',name='Request review',exact=True).click()
+        browser_dossier=page.get_by_text('VIRTUAL-BROWSER · 1 sets · Native browser acceptance only',exact=True).locator('..')
+        browser_dossier.get_by_role('button',name='Request review',exact=True).click()
         expect(page.get_by_text('Review requested; dossier remains draft',exact=True)).to_be_visible()
-        expect(page.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
+        expect(browser_dossier.get_by_role('button',name='Review requested',exact=True)).to_be_disabled()
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
         disconnected(page)
         step = 'field cannot review'
@@ -139,6 +140,25 @@ def run(page, tokens):
         expect(page.get_by_text('Credential: inactive.',exact=False)).to_be_visible()
         expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
         assert_no_token_storage(page,tokens)
+        step = 'engineering planning draft and export'
+        panel=page.get_by_role('region',name='ASU engineering planning')
+        panel.get_by_label('Virtual design reference').fill('VIRTUAL-BROWSER-DESIGN')
+        panel.get_by_role('button',name='Calculate indicative design').click()
+        expect(panel.get_by_role('heading',name='Indicative design — not approved')).to_be_visible()
+        panel.get_by_label('Unique dossier request reference').fill('browser-engineering')
+        panel.get_by_label('Explicit virtual set count').fill('0')
+        panel.get_by_role('button',name='Save design as draft dossier').click()
+        expect(page.get_by_text('Engineering draft saved; no procurement approval',exact=True)).to_be_visible()
+        design_dossier=page.get_by_text('VIRTUAL-BROWSER-DESIGN · 0 sets · Synthetic engineering planning',exact=True).locator('..')
+        with page.expect_download() as download:
+            design_dossier.get_by_role('button',name='Export verified design JSON').click()
+        packet=json.loads(download.value.path().read_text())
+        if packet['procurement_authorized_inr']!=0 or packet['engineering']['result']['daily_load_wh'] is not None:
+            raise RuntimeError('Unknown planning inputs or authorization changed')
+        with page.expect_download() as download:
+            design_dossier.get_by_role('button',name='Export indicative BOQ CSV').click()
+        if 'PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION' not in download.value.path().read_text():
+            raise RuntimeError('BOQ warning missing')
         step = 'reload clears authorization'
         page.reload(wait_until='networkidle')
         expect(page.get_by_label('Lab access token')).to_have_value('')
