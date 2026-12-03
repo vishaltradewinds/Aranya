@@ -1,0 +1,15 @@
+# Explicit backend build inputs only. Exclude local credentials and lab state.
+**
+!Dockerfile
+!backend/
+!backend/pyproject.toml
+!backend/app/
+!backend/app/**
+!backend/alembic/
+!backend/alembic/**
+!backend/alembic.ini
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.pem
+**/*.key
