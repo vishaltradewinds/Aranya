@@ -42,7 +42,7 @@ def numeric_receipt_predicate():
     """PostgreSQL structural/digest checks, not Ed25519 verification."""
     doc = "(pg_catalog.convert_from(pg_catalog.decode(payload_hex,'hex'),'UTF8')::jsonb)"
     return f"""CASE WHEN length(payload_hex) BETWEEN 2 AND 4096
-        AND length(payload_hex)%2=0 AND payload_hex ~ '^[0-9a-f]+$'
+        AND pg_catalog.mod(length(payload_hex),2)=0 AND payload_hex ~ '^[0-9a-f]+$'
         AND signature_hex ~ '^[0-9a-f]{{128}}$'
         AND payload_sha256 ~ '^[0-9a-f]{{64}}$'
         AND received_at IS NOT NULL
@@ -386,7 +386,19 @@ def main():
     check_database(engine,managed=True)
     try:
         result=run(engine)
-    except Exception:
+    except Exception as exc:
+        # Never print SQL, parameter values, passwords, tokens or exception
+        # messages. Only local function/line identifiers and a validated
+        # SQLSTATE are exposed to CI for deterministic diagnosis.
+        from pathlib import Path
+        from traceback import extract_tb
+        import re
+        frames=[f"{frame.name}:{frame.lineno}" for frame in extract_tb(exc.__traceback__)
+                if Path(frame.filename).name=='restricted_numeric_probe.py']
+        state=getattr(getattr(exc,'orig',None),'sqlstate',None)
+        state=state if isinstance(state,str) and re.fullmatch('[0-9A-Z]{5}',state) else 'none'
+        print(json.dumps({'numeric_failure_type':type(exc).__name__,
+                          'numeric_failure_frames':frames,'sqlstate':state}),flush=True)
         raise RuntimeError('Disposable numeric telemetry acceptance failed') from None
     print(json.dumps(result,sort_keys=True))
 
