@@ -282,6 +282,59 @@ jobs:
             -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
             "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
             --format json --exit-code 1 --timeout 5m > qualification/api-candidate-audit.json
+      - name: Evaluate minimal Python ABI-compatible runtime (not release)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          base=gcr.io/distroless/python3-debian12:nonroot
+          docker pull "$base"
+          pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+          printf '%s\n' "$pinned" > qualification/api-minimal-base.txt
+          docker run --rm "$pinned" -c 'import sys,platform; assert sys.version_info[:2]==(3,11) and platform.machine()=="x86_64"; print(sys.version)' > qualification/api-minimal-python.txt
+          docker build --network none --build-arg BASE="$pinned" -t aranya-api-minimal -f - . <<'DOCKERFILE'
+          ARG BASE
+          FROM aranya-api-qualification AS source
+          FROM $BASE
+          WORKDIR /app
+          COPY --from=source /usr/local/lib/python3.11/site-packages /app/site-packages
+          COPY --from=source /app/app /app/app
+          COPY --from=source /app/alembic /app/alembic
+          COPY --from=source /app/alembic.ini /app/alembic.ini
+          ENV PYTHONPATH=/app/site-packages PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+          USER 65532:65532
+          EXPOSE 8000
+          ENTRYPOINT ["/usr/bin/python3"]
+          CMD ["-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
+          DOCKERFILE
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-minimal > qualification/api-minimal-image.txt
+          docker run --rm --network none aranya-api-minimal -c 'import os,ssl,sqlite3,psycopg,cryptography,uvicorn,sqlalchemy,importlib.metadata as m; assert os.getuid()==65532; print("\n".join(sorted(d.metadata["Name"].lower()+"=="+d.version for d in m.distributions(path=["/app/site-packages"]))))' > qualification/api-minimal-packages.txt
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          def pins(path):
+              return {re.sub(r'[-_.]+','-',n).lower():v for n,v in (l.split('==',1) for l in Path(path).read_text().splitlines() if l.strip())}
+          if pins('qualification/python-installed.txt')!=pins('qualification/api-minimal-packages.txt'):
+              raise SystemExit('Minimal runtime application inventory changed')
+          PY
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          cid=$(docker run -d --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            -e ARANYA_ENV=test -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=false \
+            -e DATABASE_URL=sqlite:////tmp/aranya-minimal.db -e ARANYA_JWT_SECRET="$secret" aranya-api-minimal)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" /usr/bin/python3 -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          docker exec "$cid" /usr/bin/python3 -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/openapi.json",timeout=5)); assert s["paths"].get("/health/ready"); assert len(s["paths"])>20'
+          printf 'Minimal Python candidate synthetic smoke passed; not integrated or release approved\n' > qualification/api-minimal-smoke.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker save aranya-api-minimal -o "$RUNNER_TEMP/aranya-api-minimal.tar"
+          docker run --rm -v "$RUNNER_TEMP/aranya-api-minimal.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 1 --timeout 5m > qualification/api-minimal-audit.json
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
