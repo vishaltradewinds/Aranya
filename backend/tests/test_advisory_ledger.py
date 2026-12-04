@@ -97,3 +97,16 @@ def test_unverified_result_does_not_create_receipt(ledger):
             c.exec_driver_sql('BEGIN IMMEDIATE')
             record(c,evidence+[evidence[0]])
     assert count(engine)==0
+
+
+def test_authoritative_entrypoint_matches_scoped_assessment(ledger):
+    from app.advisory_ledger import record_current_simulation
+    from app.evidence_evaluation import evaluate
+    engine,evidence=ledger
+    with engine.begin() as c:
+        c.exec_driver_sql('BEGIN IMMEDIATE')
+        result=record_current_simulation(c,REVIEWER,'beat','a','assessment',simulation=True)
+        assert result['source_sha256']==evaluate(evidence)['source_manifest_sha256']
+        assert result['inserted']
+        assert not record_current_simulation(c,REVIEWER,'beat','a','assessment',simulation=True)['inserted']
+    assert count(engine)==1
