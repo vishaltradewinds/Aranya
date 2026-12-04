@@ -211,4 +211,58 @@ def main():
     print(json.dumps(dict(synthetic_closure_http_checks=checks,immutable_closure_sql_denials=3,
         committed_closures=1,production_authorized=False),sort_keys=True))
 
+
+    # Recovery is a specialist planning declaration, not proof of ecological recovery.
+    scientist='recovery-science'
+    second='recovery-science-2'
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_recovery')==0,'Recovery fixture not empty')
+        for user in (scientist,second):
+            c.execute(text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:actor,:org,:actor,'FOREST_SCIENCE',true,:now)"),{**p,'actor':user})
+            c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
+        for user in (scientist,closer):
+            c.execute(text('INSERT INTO forest_recovery_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
+    for user in (scientist,second):
+        tokens[user]=issue_token(Principal(user,ORG,Role.FOREST_SCIENCE),expires_minutes=5)
+    checks=0
+    path=WILD+'/incidents/'+obs+'/assess-synthetic-recovery'
+    body=dict(execution_digest=execution['execution_digest'],assessment_kind='BASELINE_REQUIRED',
+              note='Synthetic ecological baseline planning only')
+    call('field',path,403,body)
+    call(closer,path,403,body)
+    call(second,path,404,body)
+    call(scientist,path,409,{**body,'execution_digest':'0'*64})
+    call(scientist,path,422,{**body,'assessment_kind':'RECOVERED'})
+    call(scientist,path,422,{**body,'ecological_outcome_verified':True})
+    assessment=call(scientist,path,201,body)
+    require(assessment['status']=='RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC'
+        and assessment['observation_id']==obs and assessment['assessed_by']==scientist
+        and assessment['closed_by']==closer and assessment['source_digest']==digest
+        and assessment['execution_digest']==execution['execution_digest']
+        and len(assessment['assessment_digest'])==64 and assessment['simulated'] is True
+        and all(assessment[k] is False for k in ('recovery_verified','ecological_outcome_verified',
+            'actual_fire_extinguished','operational_incident','response_authorized','physical_activation_authorized')),
+        'Unexpected recovery assessment receipt')
+    require(call(scientist,path,200,body)==assessment,'Assessment replay mismatch')
+    call(scientist,path,409,{**body,'note':'Changed'})
+    q={**p,'actor':scientist}
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_recovery')==1,'Duplicate recovery assessment')
+        require(scalar(c,"SELECT count(*) FROM wildfire_synthetic_recovery a JOIN wildfire_synthetic_closures cl USING (observation_id,organization_id,unit_id,source_digest,execution_digest,closed_by) WHERE a.assessed_by<>a.closed_by AND a.simulated")==1,'Recovery source binding mismatch')
+        for statement in ('UPDATE wildfire_synthetic_recovery SET note=note',
+                          'DELETE FROM wildfire_synthetic_recovery','TRUNCATE wildfire_synthetic_recovery'):
+            expect_sqlstate(c,statement,'23514')
+        c.execute(text('UPDATE forest_recovery_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor'),q)
+    try:
+        call(scientist,path,404,body)
+    finally:
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text('UPDATE forest_recovery_grants SET active=true WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor'),q)
+    require(call(scientist,path,200,body)==assessment,'Restored authority changed recovery assessment')
+    print(json.dumps(dict(synthetic_recovery_http_checks=checks,immutable_recovery_sql_denials=3,
+        committed_recovery_assessments=1,production_authorized=False),sort_keys=True))
+
 if __name__=='__main__':main()
