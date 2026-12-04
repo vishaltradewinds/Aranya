@@ -20,6 +20,15 @@ def server():
         url.host!='db' or url.database!='aranya_lab' or url.username not in ROLES
         or not url.password or url.query or os.environ.get('ARANYA_REDUCED_READ_FIXTURE')!='true'):
         raise RuntimeError('Restricted synthetic read fixture required')
+    if os.environ.get('ARANYA_SYNTHETIC_READ_VERIFY_KEY'):
+        if 'ARANYA_JWT_SECRET' in os.environ:
+            raise RuntimeError('Verifier contains symmetric signing material')
+        try:
+            issue_token(Principal(USERS[0],TENANTS[0],Role.FOREST_FIELD))
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Verifier can issue tokens')
     import uvicorn
     engine=create_engine(url,pool_pre_ping=True,hide_parameters=True)
     uvicorn.run(make_department_read_app(engine,simulation=True),host='0.0.0.0',port=8000,access_log=False)
@@ -29,11 +38,14 @@ class NoRedirect(HTTPRedirectHandler):
 
 def checks(index):
     opener=build_opener(ProxyHandler({}),NoRedirect())
-    tokens=[issue_token(Principal(user,tenant,Role.FOREST_FIELD),expires_minutes=5)
-            for user,tenant in zip(USERS,TENANTS)]
+    bundle=json.load(sys.stdin)
+    tokens=bundle['tokens']
+    invalid=bundle['invalid']
+    if len(tokens)!=2 or set(invalid)!={'wrong_signature','wrong_issuer','wrong_audience','expired','excess_lifetime','wrong_kid','hs256'}:
+        raise RuntimeError('Incomplete issuer fixture')
     def call(path,which,expected,method='GET'):
         headers={'Authorization':'Bearer '+tokens[which]} if which is not None else {}
-        req=Request('http://127.0.0.1:8000'+path,headers=headers,method=method)
+        req=Request('http://aranya-restricted-reduced:8000'+path,headers=headers,method=method)
         try:
             with opener.open(req,timeout=5) as r: status,body=r.status,json.loads(r.read(524288))
         except HTTPError as e: status,body=e.code,json.loads(e.read(524288))
@@ -55,7 +67,10 @@ def checks(index):
     for path in ('/docs','/openapi.json','/api/v1/lots','/api/v1/ai/understand',base+'/dossiers'):
         call(path,index,404)
         call(path,index,404,'POST')
-    print(json.dumps({'restricted_http_checks':24,'synthetic':True,'tenant_index':index,
+    for token in invalid.values():
+        tokens.append(token)
+        call(base+'/context',len(tokens)-1,401)
+    print(json.dumps({'verification_only_negative_checks':len(invalid),'restricted_http_checks':24,'synthetic':True,'tenant_index':index,
                       'production_authorized':False}))
 
 if __name__=='__main__':
