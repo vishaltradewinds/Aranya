@@ -300,18 +300,39 @@ jobs:
               -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
               "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
               --format json --exit-code 0 --timeout 5m > qualification/web-upstream-base-audit.json
-            python - <<'PY'
-            import json
-            from pathlib import Path
-            doc=json.loads(Path('qualification/web-upstream-base-audit.json').read_text())
-            assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
-            rows=[dict(id=v['VulnerabilityID'],package=v['PkgName'],version=v['InstalledVersion'],
-                       severity=v['Severity'],fixed=v.get('FixedVersion',''))
-                  for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
-            print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
-                  diagnostic_only=True,signature_verified=False),sort_keys=True))
-            PY
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path('qualification/web-upstream-base-audit.json').read_text())
+          assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
+          rows=[dict(id=v['VulnerabilityID'],package=v['PkgName'],version=v['InstalledVersion'],
+                     severity=v['Severity'],fixed=v.get('FixedVersion',''))
+                for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
+          print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
+                diagnostic_only=True,signature_verified=False),sort_keys=True))
+          PY
           fi
+      - name: Check Debian signed package availability (diagnostic only)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Use the existing pinned Debian 13 backend image in a disposable
+          # root container. Fetch indexes only; no package installation or
+          # modification of the image, source tree or deployed environment.
+          docker run --rm --user 0 --entrypoint sh aranya-api-qualification -ec '
+            . /etc/os-release
+            test "$VERSION_CODENAME" = trixie
+            test "$(dpkg --print-architecture)" = amd64
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update -qq
+            apt-cache policy libssl3t64
+            dpkg-query -W -f="\${Package} \${Version}\n" libssl3t64
+            candidate=$(apt-cache policy libssl3t64 | sed -n "s/^[[:space:]]*Candidate: //p")
+            test -n "$candidate"
+            if dpkg --compare-versions "$candidate" ge "3.5.10-1~deb13u1"; then
+              echo "PATCHED_PACKAGE_AVAILABLE $candidate"
+            else
+              echo "PATCHED_PACKAGE_NOT_AVAILABLE $candidate"
+            fi
+          ' | tee qualification/debian-openssl-availability.txt
       - name: Reconcile current image vulnerability evidence
         if: always() && steps.inventory.outcome == 'success'
         run: |
