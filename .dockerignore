@@ -3,6 +3,7 @@
 !Dockerfile
 !backend/
 !backend/pyproject.toml
+!backend/constraints-qualified.txt
 !backend/app/
 !backend/app/**
 !backend/alembic/
