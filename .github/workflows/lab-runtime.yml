@@ -52,6 +52,8 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Native PostgreSQL TLS certificate qualification
+        run: sh infra/postgres/tls_acceptance.sh
       - name: Install disposable broker acceptance dependencies
         run: |
           docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
