@@ -1,6 +1,10 @@
 """Negative and positive tests for the narrowly admitted Debian contract change."""
 import unittest
-from verify_openssl_overlay import OLD,NEW,BREAKS,PROVIDES,contract_check
+import io
+import tarfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from verify_openssl_overlay import OLD,NEW,BREAKS,PROVIDES,contract_check,verify_non_package_payload
 
 def ssl(version):
     return {'Package':'libssl3t64','Architecture':'amd64','Version':version,
@@ -45,6 +49,48 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):self.check(other(),other())
     def test_unknown_arch(self):
         with self.assertRaises(RuntimeError):self.check(other(Architecture='arm64'))
+
+class PayloadTests(unittest.TestCase):
+    def archive(self, path, entries):
+        with tarfile.open(path, 'w') as archive:
+            for name, data, mode, uid, link in entries:
+                member = tarfile.TarInfo(name)
+                member.mode, member.uid = mode, uid
+                if link:
+                    member.type, member.linkname = tarfile.SYMTYPE, link
+                    archive.addfile(member)
+                else:
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+    def compare(self, after):
+        with TemporaryDirectory() as temp:
+            a, b = Path(temp)/'a.tar', Path(temp)/'b.tar'
+            self.archive(a, [('app/server.js',b'base',0o644,65532,''),
+                             ('app/link',b'',0o777,65532,'server.js'),
+                             ('ssl',b'old',0o644,0,'')])
+            self.archive(b, after)
+            return verify_non_package_payload(a,b,{'ssl'})
+    def fixtures(self):
+        return [('app/server.js',b'base',0o644,65532,''),
+                ('app/link',b'',0o777,65532,'server.js'),
+                ('ssl',b'new',0o644,0,'')]
+    def test_only_package_changes(self):
+        self.assertEqual(self.compare(self.fixtures()),2)
+    def test_application_bytes_change(self):
+        rows=self.fixtures(); rows[0]=('app/server.js',b'changed',0o644,65532,'')
+        with self.assertRaises(RuntimeError): self.compare(rows)
+    def test_application_owner_change(self):
+        rows=self.fixtures(); rows[0]=('app/server.js',b'base',0o644,0,'')
+        with self.assertRaises(RuntimeError): self.compare(rows)
+    def test_link_change(self):
+        rows=self.fixtures(); rows[1]=('app/link',b'',0o777,65532,'other.js')
+        with self.assertRaises(RuntimeError): self.compare(rows)
+    def test_unexpected_added_file(self):
+        with self.assertRaises(RuntimeError): self.compare(self.fixtures()+[('extra',b'x',0o644,0,'')])
+    def test_unexpected_removed_file(self):
+        with self.assertRaises(RuntimeError): self.compare(self.fixtures()[1:])
+    def test_duplicate_path(self):
+        with self.assertRaises(RuntimeError): self.compare(self.fixtures()+[self.fixtures()[0]])
 
 if __name__=='__main__':
     unittest.main()

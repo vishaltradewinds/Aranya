@@ -348,7 +348,7 @@ jobs:
           root=Path('qualification')
           names=('api-container-audit.json','web-container-audit.json',
                  'api-candidate-audit.json','web-candidate-audit.json',
-                 'api-filesystem-diagnostic.json')
+                 'api-filesystem-diagnostic.json','web-openssl-audit.json')
           summary={}
           for name in names:
               try:

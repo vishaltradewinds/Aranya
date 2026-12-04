@@ -176,7 +176,39 @@ def verify_source(original, overlay):
     return dict(package=PACKAGE,old=OLD,new=NEW,verified_payload_files=len(wanted),
                 dependency_contract_unchanged=False,**compatibility,diagnostic_only=True)
 
-def verify_candidate(candidate,overlay):
+def non_package_inventory(archive, allowed):
+    """Compare all non-directory payloads, including links and ownership.
+    Directory metadata and archive timestamps are deliberately not attested.
+    """
+    inventory = {}
+    seen = set()
+    for member in archive:
+        name = normalized(member.name)
+        require(name not in seen, 'Duplicate archive path: '+name)
+        seen.add(name)
+        if member.isdir():
+            require(name not in allowed, 'Package payload is a directory: '+name)
+            continue
+        if name in allowed:
+            require(member.isfile(), 'Package payload is not regular: '+name)
+            continue
+        digest = ''
+        if member.isfile():
+            with archive.extractfile(member) as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        inventory[name] = (member.type, member.mode, member.uid, member.gid,
+                           member.linkname, member.devmajor, member.devminor, digest)
+    return inventory
+
+def verify_non_package_payload(original, candidate, allowed):
+    with tarfile.open(original, 'r:') as before, tarfile.open(candidate, 'r:') as after:
+        a = non_package_inventory(before, allowed)
+        b = non_package_inventory(after, allowed)
+    differences = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    require(not differences, 'Unexpected non-package payload changes: '+repr(differences[:20]))
+    return len(a)
+
+def verify_candidate(candidate,overlay,original):
     metadata=overlay/STATUS
     wanted=sums((metadata/(PACKAGE+'.md5sums')).read_bytes())
     with tarfile.open(candidate,'r:') as archive:
@@ -186,9 +218,14 @@ def verify_candidate(candidate,overlay):
         for name,digest in wanted.items():
             require(hashlib.md5(read_member(archive,name)).hexdigest()==digest,
                     'Candidate package payload mismatch: '+name)
-    return dict(candidate_verified_files=len(wanted),package=PACKAGE,version=NEW,diagnostic_only=True)
+    allowed = set(wanted)|{STATUS+PACKAGE,STATUS+PACKAGE+'.md5sums'}
+    count = verify_non_package_payload(original, candidate, allowed)
+    return dict(candidate_verified_files=len(wanted), unchanged_non_package_payloads=count,
+                package=PACKAGE,version=NEW,diagnostic_only=True)
 
 if __name__=='__main__':
-    require(len(sys.argv)==4 and sys.argv[1] in ('source','candidate'),'Invalid verification mode')
-    fn=verify_source if sys.argv[1]=='source' else verify_candidate
-    print(json.dumps(fn(sys.argv[2],Path(sys.argv[3])),sort_keys=True))
+    require((len(sys.argv)==4 and sys.argv[1]=='source') or
+            (len(sys.argv)==5 and sys.argv[1]=='candidate'),'Invalid verification mode')
+    result = (verify_source(sys.argv[2],Path(sys.argv[3])) if sys.argv[1]=='source' else
+              verify_candidate(sys.argv[2],Path(sys.argv[3]),sys.argv[4]))
+    print(json.dumps(result,sort_keys=True))

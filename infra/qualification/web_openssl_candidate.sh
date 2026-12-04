@@ -56,7 +56,7 @@ DOCKERFILE
 docker build --network none -t aranya-web-openssl-diagnostic "$work/context"
 newcid=$(docker create aranya-web-openssl-diagnostic)
 docker export "$newcid" -o "$work/candidate.tar"
-python infra/qualification/verify_openssl_overlay.py candidate "$work/candidate.tar" "$work/context/overlay" | tee qualification/openssl-candidate-verification.json
+python infra/qualification/verify_openssl_overlay.py candidate "$work/candidate.tar" "$work/context/overlay" "$work/original.tar" | tee qualification/openssl-candidate-verification.json
 docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-openssl-diagnostic > qualification/web-openssl-image.txt
 docker run --rm --network none aranya-web-openssl-diagnostic -e 'const c=require("node:crypto"); const t=require("node:tls"); if(process.getuid()!==65532||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1); t.createSecureContext(); console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid()}))' | tee qualification/web-openssl-node.json
 livecid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-openssl-diagnostic)
