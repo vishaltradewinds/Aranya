@@ -88,6 +88,9 @@ jobs:
       - name: Actual restricted wildfire lifecycle login and actor-bound read
         run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_login_probe
 
+      - name: Networkless restricted verifier container acceptance
+        run: python3 infra/qualification/lifecycle_verifier.py
+
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
