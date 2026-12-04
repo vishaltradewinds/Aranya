@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 from sqlalchemy import text
 from .evidence_evaluation import VERSION, evaluate, verify
@@ -26,6 +29,28 @@ AND g.active=true AND s.active=true AND c.active=true AND r.active=true
 AND p.active=true AND f.active=true AND u.active=true"""
 _KEY = """organization_id=:org AND unit_id=:unit AND set_id=:set AND actor_id=:actor
 AND run=:run AND algorithm=:algorithm AND source_sha256=:source"""
+
+
+def verify_in_subprocess(evidence,report):
+    """Require a separately reconstructed digest; no ambient DB/JWT environment."""
+    payload=json.dumps({'evidence':evidence,'report':report},sort_keys=True,
+                       separators=(',',':'),allow_nan=False).encode()
+    if len(payload)>1048576+32768:
+        raise ValueError('Independent verifier input limit')
+    worker=Path(__file__).resolve().with_name('advisory_verify_worker.py')
+    try:
+        result=subprocess.run([sys.executable,'-I','-B',str(worker)],input=payload,
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              env={},timeout=5,check=True)
+        if len(result.stdout)>256:
+            raise ValueError('Independent verifier response limit')
+        receipt=json.loads(result.stdout)
+        expected=sha256(json.dumps(report,sort_keys=True,separators=(',',':'),
+                                   allow_nan=False).encode()).hexdigest()
+        if receipt!={'state':'VERIFIED_SIMULATION','report_sha256':expected}:
+            raise ValueError('Independent verifier digest mismatch')
+    except (OSError,subprocess.SubprocessError,ValueError,TypeError) as exc:
+        raise ValueError('Independent verifier unavailable or rejected report') from exc
 
 
 def record_verified_simulation(connection, principal, unit_id, set_id, run, evidence, *, simulation):
@@ -54,6 +79,7 @@ def record_verified_simulation(connection, principal, unit_id, set_id, run, evid
         raise PermissionError('Advisory receipt context not found')
     report = evaluate(evidence)
     verify(evidence, report)
+    verify_in_subprocess(evidence, report)
     canonical = json.dumps(report, sort_keys=True, separators=(',', ':'), allow_nan=False)
     params.update(algorithm=VERSION, source=report['source_manifest_sha256'],
                   digest=sha256(canonical.encode()).hexdigest(), report=canonical,
