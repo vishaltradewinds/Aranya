@@ -307,7 +307,7 @@ def actor_lock_policy_sql(login):
 
 def probe_actor_api(owner, passwords):
     """Use existing routers with dedicated restricted engines; no live API routing."""
-    from fastapi import FastAPI
+    from .department_dossier import make_department_dossier_app
     from fastapi.testclient import TestClient
     from .auth import Principal, Role, issue_token
     from .deployment_dossier import make_dossier_router
@@ -329,17 +329,11 @@ def probe_actor_api(owner, passwords):
     with ExitStack() as stack:
         clients={}
         engines={}
-        for login,(actor,_) in ACTOR_LOGINS.items():
+        for login,(actor,role) in ACTOR_LOGINS.items():
             db=create_engine(owner.url.set(username=login,password=passwords[login]),hide_parameters=True,pool_size=1,max_overflow=0,pool_pre_ping=True)
             stack.callback(db.dispose)
             engines[actor]=db
-            app=FastAPI()
-            app.include_router(make_forest_router(db))
-            if actor==FIELD:
-                app.include_router(make_dossier_router(db,simulation=True))
-                app.include_router(make_site_design_router(db,simulation=True))
-            else:
-                app.include_router(make_dossier_review_router(db,simulation=True))
+            app=make_department_dossier_app(db,actor=Principal(actor,ORG,Role(role)),login=login,simulation=True)
             clients[actor]=stack.enter_context(TestClient(app))
         fc,rc=clients[FIELD],clients[REVIEWER]
         def call(client,method,path,h,status,body=None):
@@ -353,6 +347,11 @@ def probe_actor_api(owner, passwords):
         call(fc,'GET',other+'/context',field,404)
         call(rc,'GET',other+'/context',reviewer,404)
         checks+=6
+        for client,headers,opposite in ((fc,field,'/dossier-review'),(rc,reviewer,'/dossiers')):
+            for path in ('/api/v1/lots','/api/v1/ai/understand','/docs','/openapi.json',base+opposite):
+                require(client.get(path,headers=headers).status_code==404,'Unexpected departmental route')
+                require(client.post(path,headers=headers,json={}).status_code==404,'Unexpected departmental mutation route')
+                checks+=2
         # The same actor-bound login must mediate planning and export.
         # Exact synthetic arithmetic; no new site, hardware or authority.
         equipment=[dict(function=k,quantity=0,existing_quantity=0) for k in EQUIPMENT_FUNCTIONS]
