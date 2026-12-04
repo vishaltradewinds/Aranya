@@ -69,11 +69,21 @@ def allowed(principal:Principal, permission:str)->bool:
 
 JWT_ALGORITHM="HS256"
 JWT_SECRET=os.getenv("ARANYA_JWT_SECRET")
-if not JWT_SECRET:
+_VERIFY_KEY=None
+if "ARANYA_SYNTHETIC_READ_VERIFY_KEY" in os.environ:
+    if (JWT_SECRET is not None or os.environ.get("ARANYA_ENV")!="test"
+        or os.environ.get("ARANYA_REDUCED_READ_FIXTURE")!="true"
+        or os.environ.get("ARANYA_SIMULATION")!="true"):
+        raise RuntimeError("Verification-only profile requires isolated synthetic read runtime")
+    from .department_token import public_key
+    _VERIFY_KEY=public_key(os.environ["ARANYA_SYNTHETIC_READ_VERIFY_KEY"])
+elif not JWT_SECRET:
     raise RuntimeError("ARANYA_JWT_SECRET must be configured")
 bearer=HTTPBearer(auto_error=False)
 
 def issue_token(principal:Principal, expires_minutes:int=60)->str:
+    if _VERIFY_KEY is not None:
+        raise RuntimeError("Verification-only runtime cannot issue tokens")
     now=datetime.now(timezone.utc)
     payload={"sub":principal.user_id,"org":principal.organization_id,"role":principal.role.value,"iat":now,"exp":now+timedelta(minutes=expires_minutes)}
     return jwt.encode(payload,JWT_SECRET,algorithm=JWT_ALGORITHM)
@@ -81,10 +91,14 @@ def issue_token(principal:Principal, expires_minutes:int=60)->str:
 def _decode_principal(credentials:HTTPAuthorizationCredentials | None)->Principal:
     if credentials is None: raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Authentication required")
     try:
-        payload=jwt.decode(
-            credentials.credentials,JWT_SECRET,algorithms=[JWT_ALGORITHM],
-            options={"require":["sub","org","role","iat","exp"]},
-        )
+        if _VERIFY_KEY is not None:
+            from .department_token import verify
+            payload=verify(credentials.credentials,_VERIFY_KEY)
+        else:
+            payload=jwt.decode(
+                credentials.credentials,JWT_SECRET,algorithms=[JWT_ALGORITHM],
+                options={"require":["sub","org","role","iat","exp"]},
+            )
         for claim in ("sub","org","role"):
             value=payload[claim]
             if not isinstance(value,str) or not value or value.strip()!=value:
