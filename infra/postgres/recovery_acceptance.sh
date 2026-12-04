@@ -15,7 +15,7 @@ query() {
 [ "$(query "$SRC" 'SELECT count(*) FROM public.organizations')" = 1 ]
 [ "$(query "$SRC" 'SELECT count(*) FROM public.virtual_signed_events')" = 6 ]
 [ "$(query "$SRC" 'SELECT count(*) FROM public.forest_deployment_dossiers')" = 0 ]
-[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0017_advisory_runs ]
+[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0018_advisory_tasks ]
 work=$(mktemp -d)
 created=0
 cleanup() {
@@ -26,7 +26,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-TABLES='alembic_version organizations users forest_units forest_context_grants forest_observation_grants wildfire_observations virtual_device_keys virtual_signed_events forest_review_grants wildfire_review_decisions forest_dossier_grants forest_deployment_dossiers forest_dossier_review_grants forest_dossier_reviews forest_asu_sets forest_asu_set_grants forest_device_admin_grants virtual_device_provision_records forest_spatial_grants forest_synthetic_envelopes forest_synthetic_set_points forest_fsi_grants forest_satellite_fixtures forest_advisory_runs'
+TABLES='alembic_version organizations users forest_units forest_context_grants forest_observation_grants wildfire_observations virtual_device_keys virtual_signed_events forest_review_grants wildfire_review_decisions forest_dossier_grants forest_deployment_dossiers forest_dossier_review_grants forest_dossier_reviews forest_asu_sets forest_asu_set_grants forest_device_admin_grants virtual_device_provision_records forest_spatial_grants forest_synthetic_envelopes forest_synthetic_set_points forest_fsi_grants forest_satellite_fixtures forest_advisory_runs forest_advisory_task_events'
 manifest() {
     database=$1
     for table in $TABLES; do
@@ -43,7 +43,7 @@ pg_restore -U "$SRC" -d "$DST" --exit-on-error --single-transaction --no-owner -
 manifest "$DST" > "$work/restored"
 cmp -s "$work/source.before" "$work/restored"
 [ "$(query "$DST" "SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))")" = t ]
-[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('aranya_protect_row','aranya_protect_truncate') AND tgrelid IN ('public.wildfire_observations'::regclass,'public.wildfire_review_decisions'::regclass,'public.forest_dossier_reviews'::regclass,'public.virtual_signed_events'::regclass,'public.forest_deployment_dossiers'::regclass,'public.virtual_device_keys'::regclass,'public.forest_satellite_fixtures'::regclass,'public.forest_advisory_runs'::regclass)")" = 16 ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('aranya_protect_row','aranya_protect_truncate') AND tgrelid IN ('public.wildfire_observations'::regclass,'public.wildfire_review_decisions'::regclass,'public.forest_dossier_reviews'::regclass,'public.virtual_signed_events'::regclass,'public.forest_deployment_dossiers'::regclass,'public.virtual_device_keys'::regclass,'public.forest_satellite_fixtures'::regclass,'public.forest_advisory_runs'::regclass,'public.forest_advisory_task_events'::regclass)")" = 18 ]
 query "$DST" 'DO $$ BEGIN UPDATE public.virtual_signed_events SET payload_hex=payload_hex; RAISE EXCEPTION '\''Missing update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 query "$DST" 'DO $$ BEGIN TRUNCATE public.virtual_signed_events; RAISE EXCEPTION '\''Missing truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 manifest "$DST" > "$work/restored.after"
@@ -54,4 +54,4 @@ cleanup
 created=0
 trap - EXIT
 [ "$(query "$SRC" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
-printf '%s\n' 'Native backup/restore acceptance: 25 table manifests matched; PostGIS and 16 triggers restored; update/truncate blocked; source unchanged; temporary database removed.'
+printf '%s\n' 'Native backup/restore acceptance: 26 table manifests matched; PostGIS and 18 triggers restored; update/truncate blocked; source unchanged; temporary database removed.'
