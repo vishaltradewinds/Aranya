@@ -67,6 +67,33 @@ jobs:
         if: always() && steps.inventory.outcome == 'success'
         run: |
           docker run --rm --entrypoint npm aranya-web-qualification audit --audit-level=high --json > qualification/npm-audit.json
+      - name: Inventory operating system packages
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          for image in api web; do
+            docker run --rm --entrypoint dpkg-query "aranya-$image-qualification" -W -f='\${Package}\t\${Version}\t\${Architecture}\n' > "qualification/$image-os-packages.tsv"
+            test -s "qualification/$image-os-packages.tsv"
+          done
+      - name: Scan container OS and application vulnerabilities
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Scan the exact local images, not independently resolved tags.
+          # Scanner failure or unavailable vulnerability DB fails this gate.
+          scanner=aquasec/trivy:0.69.3
+          docker pull "$scanner"
+          docker image inspect --format '{{json .RepoDigests}}' "$scanner" > qualification/scanner-image-digests.json
+          mkdir -p "$RUNNER_TEMP/aranya-trivy-cache"
+          failed=0
+          for image in api web; do
+            docker save "aranya-$image-qualification" -o "$RUNNER_TEMP/aranya-$image.tar"
+            docker run --rm --network bridge \
+              -v "$RUNNER_TEMP/aranya-$image.tar:/image.tar:ro" \
+              -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+              "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+              --format json --exit-code 1 --timeout 5m > "qualification/$image-container-audit.json" || failed=1
+            rm -f "$RUNNER_TEMP/aranya-$image.tar"
+          done
+          test "$failed" = 0
       - name: Retain qualification evidence
         if: always()
         uses: actions/upload-artifact@v4
