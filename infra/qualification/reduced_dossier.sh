@@ -29,23 +29,61 @@ try:
 except Exception:
     raise RuntimeError("Disposable actor credential preparation failed") from None
 '
+bundle=''
 cleanup() {
+    if [ -n "$bundle" ]; then rm -f "$bundle"; fi
     docker rm -f aranya-reduced-field aranya-reduced-reviewer >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+# Offline disposable issuer: never export the private key.
+bundle=$(mktemp)
+docker run --rm -i --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint python aranya-api-candidate - <<'PY' > "$bundle"
+import json,time,jwt
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from app.department_token import ISSUER,AUDIENCE,DOSSIER_AUDIENCE,KEY_ID
+from app.restricted_runtime_probe import ORG,FIELD,REVIEWER
+key=Ed25519PrivateKey.generate()
+pub=key.public_key().public_bytes_raw()
+now=int(time.time())
+header={'kid':KEY_ID}
+def claims(user,role):
+    return dict(sub=user,org=ORG,role=role,iat=now,exp=now+300,iss=ISSUER,aud=DOSSIER_AUDIENCE)
+def sign(payload,key=key,headers=header):
+    return jwt.encode(payload,key,algorithm='EdDSA',headers=headers)
+base=claims(FIELD,'FOREST_FIELD')
+tokens=dict(field=sign(base),reviewer=sign(claims(REVIEWER,'FOREST_SUPERVISOR')),
+    forged=sign(claims(REVIEWER,'FOREST_FIELD')),
+    wrong_signature=sign(base,Ed25519PrivateKey.generate()),
+    wrong_issuer=sign(dict(base,iss='wrong')),
+    wrong_audience=sign(dict(base,aud=AUDIENCE)),
+    expired=sign(dict(base,iat=now-301,exp=now-1)),
+    excess_lifetime=sign(dict(base,exp=now+301)),
+    wrong_kid=sign(base,headers={'kid':'wrong'}),
+    hs256=jwt.encode(base,pub,algorithm='HS256',headers=header))
+print(json.dumps(dict(public=pub.hex(),tokens=tokens)))
+PY
+python3 - "$bundle" <<'PY'
+import json,sys
+for token in json.load(open(sys.argv[1]))['tokens'].values():
+    print('::add-mask::'+token)
+PY
+ARANYA_SYNTHETIC_DOSSIER_VERIFY_KEY=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["public"])' "$bundle")
+export ARANYA_SYNTHETIC_DOSSIER_VERIFY_KEY
 for actor in field reviewer; do
     if [ "$actor" = field ]; then role=aranya_probe_field; password=$a; else role=aranya_probe_reviewer; password=$b; fi
     export ARANYA_REDUCED_DOSSIER_URL="postgresql+psycopg://$role:$password@db:5432/aranya_lab"
     echo "::add-mask::$ARANYA_REDUCED_DOSSIER_URL"
     docker run -d --name "aranya-reduced-$actor" --network aranya-ci-lab_default --read-only \
         --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
-        -e ARANYA_REDUCED_DOSSIER_URL -e ARANYA_JWT_SECRET -e ARANYA_REDUCED_DOSSIER_FIXTURE=true \
+        -e ARANYA_REDUCED_DOSSIER_URL -e ARANYA_SYNTHETIC_DOSSIER_VERIFY_KEY -e ARANYA_REDUCED_DOSSIER_FIXTURE=true \
+        -e ARANYA_ENV=test -e ARANYA_SIMULATION=true \
         --entrypoint python aranya-api-candidate -m app.reduced_dossier_probe serve >/dev/null
 done
-# Separate short-lived client, with signing secret but no database URL.
-docker run --rm --network aranya-ci-lab_default --read-only --cap-drop ALL \
-    --security-opt no-new-privileges -e ARANYA_JWT_SECRET \
-    --entrypoint python aranya-api-candidate -m app.reduced_dossier_probe check
+# Separate client receives signed tokens, never signing key or DB credentials.
+docker run --rm -i --network aranya-ci-lab_default --read-only --cap-drop ALL \
+    --security-opt no-new-privileges -e ARANYA_SYNTHETIC_DOSSIER_VERIFY_KEY \
+    -e ARANYA_REDUCED_DOSSIER_FIXTURE=true -e ARANYA_ENV=test -e ARANYA_SIMULATION=true \
+    --entrypoint python aranya-api-candidate -m app.reduced_dossier_probe check < "$bundle"
 # Actor roles and synthetic records are removed with the disposable CI DB volume.
