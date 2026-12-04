@@ -84,6 +84,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
+      - name: Reduced backend actor-bound dossier HTTP acceptance
+        run: sh infra/qualification/reduced_dossier.sh
       - name: Install isolated Chromium acceptance tools
         run: |
           python3 -m venv "$RUNNER_TEMP/aranya-browser"
