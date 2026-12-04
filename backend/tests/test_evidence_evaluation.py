@@ -54,11 +54,15 @@ def test_assessment_api_advisory(lab):
 
 
 def test_bounded_worker_trace_is_deterministic():
-    from app.evidence_evaluation import ORCHESTRATION
+    from app.evidence_evaluation import ORCHESTRATION, _digest
     report = evaluate(sample())
     assert report['orchestration'] == {
         'version': ORCHESTRATION, 'mode': 'DETERMINISTIC_SIMULATION',
         'completed': ['inventory', 'quality', 'review', 'independent_consistency'],
+        'dependencies': {'inventory': [], 'quality': ['inventory'], 'review': ['inventory'],
+                         'independent_consistency': ['inventory','quality','review']},
+        'worker_output_sha256': {name: _digest(report[name])
+                                 for name in ('inventory','quality','review')},
         'external_tools': False, 'human_authority_required': True,
     }
 
@@ -122,3 +126,51 @@ def test_bounded_advisory_rejects_invalid_evidence(update):
     rows[0].update(update)
     with pytest.raises(ValueError):
         evaluate(rows)
+
+
+@pytest.mark.parametrize('plan', [
+    (), (('a', ()), ('a', ())), (('a', ('missing',)),),
+    (('a', ('a',)),), (('a', ('b',)), ('b', ('a',))),
+    (('a', ()), ('b', ('a','a'))),
+])
+def test_invalid_dependency_graph_rejected(plan):
+    from app.evidence_evaluation import _ordered_plan
+    with pytest.raises(ValueError):
+        _ordered_plan(plan)
+
+
+def test_dependency_resolution_not_declaration_order():
+    from app.evidence_evaluation import _ordered_plan
+    assert _ordered_plan((('verify', ('b',)), ('b', ('a',)), ('a', ()))) == ('a','b','verify')
+
+
+def test_inventory_failure_blocks_all_dependents(monkeypatch):
+    from app import evidence_evaluation as module
+    calls=[]
+    def fail(rows):
+        calls.append('inventory')
+        raise ValueError('failed')
+    def dependent(rows):
+        calls.append('dependent')
+        return {}
+    monkeypatch.setattr(module,'_inventory',fail)
+    monkeypatch.setattr(module,'_quality',dependent)
+    monkeypatch.setattr(module,'_review',dependent)
+    with pytest.raises(ValueError,match='no partial result'):
+        evaluate(sample())
+    assert calls==['inventory']
+
+
+@pytest.mark.parametrize('change', ['digest','dependency','order','numeric_type'])
+def test_verifier_rejects_dependency_trace_and_type_tampering(change):
+    rows=sample(); report=evaluate(rows)
+    if change=='digest':
+        report['orchestration']['worker_output_sha256']['quality']='0'*64
+    elif change=='dependency':
+        report['orchestration']['dependencies']['independent_consistency']=[]
+    elif change=='order':
+        report['orchestration']['completed'].reverse()
+    else:
+        report['inventory']['inactive_receipt_count']=True
+    with pytest.raises(ValueError):
+        verify(rows,report)
