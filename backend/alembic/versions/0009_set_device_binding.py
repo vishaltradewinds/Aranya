@@ -14,6 +14,7 @@ NEW = ['organization_id', 'unit_id', 'set_id', 'device']
 SCOPE = ['organization_id', 'unit_id', 'set_id', 'actor_id']
 TARGET = ['organization_id', 'unit_id', 'set_id', 'user_id']
 CONVENTION = {'uq': 'uq_%(table_name)s_%(column_0_N_name)s'}
+DEVICE_CHECK = "device IN ('camera-01','gas-01','weather-01')"
 
 
 def _receipt_table():
@@ -33,6 +34,7 @@ def upgrade():
     dialect = c.dialect.name
     if dialect not in {'sqlite', 'postgresql'}:
         raise RuntimeError('Unsupported device registry migration dialect')
+    copy_from = None
     if dialect == 'sqlite':
         # Explicit transaction: SQLite's legacy driver may otherwise auto-commit DDL.
         if not c.connection.driver_connection.in_transaction:
@@ -44,6 +46,14 @@ def upgrade():
         for table in inspector.get_table_names():
             if table != EVENTS and any(f['referred_table'] in {KEYS, EVENTS} for f in inspector.get_foreign_keys(table)):
                 raise RuntimeError('Unexpected dependent table; review device migration')
+        # Explicit reflection: accept only the known unnamed legacy CHECK.
+        # Never allow Alembic to silently omit additional unnamed constraints.
+        copy_from = sa.Table(KEYS, sa.MetaData(naming_convention=CONVENTION), autoload_with=c)
+        unnamed = [constraint for constraint in copy_from.constraints
+                   if isinstance(constraint, sa.CheckConstraint) and constraint.name is None]
+        if len(unnamed) != 1 or str(unnamed[0].sqltext) != DEVICE_CHECK:
+            raise RuntimeError('Unexpected unnamed device CHECK constraints; review device migration')
+        copy_from.constraints.remove(unnamed[0])
         c.exec_driver_sql('CREATE TEMP TABLE asu_receipt_backup AS SELECT * FROM virtual_signed_events')
         op.drop_table(EVENTS)
     constraints = [x for x in sa.inspect(c).get_unique_constraints(KEYS) if x['column_names'] == OLD]
@@ -53,15 +63,15 @@ def upgrade():
     if dialect == 'postgresql' and not old_name:
         raise RuntimeError('Unnamed PostgreSQL key constraint')
     op.execute(sa.text('UPDATE virtual_device_keys SET active=false'))
-    with op.batch_alter_table(KEYS, naming_convention=CONVENTION) as batch:
+    with op.batch_alter_table(KEYS, naming_convention=CONVENTION, copy_from=copy_from) as batch:
         batch.add_column(sa.Column('set_id', sa.String(36), nullable=True))
         batch.drop_constraint(old_name or 'uq_virtual_device_keys_organization_id_unit_id_actor_id_device', type_='unique')
         batch.create_unique_constraint('uq_virtual_device_keys_set_device', NEW)
         batch.create_foreign_key('fk_virtual_device_set_grant', 'forest_asu_set_grants', SCOPE, TARGET)
         batch.create_check_constraint('ck_virtual_device_set_required', 'set_id IS NOT NULL OR active = false')
         if dialect == 'sqlite':
-            # Alembic batch reflection omits the original unnamed CHECK.
-            batch.create_check_constraint('ck_virtual_device_role', "device IN ('camera-01','gas-01','weather-01')")
+            # Reinstatement of the explicitly identified legacy CHECK.
+            batch.create_check_constraint('ck_virtual_device_role', DEVICE_CHECK)
     if dialect == 'sqlite':
         _receipt_table()
         columns = 'key_id,run,sequence,payload_hex,signature_hex,payload_sha256,observation_id'
