@@ -110,3 +110,16 @@ def test_process_rejects_conflicting_configuration(change,material):
     env.update(change)
     result=subprocess.run([sys.executable,'-c','import app.auth'],env=env,capture_output=True,timeout=10)
     assert result.returncode!=0 and b'RuntimeError' in result.stderr
+
+
+@pytest.mark.parametrize('profile',['READ','DOSSIER'])
+@pytest.mark.parametrize('secret',[None,'synthetic-shared-secret'])
+def test_fixture_cannot_fall_back_to_symmetric_signing(profile,secret):
+    env={k:v for k,v in os.environ.items() if not k.startswith('ARANYA_')}
+    env.update(ARANYA_ENV='test',ARANYA_SIMULATION='true')
+    env['ARANYA_REDUCED_'+profile+'_FIXTURE']='true'
+    if secret is not None:
+        env['ARANYA_JWT_SECRET']=secret
+    result=subprocess.run([sys.executable,'-c','import app.auth'],env=env,capture_output=True,timeout=10)
+    assert result.returncode!=0
+    assert b'Restricted fixture requires its public verification key' in result.stderr
