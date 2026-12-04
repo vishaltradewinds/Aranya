@@ -17,6 +17,14 @@ def serve():
         or not url.password or url.query or os.environ.get('ARANYA_REDUCED_DOSSIER_FIXTURE')!='true'):
         raise RuntimeError('Synthetic actor-bound dossier fixture required')
     actor,role=ACTOR_LOGINS[url.username]
+    if not os.environ.get('ARANYA_SYNTHETIC_DOSSIER_VERIFY_KEY') or 'ARANYA_JWT_SECRET' in os.environ:
+        raise RuntimeError('Verification-only dossier runtime required')
+    try:
+        issue_token(Principal(actor,ORG,Role(role)))
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError('Verifier can issue tokens')
     import uvicorn
     db=create_engine(url,hide_parameters=True,pool_size=1,max_overflow=0,pool_pre_ping=True)
     uvicorn.run(make_department_dossier_app(db,actor=Principal(actor,ORG,Role(role)),
@@ -30,9 +38,11 @@ def checks():
     from time import sleep
     opener=build_opener(ProxyHandler({}),NoRedirect())
     hosts={'field':'http://aranya-reduced-field:8000','reviewer':'http://aranya-reduced-reviewer:8000'}
-    tokens={'field':issue_token(Principal(FIELD,ORG,Role.FOREST_FIELD),expires_minutes=5),
-        'reviewer':issue_token(Principal(REVIEWER,ORG,Role.FOREST_SUPERVISOR),expires_minutes=5),
-        'forged':issue_token(Principal(REVIEWER,ORG,Role.FOREST_FIELD),expires_minutes=5)}
+    bundle=json.load(sys.stdin)
+    tokens=bundle['tokens']
+    invalid={'wrong_signature','wrong_issuer','wrong_audience','expired','excess_lifetime','wrong_kid','hs256'}
+    if set(tokens)!={'field','reviewer','forged'}|invalid:
+        raise RuntimeError('Incomplete dossier issuer fixture')
     base='/api/v1/forest/units/'+UNIT
     other='/api/v1/forest/units/'+DECOY
     count=0
@@ -59,6 +69,8 @@ def checks():
         opposite='reviewer' if actor=='field' else 'field'
         call(actor,'GET',base+'/context',opposite,404)
         call(actor,'GET',base+'/context',None,401)
+        for invalid_token in sorted(invalid):
+            call(actor,'GET',base+'/context',invalid_token,401)
         call(actor,'GET',other+'/context',actor,404)
         for path in ('/docs','/openapi.json','/api/v1/lots',base+('/dossier-review' if actor=='field' else '/dossiers')):
             call(actor,'GET',path,actor,404)
@@ -93,7 +105,7 @@ def checks():
     assert result['reviewed_by']==REVIEWER and not result['physical_activation_authorized']
     assert call('reviewer','POST',base+'/dossier-review'+suffix,'reviewer',200,review)['reviewed_by']==REVIEWER
     assert not any(x['id']==draft['id'] for x in call('reviewer','GET',base+'/dossier-review','reviewer',200)['items'])
-    print(json.dumps(dict(reduced_dossier_http_checks=count,synthetic=True,production_authorized=False)))
+    print(json.dumps(dict(reduced_dossier_http_checks=count,verification_only_negative_checks=14,synthetic=True,production_authorized=False)))
 
 if __name__=='__main__':
     if sys.argv[1:]==['serve']: serve()
