@@ -14,6 +14,8 @@ type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
 type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
+type ReviewedCandidate = {observation_id:string;kind:string;observed_at:string;reviewed_at:string;source_digest:string;reason:string;status:string}
+type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_incident:boolean;response_authorized:boolean}
 type ManualObservation = Observation & { client_event_id: string; received_at: string }
 type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean}
 type Session = { token: string; unit: string; mode: Mode }
@@ -103,6 +105,7 @@ export default function ForestWorkspace() {
   const [context, setContext] = useState<Context | null>(null)
   const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
+  const [candidateHistory,setCandidateHistory]=useState<CandidateHistory|null>(null)
   const [manualHistory,setManualHistory]=useState<ManualHistory|null>(null)
   const [eventRef,setEventRef]=useState("")
   const [eventKind,setEventKind]=useState("SMOKE")
@@ -125,7 +128,7 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setManualHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -171,6 +174,16 @@ export default function ForestWorkspace() {
         if (queue.simulated !== true) throw new Error("Not simulated")
         setObservations(queue)
       } catch { setErrors(e => [...e, "Wildfire review workspace unavailable or not granted."]) }
+      try{
+        const h=await call<CandidateHistory>(s,wildPath(s)+"/reviewed-candidates")
+        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||h.response_authorized!==false||
+          typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
+          !h.items.every(r=>typeof r.observation_id==="string"&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&
+            typeof r.observed_at==="string"&&typeof r.reviewed_at==="string"&&typeof r.reason==="string"&&
+            typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&r.status==="REVIEWED_SYNTHETIC_CANDIDATE"))
+          throw new Error("Unexpected candidate handoff")
+        setCandidateHistory(h)
+      }catch{setErrors(e=>[...e,"Reviewed candidate handoff unavailable or not granted."])}
     }
   }
   async function connect() {
@@ -243,7 +256,7 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
     // This is local logout, not revocation of a separately issued bearer token.
@@ -316,7 +329,15 @@ export default function ForestWorkspace() {
             {manualHistory.items.map(r=><article className={styles.record} key={r.id}><strong>{r.kind} — {r.client_event_id}</strong><p>Observed: {r.observed_at}</p><p>Received: {r.received_at}</p><p>{r.note}</p><p>Receipt digest: <code>{r.payload_sha256.slice(0,12)}…</code></p></article>)}
           </>:<p>Manual receipt history unavailable. No zero-count assumption; submission disabled.</p>}
           <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
-      </section></div>}
+      </section>
+      {session.mode==="review"&&<section className={styles.panel} data-reviewed-candidates="true"><h2>My reviewed synthetic candidates</h2>
+        <p>Read-only handoff evidence. No operational incident, dispatch, response or closure authorized.</p>
+        {candidateHistory?<><p>{candidateHistory.items.length}{candidateHistory.has_more?"+":""} records shown</p>
+          {candidateHistory.items.map(r=><article className={styles.record} key={r.observation_id} data-reviewed-observation={r.observation_id}>
+            <strong>{r.kind} — reviewed synthetic candidate</strong><p>Observed: {r.observed_at}</p><p>Reviewed: {r.reviewed_at}</p><p>{r.reason}</p>
+            <p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p></article>)}</>:<p>Candidate handoff unavailable. No zero-count assumption.</p>}
+      </section>}
+      </div>}
     </>}
     <div aria-live="polite" className={styles.messages}>{busy && <p>Processing request…</p>}{notice && <p>{notice}</p>}{errors.map((e,i)=><p key={i}>{e}</p>)}</div>
   </main>
