@@ -1,11 +1,12 @@
 FROM python:3.11-slim
 WORKDIR /app
 COPY backend/pyproject.toml ./pyproject.toml
+COPY backend/constraints-qualified.txt ./constraints-qualified.txt
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-RUN python -m pip install --no-cache-dir 'pip>=26.2,<27' 'setuptools>=84.1,<85' \
-    && python -m pip install --no-cache-dir . \
+RUN python -m pip install --no-cache-dir -c constraints-qualified.txt pip setuptools wheel \
+    && python -m pip install --no-cache-dir -c constraints-qualified.txt . \
     && python -m pip check
 # Application code and installed packages remain root-owned and read-only
 # to the runtime user. Local development SQLite needs an explicit writable path.
