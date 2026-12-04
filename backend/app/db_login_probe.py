@@ -159,7 +159,40 @@ def api_checks(engine, index):
     return 28
 
 
+def check_profile_denial(engine, restricted):
+    from .department_read import check_read_profile
+    read_engine=restricted.execution_options(postgresql_readonly=True)
+    for statement,undo in (
+        ('GRANT SELECT ON public.lots TO aranya_read_a','REVOKE SELECT ON public.lots FROM aranya_read_a'),
+        ('GRANT UPDATE(active) ON public.forest_context_grants TO aranya_read_a','REVOKE UPDATE(active) ON public.forest_context_grants FROM aranya_read_a'),
+        ('ALTER TABLE public.forest_units DISABLE ROW LEVEL SECURITY','ALTER TABLE public.forest_units ENABLE ROW LEVEL SECURITY'),
+    ):
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text(statement))
+        try:
+            try:
+                check_read_profile(read_engine)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError('Unsafe departmental profile accepted')
+        finally:
+            with engine.begin() as c:
+                c.execute(text(undo))
+        check_read_profile(read_engine)
+    return 3
+
+
 def probe(engine):
+    from .department_read import check_read_profile
+    try:
+        check_read_profile(engine.execution_options(postgresql_readonly=True))
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError('Privileged owner accepted as departmental runtime')
+    profile_denials=1
     passwords={role:token_hex(32) for role in ROLES}
     try:
         setup(engine,passwords)
@@ -174,12 +207,14 @@ def probe(engine):
                 with restricted.begin() as c:
                     sql_checks+=check_login(c,role,tenant,6 if i==0 else 0)
                 router_checks+=api_checks(restricted,i)
+                if i==0:
+                    profile_denials+=check_profile_denial(engine,restricted)
             finally:
                 restricted.dispose()
     finally:
         cleanup(engine)
     return {'restricted_login_sql_checks':sql_checks,'restricted_router_checks':router_checks,
-            'temporary_rls_tables':len(PREDICATES),'live_api_role_changed':False,'synthetic':True}
+            'department_profile_denials':profile_denials,'temporary_rls_tables':len(PREDICATES),'live_api_role_changed':False,'synthetic':True}
 
 
 def main():
