@@ -125,4 +125,42 @@ def main():
     print(json.dumps(dict(synthetic_response_http_checks=checks,immutable_response_sql_denials=3,
         committed_responses=1,production_authorized=False),sort_keys=True))
 
+
+    # Assigned officer declares the simulated exercise outcome; this is not closure.
+    checks=0
+    path=WILD+'/incidents/'+obs+'/record-synthetic-execution'
+    body=dict(source_digest=digest,outcome='EXERCISE_COMPLETED',note='Synthetic field execution only')
+    call('reviewer',path,403,body)
+    call(ACTOR,path,403,body)
+    call('field',path,409,{**body,'source_digest':'0'*64})
+    call('field',path,422,{**body,'outcome':'ACTUAL_FIRE_EXTINGUISHED'})
+    execution=call('field',path,201,body)
+    require(execution['status']=='EXECUTION_DECLARED_SYNTHETIC'
+        and execution['observation_id']==obs and execution['executed_by']=='field'
+        and execution['source_digest']==digest and len(execution['execution_digest'])==64
+        and execution['simulated'] is True
+        and all(execution[k] is False for k in ('independently_verified','closure_authorized',
+              'operational_incident','response_authorized','physical_activation_authorized')),
+        'Unexpected execution declaration')
+    require(call('field',path,200,body)==execution,'Execution replay mismatch')
+    call('field',path,409,{**body,'note':'Changed'})
+    call('field',path,409,{**body,'outcome':'EXERCISE_UNABLE_TO_COMPLETE'})
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_executions')==1,'Duplicate execution')
+        require(scalar(c,"SELECT count(*) FROM wildfire_synthetic_executions e JOIN wildfire_synthetic_responses r USING (observation_id,organization_id,unit_id,source_digest) WHERE e.executed_by=r.assigned_to AND e.simulated")==1,'Execution source binding mismatch')
+        for statement in ('UPDATE wildfire_synthetic_executions SET note=note',
+                          'DELETE FROM wildfire_synthetic_executions','TRUNCATE wildfire_synthetic_executions'):
+            expect_sqlstate(c,statement,'23514')
+        c.execute(text("UPDATE forest_context_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id='field'"),p)
+    try:
+        call('field',path,404,body)
+    finally:
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE forest_context_grants SET active=true WHERE organization_id=:org AND unit_id=:unit AND user_id='field'"),p)
+    require(call('field',path,200,body)==execution,'Restored authority changed execution')
+    print(json.dumps(dict(synthetic_execution_http_checks=checks,immutable_execution_sql_denials=3,
+        committed_executions=1,production_authorized=False),sort_keys=True))
+
 if __name__=='__main__':main()
