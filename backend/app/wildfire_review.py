@@ -55,6 +55,35 @@ def make_review_router(engine, *, simulation: bool):
                 ' AND d.observation_id IS NULL ORDER BY o.observed_at,o.id LIMIT 101'), p).mappings().all()
         return {'simulated': True, 'items': [dict(row) for row in rows[:100]], 'has_more': len(rows) > 100}
 
+    @router.get('/units/{unit_id}/reviewed-candidates')
+    def reviewed_candidates(response: Response, unit_id: str = Path(min_length=1,max_length=40),
+                            principal: Principal = Depends(current_forest_principal)):
+        """Read only the caller's supported synthetic reviews for a later handoff.
+
+        This is not an incident register or authorization to dispatch a response.
+        Revalidate the observation digest and current review scope; fail closed
+        if the historical decision no longer matches the source.
+        """
+        response.headers['Cache-Control']='no-store'
+        p=params(principal,unit_id)
+        with engine.begin() as c:
+            authorize(c,p,write=True)
+            lock=' FOR SHARE OF o,d' if c.dialect.name=='postgresql' else ''
+            rows=c.execute(text('''SELECT o.id AS observation_id,o.kind,o.observed_at,
+                o.payload_sha256,d.source_digest,d.reviewed_at,d.reason
+                FROM wildfire_observations o JOIN wildfire_review_decisions d ON d.observation_id=o.id
+                WHERE '''+_ELIGIBLE+''' AND d.reviewed_by=:actor
+                AND d.decision='SIMULATED_FIRE_SUPPORTED'
+                ORDER BY d.reviewed_at DESC,o.id DESC LIMIT 101'''+lock),p).mappings().all()
+            if any(r['source_digest']!=r['payload_sha256'] for r in rows):
+                raise HTTPException(409,'Reviewed source integrity mismatch')
+            items=[dict(observation_id=r['observation_id'],kind=r['kind'],
+                        observed_at=r['observed_at'],reviewed_at=r['reviewed_at'],
+                        source_digest=r['source_digest'],reason=r['reason'],
+                        status='REVIEWED_SYNTHETIC_CANDIDATE') for r in rows[:100]]
+        return dict(unit_id=unit_id,items=items,has_more=len(rows)>100,
+                    simulated=True,operational_incident=False,response_authorized=False)
+
     @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201)
     def review(payload: ReviewIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
