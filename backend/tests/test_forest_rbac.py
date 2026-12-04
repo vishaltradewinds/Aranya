@@ -12,6 +12,7 @@ EXPECTED = {
     'wildfire:incident-open-test': (2,),
     'wildfire:response-assign-test': (1,2),
     'wildfire:response-execute-test': (0,),
+    'wildfire:incident-close-test': (2,),
     'dossier:submit': (0, 1, 2),
     'dossier:review': (2, 3),
     'device:provision': (4,),
