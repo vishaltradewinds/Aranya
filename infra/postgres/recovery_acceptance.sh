@@ -62,6 +62,9 @@ query "$DST" 'DO $$ BEGIN TRUNCATE public.wildfire_synthetic_executions,public.w
 [ "$(query "$DST" "SELECT count(*) FROM public.wildfire_synthetic_closures cl JOIN public.wildfire_synthetic_executions e USING (observation_id,organization_id,unit_id,source_digest,execution_digest,executed_by,outcome) WHERE cl.closed_by<>cl.executed_by AND cl.closed_by<>cl.assigned_by AND cl.closed_by<>cl.opened_by AND cl.simulated AND e.outcome='EXERCISE_COMPLETED'")" = 1 ]
 query "$DST" 'DO $$ BEGIN UPDATE public.wildfire_synthetic_closures SET reason=reason; RAISE EXCEPTION '\''Missing closure update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 query "$DST" 'DO $$ BEGIN TRUNCATE public.wildfire_synthetic_closures,public.wildfire_synthetic_recovery; RAISE EXCEPTION '\''Missing closure truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+[ "$(query "$DST" "SELECT count(*) FROM public.wildfire_synthetic_recovery a JOIN public.wildfire_synthetic_closures cl USING (observation_id,organization_id,unit_id,source_digest,execution_digest,closed_by) WHERE a.assessed_by<>a.closed_by AND a.simulated AND length(a.assessment_digest)=64")" = 1 ]
+query "$DST" 'DO $$ BEGIN UPDATE public.wildfire_synthetic_recovery SET note=note; RAISE EXCEPTION '\''Missing recovery update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+query "$DST" 'DO $$ BEGIN TRUNCATE public.wildfire_synthetic_recovery; RAISE EXCEPTION '\''Missing recovery truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 manifest "$DST" > "$work/restored.after"
 manifest "$SRC" > "$work/source.after"
 cmp -s "$work/source.before" "$work/restored.after"
