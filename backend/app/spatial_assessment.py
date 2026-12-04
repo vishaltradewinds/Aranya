@@ -57,6 +57,33 @@ def assessment_context(c,p,lock):
         if not c.execute(text('SELECT ST_Covers(ST_MakeEnvelope(:xmin,:ymin,:xmax,:ymax,0),ST_SetSRID(ST_MakePoint(:x,:y),0))'),{**bounds,**point}).scalar_one(): raise HTTPException(409,'Spatial containment failure')
     return bounds,point
 
+def assemble_advisory_evidence(c,p,lock):
+    """Assemble verified source rows in the caller's scoped transaction."""
+    rows=c.execute(text('''SELECT k.id AS key,k.actor_id AS operator,k.device,k.public_key_hex AS pub,k.active,
+        e.sequence,e.payload_hex,e.signature_hex,e.payload_sha256,e.observation_id,e.received_at
+        FROM virtual_device_keys k JOIN virtual_signed_events e ON e.key_id=k.id
+        WHERE k.organization_id=:org AND k.unit_id=:unit AND k.set_id=:set AND e.run=:run
+        ORDER BY k.id,e.sequence LIMIT 101'''+(lock+' OF k,e' if lock else '')),p).mappings().all()
+    if len(rows)>LIMIT: raise HTTPException(409,'Assessment evidence limit exceeded; no partial inference')
+    evidence=[]
+    try:
+        for row in rows:
+            binding={**p,**row}
+            r=c.execute(text('''SELECT digest,approved_by,approved_at,registered_by,revoked_by,revoked_at
+                FROM virtual_device_provision_records WHERE key_id=:key'''+lock),binding).mappings().one_or_none()
+            if r is None or not r['approved_by'] or not r['approved_at'] or r['approved_by']==r['registered_by'] or r['digest']!=digest(binding):
+                raise ValueError('Invalid provisioning provenance')
+            numeric=project(row,row,binding)
+            frame=SetSignedPayload.model_validate_json(bytes.fromhex(row['payload_hex'])).frame
+            obs=observation_evidence(c,binding,row,frame)
+            evidence.append({'key_id':row['key'],'device':row['device'],'sequence':row['sequence'],'payload_sha256':row['payload_sha256'],
+                'observed_at':frame.observed_at.isoformat(),'credential_active':bool(row['active']) and not r['revoked_by'] and not r['revoked_at'],
+                'measurements':numeric['measurements'] if numeric else [],'observation':obs})
+    except (ValueError,TypeError,InvalidSignature,OverflowError):
+        raise HTTPException(409,'Assessment evidence integrity failure') from None
+    return evidence
+
+
 def make_spatial_assessment_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment',tags=['synthetic-spatial-assessment'])
 
@@ -99,28 +126,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
                 raw,batch,_=load_fixture(c,{**p,'sha':fixture_sha256},lock)
                 if any(not contains(bounds,{'x':a.x,'y':a.y}) for a in batch.alerts):
                     raise HTTPException(409,'Satellite fixture outside current envelope')
-            rows=c.execute(text('''SELECT k.id AS key,k.actor_id AS operator,k.device,k.public_key_hex AS pub,k.active,
-                e.sequence,e.payload_hex,e.signature_hex,e.payload_sha256,e.observation_id,e.received_at
-                FROM virtual_device_keys k JOIN virtual_signed_events e ON e.key_id=k.id
-                WHERE k.organization_id=:org AND k.unit_id=:unit AND k.set_id=:set AND e.run=:run
-                ORDER BY k.id,e.sequence LIMIT 101'''+(lock+' OF k,e' if lock else '')),p).mappings().all()
-            if len(rows)>LIMIT: raise HTTPException(409,'Assessment evidence limit exceeded; no partial inference')
-            evidence=[]
-            try:
-                for row in rows:
-                    binding={**p,**row}
-                    r=c.execute(text('''SELECT digest,approved_by,approved_at,registered_by,revoked_by,revoked_at
-                        FROM virtual_device_provision_records WHERE key_id=:key'''+lock),binding).mappings().one_or_none()
-                    if r is None or not r['approved_by'] or not r['approved_at'] or r['approved_by']==r['registered_by'] or r['digest']!=digest(binding):
-                        raise ValueError('Invalid provisioning provenance')
-                    numeric=project(row,row,binding)
-                    frame=SetSignedPayload.model_validate_json(bytes.fromhex(row['payload_hex'])).frame
-                    obs=observation_evidence(c,binding,row,frame)
-                    evidence.append({'key_id':row['key'],'device':row['device'],'sequence':row['sequence'],'payload_sha256':row['payload_sha256'],
-                        'observed_at':frame.observed_at.isoformat(),'credential_active':bool(row['active']) and not r['revoked_by'] and not r['revoked_at'],
-                        'measurements':numeric['measurements'] if numeric else [],'observation':obs})
-            except (ValueError,TypeError,InvalidSignature,OverflowError):
-                raise HTTPException(409,'Assessment evidence integrity failure') from None
+            evidence=assemble_advisory_evidence(c,p,lock)
         try:
             advisory=evaluate(evidence)
             scientific_inputs=scientific_input_inventory(evidence)
