@@ -46,7 +46,7 @@ export default function EquipmentPanel({ workspace, base, request, busy, action 
       {workspace.items.map(s => <article className={styles.record} key={s.id}>
         <h3>{s.label} ({s.id})</h3>
         {s.can_register && <button disabled={disabled} onClick={() => {setRegistration(s.id);setConfirmation(null);setSelected(null);setPage(null)}}>Register inactive device</button>}
-        {s.devices.map(d => <div key={d.key_id} className={styles.record}>
+        {s.devices.map(d => <div key={d.key_id} data-equipment-key={d.key_id} className={styles.record}>
           <strong>{d.device} · {d.key_id}</strong><p>Credential: {d.status}</p>
           <div className={styles.actions}>
             {d.can_measure && <button disabled={disabled} onClick={() => {setSelected({set:s.id,device:d});setPage(null);setError("");setRegistration(null);setConfirmation(null)}}>View measurements</button>}
