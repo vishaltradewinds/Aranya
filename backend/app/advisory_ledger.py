@@ -16,13 +16,14 @@ _SCOPE = """SELECT 1 FROM forest_asu_set_grants g
 JOIN forest_asu_sets s ON (s.organization_id,s.unit_id,s.id)=(g.organization_id,g.unit_id,g.set_id)
 JOIN forest_context_grants c ON (c.organization_id,c.unit_id,c.user_id)=(g.organization_id,g.unit_id,g.user_id)
 JOIN forest_review_grants r ON (r.organization_id,r.unit_id,r.user_id)=(g.organization_id,g.unit_id,g.user_id)
+JOIN forest_spatial_grants p ON (p.organization_id,p.unit_id,p.user_id)=(g.organization_id,g.unit_id,g.user_id)
 JOIN forest_units f ON (f.organization_id,f.id)=(g.organization_id,g.unit_id)
 JOIN users u ON u.id=g.user_id AND u.organization_id=g.organization_id
 JOIN organizations o ON o.id=g.organization_id
 WHERE g.organization_id=:org AND g.unit_id=:unit AND g.set_id=:set
 AND g.user_id=:actor AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'
 AND g.active=true AND s.active=true AND c.active=true AND r.active=true
-AND f.active=true AND u.active=true"""
+AND p.active=true AND f.active=true AND u.active=true"""
 _KEY = """organization_id=:org AND unit_id=:unit AND set_id=:set AND actor_id=:actor
 AND run=:run AND algorithm=:algorithm AND source_sha256=:source"""
 
@@ -48,7 +49,7 @@ def record_verified_simulation(connection, principal, unit_id, set_id, run, evid
         raise RuntimeError('Explicit SQLite transaction required')
     params = dict(org=principal.organization_id, unit=unit_id, set=set_id,
                   actor=principal.user_id, role=principal.role.value, run=run)
-    lock = ' FOR SHARE OF g,s,c,r,f,u,o' if dialect == 'postgresql' else ''
+    lock = ' FOR SHARE OF g,s,c,r,p,f,u,o' if dialect == 'postgresql' else ''
     if connection.execute(text(_SCOPE + lock), params).first() is None:
         raise PermissionError('Advisory receipt context not found')
     report = evaluate(evidence)
