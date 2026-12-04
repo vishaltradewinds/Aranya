@@ -1,6 +1,7 @@
 **
 !Dockerfile.lab
 !package.json
+!package-lock.json
 !app/
 !app/**
 !public/
