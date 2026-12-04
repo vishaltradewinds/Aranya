@@ -72,3 +72,32 @@ def record_verified_simulation(connection, principal, unit_id, set_id, run, evid
             'report_sha256': row['report_sha256'], 'recorded_at': row['recorded_at'],
             'state': row['state'], 'operational_incident': False,
             'physical_activation_authorized': False}
+
+
+def record_current_simulation(connection, principal, unit_id, set_id, run, *, simulation):
+    """Internal trusted entry point: source rows never come from a request body."""
+    from .spatial_assessment import assessment_context, assemble_advisory_evidence
+    if simulation is not True or principal.role.value not in (
+            'FOREST_SUPERVISOR', 'FOREST_CONTROL_ROOM'):
+        raise PermissionError('Advisory receipt not permitted')
+    if not isinstance(run, str) or re.fullmatch(r'[a-z0-9-]{1,20}', run) is None:
+        raise ValueError('Invalid simulation run')
+    if not connection.in_transaction():
+        raise RuntimeError('Explicit transaction required')
+    dialect = connection.dialect.name
+    if dialect == 'postgresql':
+        if connection.get_isolation_level() not in ('REPEATABLE READ', 'SERIALIZABLE'):
+            raise RuntimeError('Stable PostgreSQL evidence snapshot required')
+        lock = ' FOR SHARE'
+    elif dialect == 'sqlite':
+        if not connection.connection.driver_connection.in_transaction:
+            raise RuntimeError('Explicit SQLite transaction required')
+        lock = ''
+    else:
+        raise RuntimeError('Unsupported advisory ledger dialect')
+    params = dict(org=principal.organization_id, unit=unit_id, set=set_id,
+                  actor=principal.user_id, role=principal.role.value, run=run)
+    assessment_context(connection, params, lock)
+    evidence = assemble_advisory_evidence(connection, params, lock)
+    return record_verified_simulation(connection, principal, unit_id, set_id, run,
+                                      evidence, simulation=simulation)
