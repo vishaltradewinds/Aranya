@@ -35,8 +35,10 @@ def run(engine):
             require(scalar(c,"SELECT encode(sha256(convert_to(report_json,'UTF8')),'hex')=report_sha256 FROM public.forest_advisory_runs"),'Stored report digest mismatch')
             for statement in ('UPDATE public.forest_advisory_runs SET state=state',
                               'DELETE FROM public.forest_advisory_runs',
-                              'TRUNCATE public.forest_advisory_runs'):
+                              'TRUNCATE public.forest_advisory_runs, public.forest_advisory_task_events'):
                 expect_sqlstate(c,statement,'23514')
+            # A lone parent truncate is independently prohibited by the new FK.
+            expect_sqlstate(c,'TRUNCATE public.forest_advisory_runs','0A000')
         tx=c.begin()
         try:
             identity(c)
@@ -71,7 +73,7 @@ def run(engine):
             require(scalar(c,'SELECT count(*) FROM public.forest_advisory_runs')==1,'Receipt history changed')
             require(record(c)=={**first,'inserted':False},'Revocation rollback changed evidence')
     return {'committed_receipts':1,'replay_preserved':True,'rollback_verified':True,
-            'blocked_owner_mutations':3,'default_deny_sql_checks':5,
+            'blocked_owner_mutations':4,'default_deny_sql_checks':5,
             'revocation_verified':True,'restricted_write_mediation_installed':False,'synthetic':True}
 
 
