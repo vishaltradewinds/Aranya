@@ -3,6 +3,7 @@
 set -euo pipefail
 test -n "$RUNNER_TEMP"
 test -d qualification
+python -m unittest discover -s infra/qualification -p test_openssl_contract.py -v 2>&1 | tee qualification/openssl-contract-tests.txt
 docker image inspect aranya-web-candidate aranya-api-qualification >/dev/null
 work=$(mktemp -d "$RUNNER_TEMP/aranya-openssl.XXXXXX")
 basecid=''
