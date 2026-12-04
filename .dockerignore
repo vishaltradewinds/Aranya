@@ -4,6 +4,7 @@
 !backend/
 !backend/pyproject.toml
 !backend/constraints-qualified.txt
+!backend/requirements-qualified-linux-x86_64.txt
 !backend/app/
 !backend/app/**
 !backend/alembic/
