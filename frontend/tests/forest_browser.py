@@ -62,6 +62,7 @@ def disconnected(page):
           device: el.textContent.includes('lab-weather-01'),
           equipment: el.querySelectorAll('[aria-label="Synthetic equipment reception status"]').length,
           gateway: el.querySelectorAll('[data-gateway-workspace]').length,
+          specialist: el.querySelectorAll('[data-specialist-workspace]').length,
           readiness: el.querySelectorAll('[data-readiness-workspace]').length,
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
@@ -69,7 +70,7 @@ def disconnected(page):
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'readiness':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -181,6 +182,18 @@ def run(page, tokens):
         step = 'independent supervisory review and spatial scope'
         connected(page,tokens['reviewer'],'review')
         expect(page.get_by_text('Synthetic ASU-01 (asu-01) — x: 25, y: 60',exact=True)).to_be_visible()
+        step = 'scoped specialist guidance'
+        specialist=page.locator('[data-specialist-workspace]')
+        specialist.get_by_label('Assessment set').select_option('asu-01')
+        specialist.get_by_label('Assessment run identifier').fill('acceptance')
+        specialist.get_by_role('button',name='Load specialist guidance').click()
+        expect(specialist.get_by_text('Measurement quality review required',exact=True)).to_be_visible()
+        expect(specialist.get_by_text('Scientific method not approved',exact=True)).to_be_visible()
+        expect(specialist.get_by_text('Physical and statutory authority: HOLD — not verified.',exact=True)).to_be_visible()
+        specialist.get_by_label('Assessment run identifier').fill('absent')
+        expect(specialist.locator('[data-specialist-guidance]')).to_have_count(0)
+        specialist.get_by_role('button',name='Load specialist guidance').click()
+        expect(specialist.get_by_text('Numeric evidence unavailable',exact=True)).to_be_visible()
         page.get_by_label('Reason for next review decision').fill('Independent synthetic browser review')
         page.get_by_role('button',name='Ready for assessment',exact=True).click()
         expect(page.get_by_text('Synthetic review recorded',exact=True)).to_be_visible()
