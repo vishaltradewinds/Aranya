@@ -1,7 +1,9 @@
 """SQLite transaction and authority acceptance for the internal ledger."""
+import os
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+os.environ.setdefault('ARANYA_JWT_SECRET', 'isolated-advisory-ledger-test-key-0123456789')
 from app.auth import Principal, Role
 from app.advisory_ledger import record_verified_simulation
 from test_asu01_integration import system
