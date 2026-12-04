@@ -174,6 +174,11 @@ def main():
         c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),q)
         for user in (closer,ACTOR,'reviewer'):
             c.execute(text('INSERT INTO forest_closure_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
+    from .recovery_write_probe import probe as probe_lifecycle_write
+    try:
+        print(json.dumps(probe_lifecycle_write(engine,obs,stage='closure'),sort_keys=True))
+    except Exception:
+        raise RuntimeError('Restricted closure mediation acceptance failed') from None
     tokens[closer]=issue_token(Principal(closer,ORG,Role.FOREST_SUPERVISOR),expires_minutes=5)
     checks=0
     path=WILD+'/incidents/'+obs+'/close-synthetic-incident'
@@ -223,9 +228,8 @@ def main():
             c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
         for user in (scientist,closer):
             c.execute(text('INSERT INTO forest_recovery_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
-    from .recovery_write_probe import probe as probe_recovery_write
     try:
-        print(json.dumps(probe_recovery_write(engine,obs),sort_keys=True))
+        print(json.dumps(probe_lifecycle_write(engine,obs,stage='recovery'),sort_keys=True))
     except Exception:
         raise RuntimeError('Restricted recovery mediation acceptance failed') from None
     for user in (scientist,second):
