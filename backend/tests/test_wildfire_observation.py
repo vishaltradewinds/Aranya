@@ -103,3 +103,61 @@ def test_no_auth(db):
     c = client(db)
     assert c.post('/api/v1/wildfire/units/beat/observations',json={'client_event_id':'x','kind':'SMOKE','observed_at':'2026-12-02T18:00:00Z','simulated':True}).status_code == 401
     assert count(db) == 0
+
+
+def history(c, *, user='u', org='a', role=Role.FOREST_FIELD, unit='beat'):
+    return c.get(f'/api/v1/wildfire/units/{unit}/observations',
+                 headers={'Authorization':'Bearer '+issue_token(Principal(user,org,role))})
+
+
+def test_own_history_is_scoped_and_no_store(db):
+    c=client(db)
+    own=submit(c).json()
+    other=submit(c,user='w',org='b').json()
+    result=history(c)
+    assert result.status_code==200 and result.headers['Cache-Control']=='no-store'
+    body=result.json()
+    assert body['unit_id']=='beat' and body['simulated'] is True
+    assert body['operational_incident'] is False and body['has_more'] is False
+    assert [row['id'] for row in body['items']]==[own['id']]
+    assert body['items'][0]['payload_sha256']==own['payload_sha256']
+    assert body['items'][0]['note']=='Synthetic only'
+    assert [row['id'] for row in history(c,user='w',org='b').json()['items']]==[other['id']]
+
+
+def test_history_excludes_signed_frames(db):
+    c=client(db)
+    assert submit(c).status_code==201
+    with db.begin() as conn:
+        conn.execute(text("UPDATE wildfire_observations SET client_event_id='signed:fixture'"))
+    assert history(c).json()['items']==[]
+
+
+@pytest.mark.parametrize('sql', ["UPDATE forest_observation_grants SET active=false WHERE user_id='u'",
+                                  "UPDATE forest_context_grants SET active=false WHERE user_id='u'",
+                                  "UPDATE users SET active=false WHERE id='u'",
+                                  "UPDATE forest_units SET active=false WHERE organization_id='a' AND id='beat'"])
+def test_history_revocation(db,sql):
+    c=client(db)
+    assert submit(c).status_code==201
+    with db.begin() as conn:
+        conn.execute(text(sql))
+    assert history(c).status_code==404
+
+
+def test_history_denials(db):
+    c=client(db)
+    assert c.get('/api/v1/wildfire/units/beat/observations').status_code==401
+    assert history(c,unit='root').status_code==404
+    assert history(c,org='b').status_code==404
+    assert history(c,role=Role.FOREST_IT).status_code==403
+    assert history(client(db,False)).status_code==403
+
+
+def test_history_bounded(db):
+    c=client(db)
+    for i in range(101):
+        assert submit(c,client_event_id=f'event-{i}').status_code==201
+    body=history(c).json()
+    assert len(body['items'])==100 and body['has_more'] is True
+    assert len({row['id'] for row in body['items']})==100
