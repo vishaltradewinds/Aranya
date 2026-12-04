@@ -17,11 +17,12 @@ def lab_tokens():
 import json
 from sqlalchemy import text
 from app.db import RUNTIME,engine
-from app.auth import Principal,issue_token
+from app.auth import Principal,Role,issue_token
 from app.lab_demo import USERS,ORG,require
 require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=='test','Isolated lab required')
 with engine.connect() as c:
     require(tuple(c.execute(text('SELECT current_database(),current_user')).one())==('aranya_lab','aranya_lab'),'Wrong database')
+    USERS={**USERS,'incident-opener':Role.FOREST_SUPERVISOR,'incident-closer':Role.FOREST_SUPERVISOR,'recovery-science':Role.FOREST_SCIENCE}
     for user,role in USERS.items():
         require(c.execute(text('SELECT 1 FROM users WHERE id=:u AND organization_id=:o AND role=:r AND active=true'),dict(u=user,o=ORG,r=role.value)).first(),'Fixture missing')
 print(json.dumps({u:issue_token(Principal(u,ORG,r),expires_minutes=10) for u,r in USERS.items()}))
@@ -29,7 +30,7 @@ print(json.dumps({u:issue_token(Principal(u,ORG,r),expires_minutes=10) for u,r i
     result = subprocess.run(['docker','compose','-f','compose.lab.yml','exec','-T','api','python','-c',script],
                             capture_output=True,text=True,check=True,timeout=30)
     tokens = json.loads(result.stdout)
-    if set(tokens) != {'field','it','reviewer'}:
+    if set(tokens) != {'field','it','reviewer','incident-opener','incident-closer','recovery-science'}:
         raise RuntimeError('Unexpected fixture identities')
     return tokens
 
@@ -67,12 +68,13 @@ def disconnected(page):
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
           candidate: el.querySelectorAll('[data-reviewed-candidates]').length,
           manual: el.textContent.includes('browser-manual-acceptance'),
+          incidentLifecycle: el.querySelectorAll('[data-incident-lifecycle]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'incidentLifecycle':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -254,6 +256,49 @@ def run(page, tokens):
         expect(handoff.get_by_text('SMOKE — reviewed synthetic candidate',exact=True)).to_be_visible()
         expect(handoff.get_by_text('Native browser independent manual review',exact=True)).to_be_visible()
         expect(page.get_by_text('Observation review recorded; no operational incident',exact=True)).to_be_visible()
+        disconnected(page)
+        step = 'interactive wildfire lifecycle'
+        # Reuse the browser's independently reviewed observation; the native
+        # fixture has already installed separate scoped grants and identities.
+        stages=[
+            ('incident-opener','OPEN_INCIDENT','Open synthetic incident','open-synthetic-incident'),
+            ('reviewer','ASSIGN_RESPONSE','Assign synthetic response','assign-synthetic-response'),
+            ('field','RECORD_EXECUTION','Record synthetic execution','record-synthetic-execution'),
+            ('incident-closer','CLOSE_INCIDENT','Independent closure','close-synthetic-incident'),
+            ('recovery-science','ASSESS_RECOVERY','Specialist recovery assessment','assess-synthetic-recovery'),
+        ]
+        for actor,action,label,suffix in stages:
+            step='lifecycle connect '+action
+            connected(page,tokens[actor],'lifecycle')
+            row=page.locator('[data-lifecycle-observation="'+observation_id+'"]')
+            form=row.locator('[data-lifecycle-action="'+action+'"]')
+            expect(form).to_be_visible()
+            step='lifecycle form '+action
+            if action=='ASSIGN_RESPONSE':
+                form.get_by_label('Assigned field officer identifier').fill('field')
+            form.locator('textarea').fill('Synthetic browser qualification '+action)
+            expect(form.get_by_role('button',name=label,exact=True)).to_be_enabled()
+            step='lifecycle receipt '+action
+            with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/'+observation_id+'/'+suffix)) as pending:
+                form.get_by_role('button',name=label,exact=True).click()
+            result=pending.value
+            receipt=result.json()
+            if result.status!=201 or receipt.get('observation_id')!=observation_id or receipt.get('simulated') is not True or receipt.get('response_authorized') is not False:
+                raise RuntimeError('Invalid lifecycle receipt')
+            expect(page.get_by_text('Synthetic action recorded. No operational authority granted.',exact=True)).to_be_visible()
+            expect(form).to_have_count(0)
+            assert_no_token_storage(page,tokens)
+            disconnected(page)
+        step='lifecycle completed readback'
+        connected(page,tokens['recovery-science'],'lifecycle')
+        row=page.locator('[data-lifecycle-observation="'+observation_id+'"]')
+        expect(row.get_by_text('SMOKE — Recovery assessment declared',exact=True)).to_be_visible()
+        expect(row.locator('[data-lifecycle-action]')).to_have_count(0)
+        disconnected(page)
+        step='lifecycle ungranted IT'
+        connected(page,tokens['it'],'lifecycle')
+        expect(page.get_by_text('Lifecycle unavailable. No zero-count assumption.',exact=True)).to_be_visible()
+        expect(page.locator('[data-lifecycle-action]')).to_have_count(0)
         disconnected(page)
         step = 'IT revocation'
         connected(page,tokens['it'],'equipment')
