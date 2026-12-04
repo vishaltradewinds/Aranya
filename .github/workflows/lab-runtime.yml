@@ -82,6 +82,9 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_task_native_probe
       - name: Native three-party synthetic incident opening
         run: docker compose -f compose.lab.yml exec -T api python -m app.incident_native_probe
+      - name: Restricted wildfire lifecycle read projection
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_read_probe
+
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
