@@ -9,6 +9,7 @@ from datetime import datetime,timezone
 from typing import Optional
 from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord,engine,RUNTIME
 from .schema_readiness import check_database
+from .runtime_config import require_release_authority
 from .forest_context import make_forest_router
 from .wildfire_observation import make_observation_router
 from fastapi.responses import JSONResponse
@@ -25,6 +26,7 @@ from .transaction_api import router as transaction_router
 from .evidence_objects_api import router as evidence_objects_router
 @asynccontextmanager
 async def lifespan(_app):
+    require_release_authority(RUNTIME)
     init_db()
     if RUNTIME.requires_migrations:
         check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
@@ -103,6 +105,7 @@ def health_live():
 @app.get("/health/ready")
 def health_ready():
     try:
+        require_release_authority(RUNTIME)
         check_database(engine, managed=RUNTIME.requires_migrations, require_restricted_role=RUNTIME.managed)
     except Exception:
         return JSONResponse(status_code=503, content={"status":"not_ready"})
