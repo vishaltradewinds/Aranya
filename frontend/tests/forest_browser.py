@@ -78,7 +78,7 @@ def disconnected(page):
 
 
 def device(page, role):
-    return page.get_by_role('region',name='Scoped equipment and measurements').get_by_text(role+' · lab-'+role,exact=True).locator('..')
+    return page.get_by_role('region',name='Scoped equipment and measurements').locator('[data-equipment-key="lab-'+role+'"]')
 
 
 def assert_no_token_storage(page, tokens):
