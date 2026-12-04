@@ -584,3 +584,44 @@ qualification and statutory authority remain unknown or HOLD.
 Browser checks cover granted/absent scope, verified gateway history
 and cleanup. Latest execution pending; no physical or production
 deployment, procurement or operating authority.
+
+
+## Wildfire operational lifecycle — integrated synthetic acceptance (4 December 2026)
+
+Verified baseline: 5bc5388a2a0b575abd1324e5ea3a190c69dab158,
+application CI 47355584079 (1207 passed, one warning; frontend build passed),
+native runtime 47355584012 passed, including the interactive departmental
+Chromium workflow. Artifact qualification 47355584177 failed the original
+image, reduced frontend/backend and authenticated OpenSSL remediation gates.
+Release and production activation remain HOLD.
+
+One canonical migration chain through 0023_recovery_assessment, no duplicate
+state stores. Manual/signed observation -> independent review -> synthetic
+incident opening -> response assignment -> execution declaration -> independent
+closure -> specialist recovery assessment. Native HTTP acceptance covers
+11 opening, 12 assignment, 10 execution, 10 closure and 11 recovery checks;
+the populated restoration proof matches 39 scoped table manifests and restores
+32 protection triggers in disposable PostgreSQL/PostGIS (not production
+ownership or ACL restoration). All records remain simulated and immutable.
+Opening requires an actor distinct from submitter/reviewer; closure excludes
+opener, assigner and executor, and recomputes the execution evidence digest.
+Specialist assessment is not ecological outcome verification. One assignment,
+one terminal execution declaration, one closure and one recovery assessment
+per observation in this bounded implementation. Incomplete execution blocks
+closure; no reassignment, cancellation, incident grouping or reopening yet.
+
+The existing /forest workspace now provides action-scoped lifecycle readback
+and five interactive forms, server-side live grant checks, exact receipt
+binding, refresh, explicit simulation labels and session cleanup. The browser
+acceptance exercises all five actions on the separately reviewed manual
+observation using distinct lab identities, then reads back the completed
+assessment and checks the ungranted IT identity. No token storage. Logout
+clears the local session; it does not revoke separately issued bearer tokens.
+
+Remaining gates: restricted production-role mediation for all lifecycle
+mutations and reads; independent privilege/RLS and concurrency verification;
+security remediation with authenticated dependency evidence; incident
+reassignment/recovery semantics and approved real-world data/workflows;
+field hardware, scientific validation, departmental authorization and
+controlled deployment. No operational dispatch, actual wildfire suppression,
+verified ecological recovery or physical activation is authorized.
