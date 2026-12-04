@@ -163,4 +163,52 @@ def main():
     print(json.dumps(dict(synthetic_execution_http_checks=checks,immutable_execution_sql_denials=3,
         committed_executions=1,production_authorized=False),sort_keys=True))
 
+
+    # A separate supervisor closes only the completed synthetic exercise.
+    closer='incident-closer'
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_closures')==0,'Closure fixture not empty')
+        q={**p,'actor':closer}
+        c.execute(text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:actor,:org,:actor,'FOREST_SUPERVISOR',true,:now)"),q)
+        c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),q)
+        for user in (closer,ACTOR,'reviewer'):
+            c.execute(text('INSERT INTO forest_closure_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
+    tokens[closer]=issue_token(Principal(closer,ORG,Role.FOREST_SUPERVISOR),expires_minutes=5)
+    checks=0
+    path=WILD+'/incidents/'+obs+'/close-synthetic-incident'
+    body=dict(execution_digest=execution['execution_digest'],reason='Independent synthetic closure only')
+    call('field',path,403,body)
+    call(ACTOR,path,404,body)
+    call('reviewer',path,404,body)
+    call(closer,path,409,{**body,'execution_digest':'0'*64})
+    call(closer,path,422,{**body,'actual_fire_extinguished':True})
+    closure=call(closer,path,201,body)
+    require(closure['status']=='CLOSED_SYNTHETIC' and closure['closed_by']==closer
+        and closure['observation_id']==obs and closure['source_digest']==digest
+        and closure['execution_digest']==execution['execution_digest']
+        and closure['execution_digest_verified'] is True and closure['simulated'] is True
+        and all(closure[k] is False for k in ('operational_incident','response_authorized',
+            'physical_activation_authorized','actual_fire_extinguished','recovery_verified')),
+        'Unexpected closure receipt')
+    require(call(closer,path,200,body)==closure,'Closure replay mismatch')
+    call(closer,path,409,{**body,'reason':'Changed'})
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_closures')==1,'Duplicate closure')
+        require(scalar(c,"SELECT count(*) FROM wildfire_synthetic_closures cl JOIN wildfire_synthetic_executions e USING (observation_id,organization_id,unit_id,source_digest,execution_digest,executed_by,outcome) WHERE cl.closed_by<>cl.executed_by AND cl.closed_by<>cl.assigned_by AND cl.closed_by<>cl.opened_by AND cl.simulated AND e.outcome='EXERCISE_COMPLETED'")==1,'Closure source binding mismatch')
+        for statement in ('UPDATE wildfire_synthetic_closures SET reason=reason',
+                          'DELETE FROM wildfire_synthetic_closures','TRUNCATE wildfire_synthetic_closures'):
+            expect_sqlstate(c,statement,'23514')
+        c.execute(text('UPDATE forest_closure_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor'),q)
+    try:
+        call(closer,path,404,body)
+    finally:
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text('UPDATE forest_closure_grants SET active=true WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor'),q)
+    require(call(closer,path,200,body)==closure,'Restored authority changed closure')
+    print(json.dumps(dict(synthetic_closure_http_checks=checks,immutable_closure_sql_denials=3,
+        committed_closures=1,production_authorized=False),sort_keys=True))
+
 if __name__=='__main__':main()
