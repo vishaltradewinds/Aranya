@@ -51,3 +51,33 @@ def test_missing_managed_setting(key):
 def test_staging_cannot_enable_live_mode():
     with pytest.raises(RuntimeError):
         load_runtime(managed() | {"ARANYA_ENV": "staging", "ARANYA_SIMULATION": "false"})
+
+
+@pytest.mark.parametrize("mode", ["development","test","staging"])
+def test_release_gate_keeps_nonproduction_qualification_available(mode):
+    from app.runtime_config import require_release_authority
+    config=load_runtime(managed() | {"ARANYA_ENV":mode})
+    require_release_authority(config)
+
+
+def test_production_configuration_does_not_confer_release_authority():
+    from app.runtime_config import require_release_authority
+    config=load_runtime(managed() | {"ARANYA_RELEASE_APPROVED":"true"})
+    with pytest.raises(RuntimeError,match="Production release HOLD"):
+        require_release_authority(config)
+
+
+def test_production_application_import_refuses_startup():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    env={**os.environ,**managed(),"ARANYA_INTEGRATED_LAB":"false",
+         "ARANYA_SIMULATION":"false","ARANYA_ALLOW_CREATE_ALL":"false",
+         "ARANYA_RELEASE_APPROVED":"true"}
+    result=subprocess.run([sys.executable,"-c","import app.main"],
+                          cwd=Path(__file__).resolve().parent.parent,
+                          env=env,capture_output=True,text=True,timeout=15)
+    assert result.returncode!=0
+    assert "Production release HOLD" in result.stderr
+    assert "user:dummy" not in result.stderr
