@@ -14,6 +14,8 @@ type Mode = "field" | "review" | "equipment"
 type Context = { id: string; name: string; kind: string }
 type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
+type ManualObservation = Observation & { client_event_id: string; received_at: string }
+type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean}
 type Session = { token: string; unit: string; mode: Mode }
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
 type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
@@ -101,6 +103,11 @@ export default function ForestWorkspace() {
   const [context, setContext] = useState<Context | null>(null)
   const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
+  const [manualHistory,setManualHistory]=useState<ManualHistory|null>(null)
+  const [eventRef,setEventRef]=useState("")
+  const [eventKind,setEventKind]=useState("SMOKE")
+  const [eventTime,setEventTime]=useState("")
+  const [eventNote,setEventNote]=useState("")
   const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
   const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
   const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
@@ -118,7 +125,7 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    setDossiers(null); setObservations(null); setManualHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -145,6 +152,19 @@ export default function ForestWorkspace() {
     const dossierResult = results[0]
     if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
     else setErrors(e => [...e, "Dossier workspace unavailable or not granted."])
+    if (s.mode === "field") {
+      try {
+        const h=await call<ManualHistory>(s,wildPath(s)+"/observations")
+        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||
+          typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
+          !h.items.every(r=>typeof r.id==="string"&&typeof r.client_event_id==="string"&&
+            ["SMOKE","FLAME","HEAT","OTHER"].includes(r.kind)&&typeof r.note==="string"&&
+            typeof r.observed_at==="string"&&typeof r.received_at==="string"&&
+            typeof r.payload_sha256==="string"&&/^[0-9a-f]{64}$/.test(r.payload_sha256)))
+          throw new Error("Unexpected observation history")
+        setManualHistory(h)
+      }catch{setErrors(e=>[...e,"Manual observation workspace unavailable or not granted."])}
+    }
     if (s.mode === "review") {
       try {
         const queue = await call<Queue<Observation>>(s, wildPath(s) + "/review-queue")
@@ -177,6 +197,27 @@ export default function ForestWorkspace() {
     catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
     finally { setBusy(false) }
   }
+  async function submitManual(){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(eventRef)||eventRef.startsWith("signed:")||
+        !/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(eventTime)||!Number.isFinite(Date.parse(eventTime)))
+        throw new Error("Enter a unique manual reference and a timestamp including timezone.")
+      const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(session,wildPath(session)+"/observations",{
+        client_event_id:eventRef,kind:eventKind,observed_at:eventTime,note:eventNote,simulated:true
+      })
+      if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
+        receipt.client_event_id!==eventRef||receipt.kind!==eventKind||
+        Date.parse(receipt.observed_at)!==Date.parse(eventTime)||typeof receipt.id!=="string"||
+        typeof receipt.payload_sha256!=="string"||! /^[0-9a-f]{64}$/.test(receipt.payload_sha256))
+        throw new Error("Unexpected observation receipt; keep reference and verify history.")
+      setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")
+      await refresh(session)
+      setNotice("Synthetic observation receipt recorded; not a confirmed fire or operational incident.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Submission failed; retain reference and exact content for retry."])}
+    finally{setBusy(false)}
+  }
   async function exportDesign(d:Dossier,format:"json"|"csv"|"lifecycle"){
     if(!session||busy)return
     setBusy(true);setErrors([])
@@ -202,7 +243,7 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
     // This is local logout, not revocation of a separately issued bearer token.
@@ -259,7 +300,22 @@ export default function ForestWorkspace() {
         {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
       </section>
       <section className={styles.panel}><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
-        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
+        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
+          <p>Training and software qualification only. Do not submit live incidents or sensitive locations.</p>
+          {manualHistory ? <>
+            <form onSubmit={e=>{e.preventDefault();void submitManual()}}>
+              <label>Unique observation reference<input required maxLength={80} value={eventRef} onChange={e=>setEventRef(e.target.value)} disabled={busy}/></label>
+              <label>Signal type<select value={eventKind} onChange={e=>setEventKind(e.target.value)} disabled={busy}><option>SMOKE</option><option>FLAME</option><option>HEAT</option><option>OTHER</option></select></label>
+              <label>Observed time (ISO 8601 with timezone)<input required maxLength={40} placeholder="2026-12-04T17:00:00+05:30" value={eventTime} onChange={e=>setEventTime(e.target.value)} disabled={busy}/></label>
+              <label>Synthetic observation note<textarea maxLength={1000} value={eventNote} onChange={e=>setEventNote(e.target.value)} disabled={busy}/></label>
+              <p>For retry after a lost response, reuse the exact reference, timestamp, signal and note.</p>
+              <button disabled={busy}>Record synthetic observation</button>
+            </form>
+            <h3>My manual receipts</h3>
+            <p>{manualHistory.items.length}{manualHistory.has_more?"+":""} recent records shown; receipt does not mean independent review or incident confirmation.</p>
+            {manualHistory.items.map(r=><article className={styles.record} key={r.id}><strong>{r.kind} — {r.client_event_id}</strong><p>Observed: {r.observed_at}</p><p>Received: {r.received_at}</p><p>{r.note}</p><p>Receipt digest: <code>{r.payload_sha256.slice(0,12)}…</code></p></article>)}
+          </>:<p>Manual receipt history unavailable. No zero-count assumption; submission disabled.</p>}
+          <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
       </section></div>}
     </>}
     <div aria-live="polite" className={styles.messages}>{busy && <p>Processing request…</p>}{notice && <p>{notice}</p>}{errors.map((e,i)=><p key={i}>{e}</p>)}</div>
