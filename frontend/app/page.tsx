@@ -96,6 +96,16 @@ export default function Home() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: input, context: { selected_intent: selected } }),
       })
+      if (response.status === 401 || response.status === 403) {
+        setAiAvailable(null)
+        setAiReply("AI assistance requires an authorized commercial account. Sign-in is not available on this public entry screen yet. Your text has not been queued.")
+        return
+      }
+      if (response.status === 422 || response.status === 429 || response.status === 503) {
+        setAiAvailable(null)
+        setAiReply("AI assistance is unavailable for this request. Check your input or try again later.")
+        return
+      }
       const data = await response.json()
       if (!response.ok) throw new Error(data.detail || "AI request failed")
       setAiAvailable(Boolean(data.ai?.available ?? true))
