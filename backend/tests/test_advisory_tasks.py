@@ -131,3 +131,43 @@ def test_revocation_and_history_protection(task_db):
                 c.execute(text(sql))
     with engine.connect() as c:
         assert c.execute(text('SELECT count(*) FROM forest_advisory_task_events')).scalar_one()==2
+
+
+def test_read_only_task_history_api(task_db):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.auth import issue_token
+    from app.spatial_assessment import make_spatial_assessment_router
+    engine,_=task_db
+    app=FastAPI()
+    app.include_router(make_spatial_assessment_router(engine,simulation=True))
+    path='/api/v1/forest/units/beat/asu-sets/a/spatial-assessment/task-history?run=assessment'
+    def headers(principal):
+        return {'Authorization':'Bearer '+issue_token(principal,expires_minutes=5)}
+    with TestClient(app) as client:
+        auth=headers(REVIEWER)
+        empty=client.get(path,headers=auth)
+        assert empty.status_code==200 and empty.json()['state']=='NO_RECORDED_TASK'
+        assert empty.json()['events']==[]
+        call(engine,tasks.schedule)
+        lease=call(engine,tasks.claim)
+        active=client.get(path,headers=auth)
+        assert active.status_code==200 and active.json()['state']=='RUNNING'
+        assert 'lease_sha256' not in active.text and 'lease_token' not in active.text
+        assert lease['lease_token'] not in active.text
+        completed=call(engine,tasks.execute,lease['lease_token'])
+        response=client.get(path,headers=auth)
+        assert response.status_code==200 and response.headers['cache-control']=='no-store'
+        result=response.json()
+        assert result['state']=='COMPLETED' and len(result['events'])==3
+        assert result['events'][-1]['report_sha256']==completed['report_sha256']
+        assert not result['physical_activation_authorized'] and not result['operational_incident']
+        assert client.get(path,headers=headers(Principal('reviewer','wrong',Role.FOREST_SUPERVISOR))).status_code==404
+        assert client.get(path,headers=headers(Principal('field','org',Role.FOREST_FIELD))).status_code==403
+        assert client.get(path.replace('/a/','/b/'),headers=auth).status_code==404
+        assert client.get(path).status_code==401
+        with engine.begin() as c:
+            c.execute(text("UPDATE forest_spatial_grants SET active=false WHERE user_id='reviewer'"))
+        assert client.get(path,headers=auth).status_code==404
+    with engine.connect() as c:
+        assert c.execute(text('SELECT count(*) FROM forest_advisory_task_events')).scalar_one()==3
