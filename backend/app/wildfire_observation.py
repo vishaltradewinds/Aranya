@@ -68,7 +68,7 @@ def make_observation_router(engine, *, simulation: bool):
                 SELECT id, client_event_id, kind, observed_at, received_at, note, payload_sha256
                 FROM wildfire_observations
                 WHERE organization_id=:org AND unit_id=:unit AND submitted_by=:actor
-                  AND simulated=true AND client_event_id NOT LIKE 'signed:%'
+                  AND simulated=true AND substr(client_event_id,1,7) <> 'signed:'
                 ORDER BY received_at DESC,id DESC LIMIT 101
             """), params).mappings().all()
         return dict(unit_id=unit_id, items=[dict(r) for r in rows[:100]],
@@ -78,6 +78,7 @@ def make_observation_router(engine, *, simulation: bool):
     def submit(payload: ObservationIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                principal: Principal = Depends(current_forest_principal)):
+        response.headers["Cache-Control"] = "no-store"
         if not simulation:
             raise HTTPException(403, "Simulation intake disabled")
         if not role_permits(principal.role, 'observation:submit'):
