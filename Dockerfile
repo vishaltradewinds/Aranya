@@ -1,4 +1,7 @@
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+# Upgrade OS packages with available security fixes in the retained scan.
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libssl3t64 openssl openssl-provider-legacy libzstd1 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/constraints-qualified.txt ./constraints-qualified.txt
@@ -7,7 +10,8 @@ COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
 RUN python -m pip install --no-cache-dir -c constraints-qualified.txt pip setuptools wheel \
     && python -m pip install --no-cache-dir -c constraints-qualified.txt . \
-    && python -m pip check
+    && python -m pip check \
+    && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/setuptools-*.whl
 # Application code and installed packages remain root-owned and read-only
 # to the runtime user. Local development SQLite needs an explicit writable path.
 RUN groupadd --gid 10001 aranya && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin aranya
