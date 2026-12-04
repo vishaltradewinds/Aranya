@@ -7,6 +7,7 @@ import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
 import PlanningPanel from "./planning"
 import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 import ReadinessPanel from "./readiness"
+import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 
 type Mode = "field" | "review" | "equipment"
@@ -241,6 +242,7 @@ export default function ForestWorkspace() {
         </> : <p>Equipment status unavailable. No health assumption.</p>}
       </section>
       <SpatialPanel data={spatial}/>
+      {session.mode === "review" && spatial && <SpecialistPanel key={workspaceVersion} items={spatial.items} busy={busy} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
       <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
       <GatewayPanel key={workspaceVersion} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
       {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
