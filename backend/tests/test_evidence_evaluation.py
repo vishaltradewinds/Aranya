@@ -51,3 +51,74 @@ def test_assessment_api_advisory(lab):
     assert a['quality']['quality_counts']['SUSPECT']==4
     assert a['review']['review_counts']['PENDING_INDEPENDENT_REVIEW']==3
     assert a['confidence'] is None
+
+
+def test_bounded_worker_trace_is_deterministic():
+    from app.evidence_evaluation import ORCHESTRATION
+    report = evaluate(sample())
+    assert report['orchestration'] == {
+        'version': ORCHESTRATION, 'mode': 'DETERMINISTIC_SIMULATION',
+        'completed': ['inventory', 'quality', 'review', 'independent_consistency'],
+        'external_tools': False, 'human_authority_required': True,
+    }
+
+
+def test_worker_source_mutation_fails_closed(monkeypatch):
+    from app import evidence_evaluation as module
+    source = sample()
+    original = module._inventory
+    def mutating_worker(rows):
+        result = original(rows)
+        rows[0]['device'] = 'gas-01'
+        return result
+    monkeypatch.setattr(module, '_inventory', mutating_worker)
+    with pytest.raises(ValueError, match='no partial result'):
+        evaluate(source)
+    assert source == sample()
+
+
+def test_worker_failure_stops_plan(monkeypatch):
+    from app import evidence_evaluation as module
+    calls = []
+    def failed(rows):
+        calls.append('quality')
+        raise RuntimeError('synthetic failure')
+    def forbidden(rows):
+        calls.append('review')
+        return {}
+    monkeypatch.setattr(module, '_quality', failed)
+    monkeypatch.setattr(module, '_review', forbidden)
+    with pytest.raises(ValueError, match='no partial result'):
+        evaluate(sample())
+    assert calls == ['quality']
+
+
+def test_independent_verifier_required(monkeypatch):
+    from app import evidence_evaluation as module
+    def reject(*args):
+        raise ValueError('synthetic verification failure')
+    monkeypatch.setattr(module, 'verify', reject)
+    with pytest.raises(ValueError, match='no partial result'):
+        evaluate(sample())
+
+
+def test_trace_tampering_is_rejected():
+    rows = sample()
+    report = evaluate(rows)
+    report['orchestration']['human_authority_required'] = False
+    with pytest.raises(ValueError):
+        verify(rows, report)
+
+
+@pytest.mark.parametrize('update', [
+    {'sequence': True}, {'sequence': 0}, {'sequence': 10001},
+    {'key_id': ''}, {'credential_active': 1}, {'measurements': None},
+    {'measurements': [{'quality': 'SIMULATED_OK'}] * 33},
+    {'untrusted_padding': 'x' * (1024 * 1024)},
+    {'untrusted_number': float('nan')},
+])
+def test_bounded_advisory_rejects_invalid_evidence(update):
+    rows = sample()
+    rows[0].update(update)
+    with pytest.raises(ValueError):
+        evaluate(rows)
