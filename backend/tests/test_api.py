@@ -44,7 +44,7 @@ def test_lifespan_requires_managed_database_readiness(monkeypatch):
     from types import SimpleNamespace
     from app import main
     calls=[]
-    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(requires_migrations=True,managed=True))
+    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(environment='staging',requires_migrations=True,managed=True))
     monkeypatch.setattr(main,'init_db',lambda:calls.append('init'))
     def verify(engine,*,managed,require_restricted_role):
         assert engine is main.engine
@@ -60,7 +60,7 @@ def test_lifespan_refuses_failed_database_readiness(monkeypatch):
     import pytest
     from types import SimpleNamespace
     from app import main
-    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(requires_migrations=True,managed=True))
+    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(environment='staging',requires_migrations=True,managed=True))
     monkeypatch.setattr(main,'init_db',lambda:None)
     def refuse(*args,**kwargs):
         raise RuntimeError('Synthetic readiness failure')
@@ -68,3 +68,16 @@ def test_lifespan_refuses_failed_database_readiness(monkeypatch):
     with pytest.raises(RuntimeError,match='Synthetic readiness failure'):
         with TestClient(main.app):
             pytest.fail('Application served before readiness')
+
+
+def test_production_lifespan_blocks_before_database_access(monkeypatch):
+    import pytest
+    from types import SimpleNamespace
+    from app import main
+    monkeypatch.setattr(main,'RUNTIME',SimpleNamespace(environment='production',requires_migrations=True,managed=True))
+    monkeypatch.setattr(main,'init_db',lambda:pytest.fail('Database initialization attempted'))
+    monkeypatch.setattr(main,'check_database',lambda *a,**k:pytest.fail('Database readiness attempted'))
+    with pytest.raises(RuntimeError,match='Production release HOLD'):
+        with TestClient(main.app):
+            pytest.fail('Production served during HOLD')
+    assert TestClient(main.app).get('/health/ready').status_code==503
