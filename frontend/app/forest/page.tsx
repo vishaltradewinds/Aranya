@@ -23,8 +23,52 @@ const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candid
 const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
 type LifecycleRow={observation_id:string;kind:string;observed_at:string;stage:string;next_action:string|null;source_digest:string;execution_digest:string|null;assessment_kind:string|null}
 type LifecycleSnapshot=Queue<LifecycleRow>&{unit_id:string;operational_incident:boolean;response_authorized:boolean;physical_activation_authorized:boolean;ecological_outcome_verified:boolean}
+
+const nextActionForStage:Record<string,string>={REVIEWED_CANDIDATE:"OPEN_INCIDENT",INCIDENT_OPENED:"ASSIGN_RESPONSE",RESPONSE_ASSIGNED:"RECORD_EXECUTION",EXECUTION_DECLARED:"CLOSE_INCIDENT",CLOSED:"ASSESS_RECOVERY"}
+const actionPaths:Record<string,string>={OPEN_INCIDENT:"open-synthetic-incident",ASSIGN_RESPONSE:"assign-synthetic-response",RECORD_EXECUTION:"record-synthetic-execution",CLOSE_INCIDENT:"close-synthetic-incident",ASSESS_RECOVERY:"assess-synthetic-recovery"}
+const actionStatuses:Record<string,string>={OPEN_INCIDENT:"OPEN_SYNTHETIC",ASSIGN_RESPONSE:"ASSIGNED_SYNTHETIC",RECORD_EXECUTION:"EXECUTION_DECLARED_SYNTHETIC",CLOSE_INCIDENT:"CLOSED_SYNTHETIC",ASSESS_RECOVERY:"RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC"}
+function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;submit:(row:LifecycleRow,body:object)=>Promise<void>}){
+  const action=row.next_action
+  const [note,setNote]=useState("")
+  const [assignee,setAssignee]=useState("")
+  const [kind,setKind]=useState("SYNTHETIC_FIELD_CHECK")
+  const [outcome,setOutcome]=useState("EXERCISE_COMPLETED")
+  const [assessment,setAssessment]=useState("BASELINE_REQUIRED")
+  if(!action||nextActionForStage[row.stage]!==action)return null
+  const executionBased=action==="CLOSE_INCIDENT"||action==="ASSESS_RECOVERY"
+  const enabled=!busy&&note.trim().length>0&&(action!=="ASSIGN_RESPONSE"||assignee.trim().length>0)&&(!executionBased||!!row.execution_digest)
+  function send(){
+    if(!enabled)return
+    const reason=note.trim()
+    const source_digest=row.source_digest
+    const execution_digest=row.execution_digest
+    let body:object
+    switch(action){
+      case "OPEN_INCIDENT":body={source_digest,reason};break
+      case "ASSIGN_RESPONSE":body={source_digest,assigned_to:assignee.trim(),assignment_kind:kind,reason};break
+      case "RECORD_EXECUTION":body={source_digest,outcome,note:reason};break
+      case "CLOSE_INCIDENT":body={execution_digest,reason};break
+      case "ASSESS_RECOVERY":body={execution_digest,assessment_kind:assessment,note:reason};break
+      default:return
+    }
+    void submit(row,body)
+  }
+  return <form data-lifecycle-action={action} onSubmit={e=>{e.preventDefault();send()}}>
+    {action==="ASSIGN_RESPONSE"&&<>
+      <label>Assigned field officer identifier<input required maxLength={40} value={assignee} onChange={e=>setAssignee(e.target.value)} disabled={busy}/></label>
+      <label>Synthetic assignment kind<select value={kind} onChange={e=>setKind(e.target.value)} disabled={busy}>
+        <option value="SYNTHETIC_FIELD_CHECK">Field check</option><option value="SYNTHETIC_RESOURCE_REVIEW">Resource review</option><option value="SYNTHETIC_RECOVERY_REVIEW">Recovery review</option>
+      </select></label>
+      <p>Use an existing authorised field officer identifier. The API revalidates scope and eligibility.</p>
+    </>}
+    {action==="RECORD_EXECUTION"&&<label>Synthetic exercise outcome<select value={outcome} onChange={e=>setOutcome(e.target.value)} disabled={busy}><option value="EXERCISE_COMPLETED">Exercise completed</option><option value="EXERCISE_UNABLE_TO_COMPLETE">Unable to complete</option></select></label>}
+    {action==="ASSESS_RECOVERY"&&<label>Recovery assessment requirement<select value={assessment} onChange={e=>setAssessment(e.target.value)} disabled={busy}><option value="BASELINE_REQUIRED">Baseline required</option><option value="MONITORING_PLAN_REQUIRED">Monitoring plan required</option><option value="SPECIALIST_REVIEW_REQUIRED">Specialist review required</option></select></label>}
+    <label>{action==="RECORD_EXECUTION"||action==="ASSESS_RECOVERY"?"Synthetic assessment or execution note":"Reason for synthetic action"}<textarea required maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} disabled={busy}/></label>
+    <button type="submit" disabled={!enabled}>{lifecycleActions[action]}</button>
+  </form>
+}
 function validLifecycle(data:LifecycleSnapshot,unit:string):boolean{
-  return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||Object.prototype.hasOwnProperty.call(lifecycleActions,r.next_action))&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&(r.execution_digest===null||(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)))&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
+  return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&r.observation_id.length>0&&r.observation_id.length<=36&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||nextActionForStage[r.stage]===r.next_action)&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&((r.next_action==="CLOSE_INCIDENT"||r.next_action==="ASSESS_RECOVERY")?(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)):r.execution_digest===null)&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
 }
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
 type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
@@ -226,6 +270,26 @@ export default function ForestWorkspace() {
     catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
     finally { setBusy(false) }
   }
+  async function lifecycleAction(row:LifecycleRow,body:object){
+    if(!session||busy||session.mode!=="lifecycle"||!incidentLifecycle||!row.next_action)return
+    const action=row.next_action
+    if(nextActionForStage[row.stage]!==action||!actionPaths[action]||!incidentLifecycle.items.some(r=>r===row))return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      const segment=action==="OPEN_INCIDENT"?"/observations/":"/incidents/"
+      const receipt=await call<Record<string,unknown>>(session,wildPath(session)+segment+encodeURIComponent(row.observation_id)+"/"+actionPaths[action],body)
+      if(!receipt||receipt.observation_id!==row.observation_id||receipt.unit_id!==session.unit||
+        receipt.source_digest!==row.source_digest||receipt.status!==actionStatuses[action]||
+        receipt.simulated!==true||receipt.operational_incident!==false||receipt.response_authorized!==false||
+        receipt.physical_activation_authorized!==false)throw new Error("Unexpected lifecycle receipt; refresh to verify recorded state.")
+      if(action==="RECORD_EXECUTION"&&(typeof receipt.execution_digest!=="string"||!/^[0-9a-f]{64}$/.test(receipt.execution_digest)||receipt.independently_verified!==false||receipt.closure_authorized!==false))throw new Error("Unexpected execution receipt.")
+      if(action==="CLOSE_INCIDENT"&&(receipt.execution_digest!==row.execution_digest||receipt.execution_digest_verified!==true||receipt.actual_fire_extinguished!==false||receipt.recovery_verified!==false))throw new Error("Unexpected closure receipt.")
+      if(action==="ASSESS_RECOVERY"&&(receipt.execution_digest!==row.execution_digest||receipt.recovery_verified!==false||receipt.ecological_outcome_verified!==false||receipt.actual_fire_extinguished!==false||typeof receipt.assessment_digest!=="string"||!/^[0-9a-f]{64}$/.test(receipt.assessment_digest)))throw new Error("Unexpected recovery receipt.")
+      await refresh(session)
+      setNotice("Synthetic action recorded. No operational authority granted.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Lifecycle action failed"]);await refresh(session);setErrors(e0=>[...e0,e instanceof Error?e.message:"Lifecycle action failed"])}
+    finally{setBusy(false)}
+  }
   async function submitManual(){
     if(!session||busy||session.mode!=="field"||!manualHistory)return
     setBusy(true);setNotice("");setErrors([])
@@ -290,13 +354,14 @@ export default function ForestWorkspace() {
     </form> : <>
       <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : session.mode==="lifecycle" ? "Wildfire lifecycle" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
       {session.mode==="lifecycle"?<section className={styles.panel} data-incident-lifecycle="true"><h2>Synthetic wildfire lifecycle</h2>
-        <p>Read-only, jurisdiction-scoped exercise records. No live dispatch, suppression or ecological outcome verified.</p>
+        <p>Jurisdiction-scoped exercise records and separately authorised synthetic actions. No live dispatch, suppression or ecological outcome verified.</p>
         {incidentLifecycle?<><p>{incidentLifecycle.items.length}{incidentLifecycle.has_more?"+":""} scoped records shown</p>
           {incidentLifecycle.items.map(r=><article className={styles.record} key={r.observation_id} data-lifecycle-observation={r.observation_id}>
             <strong>{r.kind} — {lifecycleStages[r.stage]}</strong><p>Observed: {r.observed_at}</p>
             <p>Reference: <code>{r.observation_id}</code></p><p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p>
             {r.assessment_kind&&<p>Assessment requirement: {r.assessment_kind.replaceAll("_"," ").toLowerCase()}</p>}
             <p>Next eligible action: {r.next_action?lifecycleActions[r.next_action]:"None available to this actor"}</p>
+            {r.next_action&&<LifecycleActionForm key={r.observation_id+":"+r.next_action} row={r} busy={busy} submit={lifecycleAction}/>}
           </article>)}</>:<p>Lifecycle unavailable. No zero-count assumption.</p>}
       </section>:<>
       <ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/>
