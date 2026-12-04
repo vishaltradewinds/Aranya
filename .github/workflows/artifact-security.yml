@@ -117,7 +117,7 @@ jobs:
       - name: Evaluate reduced frontend runtime candidate (not release)
         if: always() && steps.inventory.outcome == 'success'
         run: |
-          base=gcr.io/distroless/nodejs22-debian13:nonroot
+          base=gcr.io/distroless/nodejs22-debian13:nonroot@sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
           docker pull "$base"
           pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
           printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
@@ -150,6 +150,33 @@ jobs:
             -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
             "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
             --format json --exit-code 1 --timeout 5m > qualification/web-candidate-audit.json
+      - name: Independently scan merged backend filesystem (diagnostic)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # A merged filesystem export excludes inherited image metadata/SBOM.
+          # Diagnostic only: original image scan remains mandatory.
+          cid=$(docker create aranya-api-qualification)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker export "$cid" | docker import - aranya-api-filesystem-diagnostic >/dev/null
+          docker save aranya-api-filesystem-diagnostic -o "$RUNNER_TEMP/aranya-api-flat.tar"
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$RUNNER_TEMP/aranya-api-flat.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 0 --timeout 5m > qualification/api-filesystem-diagnostic.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          a=json.loads(Path('qualification/api-container-audit.json').read_text())
+          b=json.loads(Path('qualification/api-filesystem-diagnostic.json').read_text())
+          def findings(doc):
+              return sorted({(x['VulnerabilityID'],x['PkgName'],x['InstalledVersion'])
+                for r in doc['Results'] for x in r.get('Vulnerabilities',[])})
+          x,y=map(findings,(a,b))
+          Path('qualification/api-scan-comparison.json').write_text(json.dumps(
+              dict(image_count=len(x),filesystem_count=len(y),image_only=sorted(set(x)-set(y)),
+                   filesystem_only=sorted(set(y)-set(x)),diagnostic_only=True),indent=2))
+          PY
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
