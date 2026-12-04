@@ -63,6 +63,8 @@ jobs:
           docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
       - name: Native synthetic satellite evidence acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.fsi_acceptance
+      - name: Native advisory execution receipt acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_native_probe
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
