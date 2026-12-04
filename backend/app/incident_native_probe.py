@@ -54,6 +54,11 @@ def main():
     call('reviewer',path+'/open-synthetic-incident',404,body)
     call('field',path+'/open-synthetic-incident',403,body)
     call(ACTOR,path+'/open-synthetic-incident',409,{**body,'source_digest':'0'*64})
+    from .recovery_write_probe import probe as probe_lifecycle_write
+    try:
+        print(json.dumps(probe_lifecycle_write(engine,obs,stage='opening'),sort_keys=True))
+    except Exception:
+        raise RuntimeError('Restricted opening mediation acceptance failed') from None
     receipt=call(ACTOR,path+'/open-synthetic-incident',201,body)
     require(receipt['status']=='OPEN_SYNTHETIC' and receipt['observation_id']==obs and receipt['opened_by']==ACTOR
         and receipt['simulated'] is True and all(receipt[k] is False for k in
@@ -91,6 +96,10 @@ def main():
     call('reviewer',path,404,{**body,'assigned_to':'reviewer'})
     call('reviewer',path,404,{**body,'assigned_to':'absent-field'})
     call('reviewer',path,409,{**body,'source_digest':'0'*64})
+    try:
+        print(json.dumps(probe_lifecycle_write(engine,obs,stage='assignment'),sort_keys=True))
+    except Exception:
+        raise RuntimeError('Restricted assignment mediation acceptance failed') from None
     result=call('reviewer',path,201,body)
     require(result['status']=='ASSIGNED_SYNTHETIC' and result['observation_id']==obs
         and result['assigned_to']=='field' and result['assigned_by']=='reviewer'
@@ -134,6 +143,10 @@ def main():
     call(ACTOR,path,403,body)
     call('field',path,409,{**body,'source_digest':'0'*64})
     call('field',path,422,{**body,'outcome':'ACTUAL_FIRE_EXTINGUISHED'})
+    try:
+        print(json.dumps(probe_lifecycle_write(engine,obs,stage='execution'),sort_keys=True))
+    except Exception:
+        raise RuntimeError('Restricted execution mediation acceptance failed') from None
     execution=call('field',path,201,body)
     require(execution['status']=='EXECUTION_DECLARED_SYNTHETIC'
         and execution['observation_id']==obs and execution['executed_by']=='field'
@@ -174,7 +187,6 @@ def main():
         c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),q)
         for user in (closer,ACTOR,'reviewer'):
             c.execute(text('INSERT INTO forest_closure_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
-    from .recovery_write_probe import probe as probe_lifecycle_write
     try:
         print(json.dumps(probe_lifecycle_write(engine,obs,stage='closure'),sort_keys=True))
     except Exception:
