@@ -152,7 +152,69 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
         return result
     @router.get('/task-history')
     def task_history(response: Response, unit_id: str=Path(min_length=1,max_length=40),
-                     set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}),
+                     set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}
+                     run: str=Query(pattern=r'^[a-z0-9-]{1,20}
+                     principal: Principal=Depends(current_forest_principal)):
+        from .advisory_tasks import read_history
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
+            raise HTTPException(403,'Synthetic task history not permitted')
+        try:
+            with engine.connect() as c:
+                if c.dialect.name=='postgresql':
+                    c=c.execution_options(isolation_level='REPEATABLE READ')
+                elif c.dialect.name!='sqlite':
+                    raise HTTPException(503,'Unsupported database')
+                with c.begin():
+                    if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN')
+                    return read_history(c,principal,unit_id,set_id,run,simulation=True)
+        except PermissionError:
+            raise HTTPException(404,'Task context not found') from None
+        except (ValueError,TypeError,KeyError):
+            raise HTTPException(409,'Task history integrity failure') from None
+    return router
+),
+                     run: str=Query(pattern=r'^[a-z0-9-]{1,20}),
+                     principal: Principal=Depends(current_forest_principal)):
+        from .advisory_tasks import read_history
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
+            raise HTTPException(403,'Synthetic task history not permitted')
+        try:
+            with engine.connect() as c:
+                if c.dialect.name=='postgresql':
+                    c=c.execution_options(isolation_level='REPEATABLE READ')
+                elif c.dialect.name!='sqlite':
+                    raise HTTPException(503,'Unsupported database')
+                with c.begin():
+                    if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN')
+                    return read_history(c,principal,unit_id,set_id,run,simulation=True)
+        except PermissionError:
+            raise HTTPException(404,'Task context not found') from None
+        except (ValueError,TypeError,KeyError):
+            raise HTTPException(409,'Task history integrity failure') from None
+    return router
+),
+                     principal: Principal=Depends(current_forest_principal)):
+        from .advisory_tasks import read_history
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not all(role_permits(principal.role,a) for a in ('spatial:read','measurement:read','wildfire:review')):
+            raise HTTPException(403,'Synthetic task history not permitted')
+        try:
+            with engine.connect() as c:
+                if c.dialect.name=='postgresql':
+                    c=c.execution_options(isolation_level='REPEATABLE READ')
+                elif c.dialect.name!='sqlite':
+                    raise HTTPException(503,'Unsupported database')
+                with c.begin():
+                    if c.dialect.name=='sqlite': c.exec_driver_sql('BEGIN')
+                    return read_history(c,principal,unit_id,set_id,run,simulation=True)
+        except PermissionError:
+            raise HTTPException(404,'Task context not found') from None
+        except (ValueError,TypeError,KeyError):
+            raise HTTPException(409,'Task history integrity failure') from None
+    return router
+),
                      run: str=Query(pattern=r'^[a-z0-9-]{1,20}),
                      principal: Principal=Depends(current_forest_principal)):
         from .advisory_tasks import read_history
