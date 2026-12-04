@@ -131,19 +131,31 @@ def run(page, tokens):
         expect(page.get_by_text('SYNTHETIC-WX-1',exact=False).first).to_be_visible()
         expect(page.get_by_text('1 numeric frames in',exact=False)).to_be_visible()
         assert_no_token_storage(page,tokens)
-        step = 'manual synthetic wildfire observation'
-        page.get_by_label('Unique observation reference',exact=True).fill('browser-manual-acceptance')
-        page.get_by_label('Signal type',exact=True).select_option('SMOKE')
-        page.get_by_label('Observed time (ISO 8601 with timezone)',exact=True).fill('2026-12-04T17:00:00+05:30')
-        page.get_by_label('Synthetic observation note',exact=True).fill('Native browser manual synthetic smoke')
+        step = 'manual observation form availability'
+        form=page.locator('[data-manual-observation-form]')
+        expect(form).to_be_visible()
+        expect(form.locator('#manual-observation-ref')).to_be_enabled()
+        step = 'manual observation reference'
+        form.locator('#manual-observation-ref').fill('browser-manual-acceptance')
+        step = 'manual observation signal'
+        form.locator('#manual-observation-kind').select_option('SMOKE')
+        step = 'manual observation timestamp'
+        form.locator('#manual-observation-time').fill('2026-12-04T17:00:00+05:30')
+        step = 'manual observation note'
+        form.locator('#manual-observation-note').fill('Native browser manual synthetic smoke')
+        step = 'manual observation form validity'
+        invalid=form.evaluate("el => [...el.elements].filter(e=>e.validity&&!e.validity.valid).map(e=>e.id)")
+        if invalid: raise RuntimeError('Invalid manual observation controls')
+        step = 'manual observation HTTP submission'
         with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/wildfire/units/'+UNIT+'/observations')) as pending:
-            page.get_by_role('button',name='Record synthetic observation',exact=True).click()
+            form.get_by_role('button',name='Record synthetic observation',exact=True).click()
         result=pending.value
         if result.status!=201: raise RuntimeError('Manual submission failed')
         observation=result.json()
         observation_id=observation.get('id')
         if not observation_id or observation.get('status')!='OBSERVATION_ONLY' or observation.get('simulated') is not True:
             raise RuntimeError('Unexpected manual receipt')
+        step = 'manual observation refreshed receipt'
         expect(page.get_by_text('SMOKE — browser-manual-acceptance',exact=True)).to_be_visible()
         expect(page.get_by_text('Synthetic observation receipt recorded; not a confirmed fire or operational incident.',exact=True)).to_be_visible()
         step = 'field dossier submission'
@@ -227,8 +239,9 @@ def run(page, tokens):
         expect(page.get_by_role('button',name='Ready for assessment',exact=True)).to_have_count(0)
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
         disconnected(page)
-        step = 'reviewed manual observation handoff'
+        step = 'reviewed manual observation reviewer connection'
         connected(page,tokens['reviewer'],'review')
+        step = 'reviewed manual observation source selection'
         target=page.get_by_text('Native browser manual synthetic smoke',exact=True).locator('..')
         page.get_by_label('Reason for next review decision').fill('Native browser independent manual review')
         with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/observations/'+observation_id+'/review')) as pending:
@@ -236,6 +249,7 @@ def run(page, tokens):
         result=pending.value
         if result.status!=201 or result.json().get('operational_incident') is not False:
             raise RuntimeError('Manual review failed')
+        step = 'reviewed manual observation refreshed handoff'
         handoff=page.locator('[data-reviewed-candidates] [data-reviewed-observation="'+observation_id+'"]')
         expect(handoff.get_by_text('SMOKE — reviewed synthetic candidate',exact=True)).to_be_visible()
         expect(handoff.get_by_text('Native browser independent manual review',exact=True)).to_be_visible()
