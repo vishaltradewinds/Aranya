@@ -80,9 +80,9 @@ if _profiles:
     if (os.environ.get("ARANYA_REDUCED_"+_profile+"_FIXTURE")!="true"
         or os.environ.get("ARANYA_REDUCED_"+("READ" if _profile=="DOSSIER" else "DOSSIER")+"_FIXTURE") is not None):
         raise RuntimeError("Verification-only fixture mismatch")
-    from .department_token import public_key,AUDIENCE,DOSSIER_AUDIENCE
+    from .department_token import verification_keys,AUDIENCE,DOSSIER_AUDIENCE
     _VERIFY_AUDIENCE=AUDIENCE if _profile=="READ" else DOSSIER_AUDIENCE
-    _VERIFY_KEY=public_key(os.environ["ARANYA_SYNTHETIC_"+_profile+"_VERIFY_KEY"])
+    _VERIFY_KEY=verification_keys(os.environ["ARANYA_SYNTHETIC_"+_profile+"_VERIFY_KEY"])
 elif any("ARANYA_REDUCED_"+name+"_FIXTURE" in os.environ for name in ("READ","DOSSIER")):
     raise RuntimeError("Restricted fixture requires its public verification key")
 elif not JWT_SECRET:
