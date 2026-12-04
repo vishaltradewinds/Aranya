@@ -32,6 +32,7 @@ async def lifespan(_app):
         check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
     yield
 
+require_release_authority(RUNTIME)
 app=FastAPI(title="ARANYA API",version="0.6.0",lifespan=lifespan)
 allowed_origins=[x.strip() for x in os.getenv("ARANYA_ALLOWED_ORIGINS","http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
