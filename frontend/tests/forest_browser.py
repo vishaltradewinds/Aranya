@@ -196,6 +196,10 @@ def run(page, tokens):
         expect(specialist.get_by_text('Measurement quality review required',exact=True)).to_be_visible()
         expect(specialist.get_by_text('Scientific method not approved',exact=True)).to_be_visible()
         expect(specialist.get_by_text('Physical and statutory authority: HOLD — not verified.',exact=True)).to_be_visible()
+        step = 'scoped task history'
+        specialist.get_by_role('button',name='Load my task history').click()
+        expect(specialist.get_by_text('State: COMPLETED',exact=True)).to_be_visible()
+        expect(specialist.locator('[data-task-history]').get_by_text('COMPLETED · attempt 1',exact=False)).to_be_visible()
         specialist.get_by_label('Assessment run identifier').fill('absent')
         expect(specialist.locator('[data-specialist-guidance]')).to_have_count(0)
         specialist.get_by_role('button',name='Load specialist guidance').click()
