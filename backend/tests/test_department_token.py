@@ -55,8 +55,10 @@ def test_temporal_boundary(material,offset,lifetime):
 @pytest.mark.parametrize('headers',[{'kid':'unknown'},{'jku':'https://example.invalid/keys'},{'typ':'other'},{'crit':['custom']}])
 def test_closed_header_contract(material,headers):
     signer,key,claims=material
-    with pytest.raises(ValueError):
-        verify(sign(signer,claims,**headers),key)
+    token=sign(signer,claims,**headers)
+    # PyJWT may reject unsupported critical headers before our closed header check.
+    with pytest.raises((jwt.InvalidTokenError,ValueError)):
+        verify(token,key)
 
 def test_key_replacement_and_algorithm_confusion(material):
     signer,key,claims=material
