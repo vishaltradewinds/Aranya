@@ -8,6 +8,7 @@ on:
       - '.dockerignore'
       - 'compose.lab.yml'
       - 'infra/postgres/**'
+      - 'infra/qualification/**'
       - '.github/workflows/lab-runtime.yml'
   workflow_dispatch:
 permissions:
@@ -59,6 +60,8 @@ jobs:
           docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
       - name: Native TLS MQTT device provisioning, telemetry and review journey
         run: docker compose -f compose.lab.yml exec -T -u 0 api python -m app.lab_demo --mqtt
+      - name: Reduced backend native PostgreSQL read parity
+        run: sh infra/qualification/reduced_native.sh
       - name: Native database tenant privilege and grant locking acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
       - name: Native evidence mutation protection and rollback
