@@ -16,6 +16,7 @@ jobs:
       - name: Build isolated qualification images
         run: |
           docker build -t aranya-api-qualification .
+          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
           docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
       - name: Record exact image and package inventory
         id: inventory
@@ -26,8 +27,14 @@ jobs:
           docker run --rm --entrypoint python aranya-api-qualification -m pip list --format=freeze > qualification/python-installed.txt
           grep -vi '^aranya-api==' qualification/python-installed.txt > qualification/python-public-pinned.txt
           test -s qualification/python-public-pinned.txt
-          docker run --rm --entrypoint npm aranya-web-qualification ls --all --json > qualification/npm-installed.json
+          docker run --rm --entrypoint npm aranya-web-build-qualification ls --all --json > qualification/npm-installed.json
           docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint cat aranya-web-build-qualification /app/package-lock.json | cmp - qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint sh aranya-web-qualification -ec 'test ! -d /usr/local/lib/node_modules/npm; ! command -v npm; ! command -v npx'
+          for image in aranya-web-build-qualification aranya-web-qualification; do
+            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
+          done
+          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
       - name: Reject unqualified dependency drift
         run: |
           python - <<'PY'
@@ -66,7 +73,7 @@ jobs:
       - name: Audit installed frontend dependency lock
         if: always() && steps.inventory.outcome == 'success'
         run: |
-          docker run --rm --entrypoint npm aranya-web-qualification audit --audit-level=high --json > qualification/npm-audit.json
+          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
       - name: Inventory operating system packages
         if: always() && steps.inventory.outcome == 'success'
         run: |
@@ -80,7 +87,7 @@ jobs:
         run: |
           # Scan the exact local images, not independently resolved tags.
           # Scanner failure or unavailable vulnerability DB fails this gate.
-          scanner=aquasec/trivy:0.69.3
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker pull "$scanner"
           docker image inspect --format '{{json .RepoDigests}}' "$scanner" > qualification/scanner-image-digests.json
           mkdir -p "$RUNNER_TEMP/aranya-trivy-cache"
