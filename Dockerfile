@@ -5,11 +5,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade 
 WORKDIR /app
 COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/constraints-qualified.txt ./constraints-qualified.txt
+COPY backend/requirements-qualified-linux-x86_64.txt ./requirements-qualified-linux-x86_64.txt
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-RUN python -m pip install --no-cache-dir -c constraints-qualified.txt pip setuptools wheel \
-    && python -m pip install --no-cache-dir -c constraints-qualified.txt . \
+# Fetch and install only the hash-verified Linux x86_64 CPython wheels.
+RUN test "$(uname -m)" = x86_64 \
+    && python -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/aranya-wheels \
+    && python -m pip install --no-index --find-links=/tmp/aranya-wheels --require-hashes --force-reinstall --no-deps -r requirements-qualified-linux-x86_64.txt \
+    && python -m pip install --no-index --no-build-isolation --no-deps . \
+    && rm -rf /tmp/aranya-wheels \
     && python -m pip check \
     && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/setuptools-*.whl
 # Application code and installed packages remain root-owned and read-only
