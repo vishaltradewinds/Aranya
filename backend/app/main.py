@@ -51,6 +51,8 @@ if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     app.include_router(make_review_router(engine, simulation=True))
     from .wildfire_incident import make_incident_router
     app.include_router(make_incident_router(engine, simulation=True))
+    from .wildfire_response import make_response_router
+    app.include_router(make_response_router(engine, simulation=True))
     from .deployment_dossier import make_dossier_router
     app.include_router(make_dossier_router(engine, simulation=True))
     from .site_design_api import make_site_design_router
