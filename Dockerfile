@@ -4,7 +4,9 @@ COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-RUN pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir 'pip>=26.2,<27' 'setuptools>=84.1,<85' \
+    && python -m pip install --no-cache-dir . \
+    && python -m pip check
 # Application code and installed packages remain root-owned and read-only
 # to the runtime user. Local development SQLite needs an explicit writable path.
 RUN groupadd --gid 10001 aranya && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin aranya
