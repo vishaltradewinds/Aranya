@@ -335,8 +335,12 @@ jobs:
             fi
           ' | tee qualification/debian-openssl-availability.txt
       - name: Qualify authenticated OpenSSL frontend remediation (diagnostic only)
+        id: patched_frontend
         if: always() && steps.inventory.outcome == 'success'
         run: bash infra/qualification/web_openssl_candidate.sh
+      - name: Integrate exact patched frontend with disposable API and Chromium
+        if: always() && steps.patched_frontend.outcome == 'success'
+        run: bash infra/qualification/web_candidate_browser.sh
       - name: Reconcile current image vulnerability evidence
         if: always() && steps.inventory.outcome == 'success'
         run: |
