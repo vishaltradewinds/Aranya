@@ -237,12 +237,8 @@ def cleanup(owner,stage):
             require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:r',{'r':role})==0,'Role retained')
         require(scalar(c,'SELECT count(*) FROM public.'+TABLE)==0,'Trial insert retained')
 
-def verify_in_child(owner,stage,row):
-    # Separate source retrieval from row preparation. The child has no DB
-    # connection or inherited environment; this is process separation only.
-    import subprocess
-    import sys
-    from pathlib import Path
+def evidence_packet(owner,stage,row):
+    """Read canonical source for a disposable verification packet."""
     stages=('opening','assignment','execution','closure','recovery')
     index=stages.index(stage)
     q=dict(id=row['observation_id'],org=ORG,unit=UNIT)
@@ -258,7 +254,29 @@ def verify_in_child(owner,stage,row):
             table,fields,*_=profile(parent)
             parents[parent]=dict(c.execute(text('SELECT '+','.join(fields)+' FROM public.'+table+
                 ' WHERE observation_id=:id AND organization_id=:org AND unit_id=:unit'),q).mappings().one())
-    packet=dict(stage=stage,observation=observation,review=review,parents=parents,row=row)
+    return dict(stage=stage,observation=observation,review=review,parents=parents,row=row)
+
+def committed_packets(owner):
+    """Export only the single completed synthetic fixture before browser writes."""
+    with owner.begin() as c:
+        identity(c)
+        observation_id=scalar(c,'SELECT observation_id FROM public.wildfire_synthetic_recovery')
+        records={}
+        for stage in ('opening','assignment','execution','closure','recovery'):
+            table,fields,*_=profile(stage)
+            records[stage]=dict(c.execute(text('SELECT '+','.join(fields)+' FROM public.'+table+
+                ' WHERE observation_id=:id AND organization_id=:org AND unit_id=:unit'),
+                dict(id=observation_id,org=ORG,unit=UNIT)).mappings().one())
+    return [evidence_packet(owner,stage,row) for stage,row in records.items()]
+
+def verify_in_child(owner,stage,row):
+    # Separate source retrieval from row preparation. Process separation only.
+    import subprocess
+    import sys
+    from pathlib import Path
+    packet=evidence_packet(owner,stage,row)
+    observation=packet['observation']
+    review=packet['review']
     worker=Path(__file__).with_name('lifecycle_verify_worker.py')
     def encode(value):
         return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
