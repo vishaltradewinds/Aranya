@@ -28,6 +28,34 @@ jobs:
           test -s qualification/python-public-pinned.txt
           docker run --rm --entrypoint npm aranya-web-qualification ls --all --json > qualification/npm-installed.json
           docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+      - name: Reject unqualified dependency drift
+        run: |
+          python - <<'PY'
+          import hashlib, json, re
+          from pathlib import Path
+          def pins(path):
+              pairs={}
+              for line in Path(path).read_text().splitlines():
+                  if not line.strip() or line.startswith('#'):
+                      continue
+                  name,version=line.split('==',1)
+                  key=re.sub(r'[-_.]+','-',name).lower()
+                  if key in pairs:
+                      raise SystemExit('Duplicate package identity')
+                  pairs[key]=version
+              return pairs
+          expected=pins('backend/constraints-qualified.txt')
+          actual=pins('qualification/python-public-pinned.txt')
+          if expected!=actual:
+              raise SystemExit('Python package inventory drift: '+str(sorted(k for k in expected.keys()|actual.keys() if expected.get(k)!=actual.get(k))))
+          lock=json.loads(Path('qualification/npm-resolved-lock.json').read_text())
+          rows=[[k,v['version'],v['resolved'],v['integrity']] for k,v in sorted(lock['packages'].items()) if k]
+          digest=hashlib.sha256(json.dumps(rows,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          Path('qualification/npm-resolution-sha256.txt').write_text(digest+'\n')
+          if digest!='0c70c8b1d9f36239ec914f810569772aaa2b0edcf5d5f844167163e0ba209371':
+              raise SystemExit('Frontend dependency resolution drift: review and requalify')
+          print('Qualified Python inventory and npm resolution match')
+          PY
       - name: Audit actual installed public Python packages
         if: always() && steps.inventory.outcome == 'success'
         run: |
