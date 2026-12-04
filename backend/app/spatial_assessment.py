@@ -13,6 +13,7 @@ from .measurement_monitor import project
 from .device_provisioning import digest
 from .virtual_signed_intake import SetSignedPayload
 from .evidence_evaluation import evaluate
+from .specialist_triage import triage
 from .sensor_measurement import scientific_input_inventory
 from .fsi_adapter import compare_fixture
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
@@ -129,6 +130,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
             evidence=assemble_advisory_evidence(c,p,lock)
         try:
             advisory=evaluate(evidence)
+            specialist=triage(evidence, advisory, simulation=True)
             scientific_inputs=scientific_input_inventory(evidence)
             scientific_inputs['source_manifest_sha256']=advisory['source_manifest_sha256']
         except (ValueError,TypeError,KeyError):
@@ -141,7 +143,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
                 'evidence':evidence,'receipt_count':len(evidence),'measurement_count':len(measurements),'suspect_or_invalid_count':sum(m['quality']!='SIMULATED_OK' for m in measurements),
                 'pending_independent_reviews':pending,'assessment_state':state,'algorithm':'DETERMINISTIC_EVIDENCE_ASSEMBLY/1',
                 'scientific_inputs':scientific_inputs,
-                'advisory':advisory,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
+                'advisory':advisory,'specialist_triage':specialist,'confidence':None,'simulated':True,'operational_incident':False,'physical_activation_authorized':False}
         if raw is not None:
             try:
                 result['satellite_comparison']=compare_fixture(raw,result,radius=radius,window_seconds=window_seconds)
