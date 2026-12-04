@@ -177,6 +177,62 @@ jobs:
               dict(image_count=len(x),filesystem_count=len(y),image_only=sorted(set(x)-set(y)),
                    filesystem_only=sorted(set(y)-set(x)),diagnostic_only=True),indent=2))
           PY
+      - name: Prepare verified dependency lock candidates
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # The candidate npm lock must match the existing qualified resolution.
+          # Emit bounded canonical JSON chunks for exact repository handoff.
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('qualification/npm-resolved-lock.json')
+          lock=json.loads(p.read_text())
+          rows=[[k,v['version'],v['resolved'],v['integrity']] for k,v in sorted(lock['packages'].items()) if k]
+          digest=hashlib.sha256(json.dumps(rows,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          if digest!='0c70c8b1d9f36239ec914f810569772aaa2b0edcf5d5f844167163e0ba209371':
+              raise SystemExit('Refusing unqualified npm lock candidate')
+          data=json.dumps(lock,separators=(',',':'),sort_keys=True,ensure_ascii=True)
+          assert len(data)<100000 and all(ord(c)<128 for c in data)
+          print('QUALIFIED_NPM_LOCK_SHA256 '+hashlib.sha256(data.encode()).hexdigest())
+          for i in range(0,len(data),2000):
+              print(f'QUALIFIED_NPM_LOCK_PART {i//2000:03d} '+data[i:i+2000])
+          PY
+          # Download exact public wheels on the qualified Linux/Python image.
+          # No credentials, source distribution, install or production access.
+          docker run --rm -i --entrypoint python aranya-api-qualification - <<'PY' > qualification/python-wheel-hashes.txt
+          import hashlib,subprocess,sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from packaging.utils import parse_wheel_filename,canonicalize_name
+          from packaging.version import Version
+          pins={}
+          for line in Path('/app/constraints-qualified.txt').read_text().splitlines():
+              if not line.strip() or line.startswith('#'):
+                  continue
+              name,version=line.split('==',1)
+              key=canonicalize_name(name)
+              if key in pins:
+                  raise RuntimeError('Duplicate pin')
+              pins[key]=Version(version)
+          with TemporaryDirectory(prefix='aranya-wheel-lock-') as temp:
+              subprocess.run([sys.executable,'-m','pip','download','--disable-pip-version-check','--no-cache-dir',
+                  '--only-binary=:all:','--no-deps','--dest',temp,'-r','/app/constraints-qualified.txt'],
+                  check=True,stdout=sys.stderr)
+              found={}
+              for file in Path(temp).iterdir():
+                  name,version,_,_=parse_wheel_filename(file.name)
+                  if name in found or pins.get(name)!=version:
+                      raise RuntimeError('Unexpected or duplicate wheel')
+                  found[name]=(version,hashlib.file_digest(file.open('rb'),'sha256').hexdigest())
+              if found.keys()!=pins.keys():
+                  raise RuntimeError('Incomplete wheel inventory')
+              print('# Linux x86_64 / CPython 3.11 candidate wheel lock; verify install in fresh image.')
+              for name,(version,digest) in sorted(found.items()):
+                  print(f'{name}=={version} --hash=sha256:{digest}')
+          PY
+          test "$(grep -c ' --hash=sha256:' qualification/python-wheel-hashes.txt)" = "$(grep -c '==' backend/constraints-qualified.txt)"
+          sha256sum qualification/python-wheel-hashes.txt
+          sed 's/^/QUALIFIED_PYTHON_WHEEL_LOCK /' qualification/python-wheel-hashes.txt
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
