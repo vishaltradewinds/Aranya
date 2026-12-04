@@ -102,6 +102,54 @@ jobs:
             rm -f "$RUNNER_TEMP/aranya-$image.tar"
           done
           test "$failed" = 0
+      - name: Reconcile Python filesystem and generate image SBOMs
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint sh aranya-api-qualification -ec 'find /usr/local /usr/lib /opt /app -iname "*setuptools*" -print' > qualification/setuptools-paths.txt
+          docker run --rm --entrypoint python aranya-api-qualification -c 'import importlib.metadata as m; print([(d.version,str(d.locate_file(""))) for d in m.distributions() if d.metadata["Name"].lower()=="setuptools"])' > qualification/setuptools-runtime-metadata.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          for image in api web; do
+            docker save "aranya-$image-qualification" -o "$RUNNER_TEMP/aranya-$image.tar"
+            docker run --rm -v "$RUNNER_TEMP/aranya-$image.tar:/image.tar:ro" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > "qualification/$image-sbom.cdx.json"
+            rm -f "$RUNNER_TEMP/aranya-$image.tar"
+            python -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["bomFormat"]=="CycloneDX" and x.get("components")' "qualification/$image-sbom.cdx.json"
+          done
+      - name: Evaluate reduced frontend runtime candidate (not release)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          base=gcr.io/distroless/nodejs22-debian13:nonroot
+          docker pull "$base"
+          pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+          printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
+          docker build --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
+          ARG BASE
+          FROM aranya-web-qualification AS source
+          FROM $BASE
+          WORKDIR /app
+          ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+          COPY --from=source --chown=65532:65532 /app /app
+          USER 65532:65532
+          EXPOSE 3000
+          ENTRYPOINT ["/nodejs/bin/node"]
+          CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+          DOCKERFILE
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-candidate > qualification/web-candidate-image.txt
+          docker run --rm aranya-web-candidate -e 'if(process.getuid()!==65532)process.exit(1); console.log(process.version)' > qualification/web-candidate-node.txt
+          cid=$(docker run -d --network none aranya-web-candidate)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          printf 'Synthetic frontend smoke passed; not integrated or release approved\n' > qualification/web-candidate-smoke.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker save aranya-web-candidate -o "$RUNNER_TEMP/aranya-web-candidate.tar"
+          docker run --rm -v "$RUNNER_TEMP/aranya-web-candidate.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 1 --timeout 5m > qualification/web-candidate-audit.json
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
