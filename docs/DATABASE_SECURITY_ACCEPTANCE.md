@@ -171,3 +171,18 @@ Production remains blocked. `load_runtime` validates configuration, not release 
 | Container and dependencies | Current Dockerfile does not specify a non-root runtime user or immutable image digest; qualify non-root execution, filesystem boundaries, SBOM, vulnerability and dependency review before release. |
 
 Acceptance order: (1) explicit departmental route boundary and tested deny-by-default profile, (2) native non-owner actor-scoped read/write/lock profiles and current grants, (3) managed TLS, container and recovery qualification, (4) independent security/privacy/accessibility and statutory review with scientific/physical validation as applicable, (5) authorized release. Do not convert laboratory passes into production evidence. No live database, credentials, spending or deployment touched.
+
+
+## I7 — isolated runtime acceptance and transport/container increment
+
+Verified same-head baseline [87345767](https://github.com/vishaltradewinds/Aranya/commit/87345767ef98b6f02c9a4c41b10cc357a0679805): [CI](https://github.com/vishaltradewinds/Aranya/actions/runs/47294476178) 1,026 passed, one warning; frontend passed; [native acceptance](https://github.com/vishaltradewinds/Aranya/actions/runs/47294476152) complete. Read qualification: 38 restricted SQL checks, 56 router checks and four profile denials. Dossier qualification: 52 actor API checks, 21 actor login checks and 12 concurrent revocation checks. These are synthetic scoped proofs, not permanent production grants or general runtime qualification.
+
+Managed URL configuration now requires an explicit named PostgreSQL endpoint, credentials, `sslmode=verify-full`, an absolute approved CA file path, `gssencmode=disable` and bounded `connect_timeout` of 3, 5 or 10 seconds. Other URL query options are denied. Example (illustrative only, no credential):
+
+    postgresql+psycopg://<login>:<secret>@<db-host>/<database>?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5
+
+The file must be provisioned by the authorized operator and readable by the runtime user; the gate does not establish that the CA, host, server or credentials are approved. See PostgreSQL 16 libpq SSL documentation (https://www.postgresql.org/docs/16/libpq-ssl.html). Live database TLS, wrong-host/CA rejection, server TLS policy, environment and filesystem trust, certificate rotation and migration-tool transport qualification remain separate acceptance tasks. The existing isolated lab intentionally uses its own local test connection, not the managed URL profile.
+
+The API image defaults to numeric UID/GID 10001. Application files and packages remain root-owned. The frontend lab image already uses a non-root user. Native CI checks the API UID/GID and code-directory writability and the frontend UID. Root is explicitly retained only for disposable CI package setup and the local broker fixture that changes ownership of private temporary files; these commands are not production runtime behavior. If using the image in development with SQLite, supply an explicit writable database path outside the source tree, for example a private mounted data directory owned by UID 10001; default relative SQLite is not suitable for the non-root image. Managed PostgreSQL migrations continue to use their separately authorized database identity; non-root OS execution alone does not establish database least privilege.
+
+Latest configuration tests and non-root integrated native run are required before claims of success for this increment. Production HOLD, independent security, scientific/field and governmental approval gates remain in force.
