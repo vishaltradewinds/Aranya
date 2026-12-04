@@ -67,6 +67,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_native_probe
       - name: Restricted advisory receipt write mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_write_probe
+      - name: Native advisory task lifecycle and contention
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_task_native_probe
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
