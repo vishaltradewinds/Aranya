@@ -61,6 +61,24 @@ def verify_source(original, overlay):
     wanted = sums(checks)
     with tarfile.open(original,'r:') as archive:
         old = control(read_member(archive,STATUS+PACKAGE))
+        # Record exact control differences and installed package inventory before
+        # enforcing the unchanged-contract gate. Never infer compatibility from
+        # a version bump or silently discard Debian Breaks relationships.
+        fields=('Package','Architecture','Version','Depends','Pre-Depends',
+                'Breaks','Conflicts','Replaces','Provides')
+        changes={name:{'old':old.get(name),'new':new.get(name)}
+                 for name in fields if old.get(name)!=new.get(name)}
+        inventory=[]
+        for member in archive.getmembers():
+            if (member.isfile() and member.name.startswith(STATUS)
+                and not member.name.endswith('.md5sums')):
+                record=control(read_member(archive,member.name))
+                if record.get('Package') and record.get('Version'):
+                    inventory.append(dict(package=record['Package'],version=record['Version'],
+                        architecture=record.get('Architecture'),provides=record.get('Provides')))
+        print('OPENSSL_CONTRACT_DIAGNOSTIC '+json.dumps(dict(changes=changes,
+              installed=sorted(inventory,key=lambda x:(x['package'],x['version'])),
+              diagnostic_only=True),sort_keys=True),file=sys.stderr,flush=True)
         fields_equal(old,new)
         previous = sums(read_member(archive,STATUS+PACKAGE+'.md5sums'))
         require(previous.keys() <= wanted.keys(), 'Package removes existing paths; needs full rebuild')
