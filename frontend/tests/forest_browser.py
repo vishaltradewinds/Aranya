@@ -78,7 +78,7 @@ def disconnected(page):
 
 
 def device(page, role):
-    return page.get_by_text(role+' · lab-'+role,exact=True).locator('..')
+    return page.get_by_role('region',name='Scoped equipment and measurements').get_by_text(role+' · lab-'+role,exact=True).locator('..')
 
 
 def assert_no_token_storage(page, tokens):
@@ -115,9 +115,15 @@ def run(page, tokens):
         expect(page.get_by_role('button',name='Register inactive device')).to_have_count(0)
         expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
         step = 'field measurement selection'
-        device(page,'weather-01').get_by_role('button',name='View measurements').click()
-        page.get_by_label('Telemetry run identifier').fill('acceptance')
-        page.get_by_role('button',name='Load verified page').click()
+        panel=page.get_by_role('region',name='Scoped equipment and measurements')
+        step = 'field measurement device button'
+        expect(device(page,'weather-01').get_by_role('button',name='View measurements',exact=True)).to_be_enabled()
+        device(page,'weather-01').get_by_role('button',name='View measurements',exact=True).click()
+        step = 'field measurement run input'
+        expect(panel.get_by_role('heading',name='Historical measurements — lab-weather-01')).to_be_visible()
+        panel.get_by_label('Telemetry run identifier',exact=True).fill('acceptance')
+        step = 'field measurement load button'
+        panel.get_by_role('button',name='Load verified page',exact=True).click()
         step = 'field measurement evidence rendering'
         expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
         expect(page.get_by_text('SYNTHETIC-WX-1',exact=False).first).to_be_visible()
@@ -214,9 +220,15 @@ def run(page, tokens):
         disconnected(page)
         step = 'historical measurement after credential revocation'
         connected(page,tokens['field'],'field')
-        device(page,'weather-01').get_by_role('button',name='View measurements').click()
-        page.get_by_label('Telemetry run identifier').fill('acceptance')
-        page.get_by_role('button',name='Load verified page').click()
+        panel=page.get_by_role('region',name='Scoped equipment and measurements')
+        step = 'field measurement device button'
+        expect(device(page,'weather-01').get_by_role('button',name='View measurements',exact=True)).to_be_enabled()
+        device(page,'weather-01').get_by_role('button',name='View measurements',exact=True).click()
+        step = 'field measurement run input'
+        expect(panel.get_by_role('heading',name='Historical measurements — lab-weather-01')).to_be_visible()
+        panel.get_by_label('Telemetry run identifier',exact=True).fill('acceptance')
+        step = 'field measurement load button'
+        panel.get_by_role('button',name='Load verified page',exact=True).click()
         expect(page.get_by_text('Credential: inactive.',exact=False)).to_be_visible()
         expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
         assert_no_token_storage(page,tokens)
