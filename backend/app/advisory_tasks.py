@@ -50,7 +50,7 @@ def _scope(c, principal, unit, set_id, run, simulation):
     return params
 
 
-def _latest(c,p):
+def _history(c,p):
     rows = c.execute(text('SELECT * FROM '+TABLE+' WHERE '+KEY+
                           ' ORDER BY event_no'),p).mappings().all()
     previous = None
@@ -71,7 +71,12 @@ def _latest(c,p):
         if not valid or attempt>MAX_ATTEMPTS:
             raise ValueError('Invalid task history')
         previous = row
-    return previous
+    return rows
+
+
+def _latest(c,p):
+    rows=_history(c,p)
+    return rows[-1] if rows else None
 
 
 def _append(c,p,prior,state,attempt,*,lease=None,token=None,receipt=None):
@@ -166,3 +171,37 @@ def execute(c,principal,unit,set_id,run,token,*,simulation):
         result=_append(c,p,prior,'COMPLETED',prior['attempt'],receipt=receipt)
     return {**result,'source_sha256':receipt['source_sha256'],
             'report_sha256':receipt['report_sha256']}
+
+
+def read_history(c, principal, unit, set_id, run, *, simulation):
+    """Read-only actor-scoped history; never expose lease hashes or tokens."""
+    if simulation is not True or principal.role.value not in (
+            'FOREST_SUPERVISOR','FOREST_CONTROL_ROOM'):
+        raise PermissionError('Simulation task not permitted')
+    if not isinstance(run,str) or not re.fullmatch(r'[a-z0-9-]{1,20}',run):
+        raise ValueError('Invalid task run')
+    if not c.in_transaction():
+        raise RuntimeError('Explicit read transaction required')
+    if c.dialect.name=='postgresql' and c.get_isolation_level() not in ('REPEATABLE READ','SERIALIZABLE'):
+        raise RuntimeError('Stable PostgreSQL task snapshot required')
+    p=dict(org=principal.organization_id,unit=unit,set=set_id,actor=principal.user_id,
+           role=principal.role.value,run=run)
+    if c.execute(text(_SCOPE),p).first() is None:
+        raise PermissionError('Task context not found')
+    events=[]
+    for row in _history(c,p):
+        if row['state']=='COMPLETED':
+            receipt=c.execute(text("""SELECT report_sha256,report_json,state FROM forest_advisory_runs
+                WHERE organization_id=:org AND unit_id=:unit AND set_id=:set AND actor_id=:actor
+                AND run=:run AND algorithm=:algorithm AND source_sha256=:source"""),
+                {**p,'algorithm':row['algorithm'],'source':row['source_sha256']}).mappings().one_or_none()
+            if (receipt is None or receipt['state']!='VERIFIED_SIMULATION'
+                    or receipt['report_sha256']!=row['report_sha256']
+                    or sha256(receipt['report_json'].encode()).hexdigest()!=row['report_sha256']):
+                raise ValueError('Task receipt integrity failure')
+        events.append({k:row[k] for k in ('event_no','state','attempt','recorded_at',
+                        'lease_until','algorithm','source_sha256','report_sha256')})
+    return {'contract':'ARANYA-ADVISORY-TASK-HISTORY/1','unit_id':unit,'set_id':set_id,'run':run,
+            'state':events[-1]['state'] if events else 'NO_RECORDED_TASK',
+            'events':events,'simulated':True,'operational_incident':False,
+            'physical_activation_authorized':False}
