@@ -315,6 +315,7 @@ jobs:
       - name: Check Debian signed package availability (diagnostic only)
         if: always() && steps.inventory.outcome == 'success'
         run: |
+          set -o pipefail
           # Use the existing pinned Debian 13 backend image in a disposable
           # root container. Fetch indexes only; no package installation or
           # modification of the image, source tree or deployed environment.
@@ -322,7 +323,7 @@ jobs:
             . /etc/os-release
             test "$VERSION_CODENAME" = trixie
             test "$(dpkg --print-architecture)" = amd64
-            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false update -qq
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update -qq
             apt-cache policy libssl3t64
             dpkg-query -W -f="\${Package} \${Version}\n" libssl3t64
             candidate=$(apt-cache policy libssl3t64 | sed -n "s/^[[:space:]]*Candidate: //p")
