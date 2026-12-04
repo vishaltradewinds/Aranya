@@ -14,6 +14,7 @@ FOREST_ROLE_ACTIONS = MappingProxyType({
     'telemetry:submit': _FIELD,
     'wildfire:review': _REVIEW,
     'wildfire:incident-open-test': frozenset({'FOREST_SUPERVISOR'}),
+    'wildfire:response-assign-test': frozenset({'FOREST_CONTROL_ROOM','FOREST_SUPERVISOR'}),
     'dossier:submit': _FIELD,
     'dossier:review': _DOSSIER_REVIEW,
     'device:provision': frozenset({'FOREST_IT'}),
