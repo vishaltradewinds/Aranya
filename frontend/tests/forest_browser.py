@@ -65,12 +65,14 @@ def disconnected(page):
           specialist: el.querySelectorAll('[data-specialist-workspace]').length,
           readiness: el.querySelectorAll('[data-readiness-workspace]').length,
           dossiers: el.querySelectorAll('[data-dossier-id]').length,
+          candidate: el.querySelectorAll('[data-reviewed-candidates]').length,
+          manual: el.textContent.includes('browser-manual-acceptance'),
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'planning':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -129,6 +131,21 @@ def run(page, tokens):
         expect(page.get_by_text('SYNTHETIC-WX-1',exact=False).first).to_be_visible()
         expect(page.get_by_text('1 numeric frames in',exact=False)).to_be_visible()
         assert_no_token_storage(page,tokens)
+        step = 'manual synthetic wildfire observation'
+        page.get_by_label('Unique observation reference',exact=True).fill('browser-manual-acceptance')
+        page.get_by_label('Signal type',exact=True).select_option('SMOKE')
+        page.get_by_label('Observed time (ISO 8601 with timezone)',exact=True).fill('2026-12-04T17:00:00+05:30')
+        page.get_by_label('Synthetic observation note',exact=True).fill('Native browser manual synthetic smoke')
+        with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/wildfire/units/'+UNIT+'/observations')) as pending:
+            page.get_by_role('button',name='Record synthetic observation',exact=True).click()
+        result=pending.value
+        if result.status!=201: raise RuntimeError('Manual submission failed')
+        observation=result.json()
+        observation_id=observation.get('id')
+        if not observation_id or observation.get('status')!='OBSERVATION_ONLY' or observation.get('simulated') is not True:
+            raise RuntimeError('Unexpected manual receipt')
+        expect(page.get_by_text('SMOKE — browser-manual-acceptance',exact=True)).to_be_visible()
+        expect(page.get_by_text('Synthetic observation receipt recorded; not a confirmed fire or operational incident.',exact=True)).to_be_visible()
         step = 'field dossier submission'
         page.locator('#dossier-request').fill('browser-acceptance')
         page.locator('#dossier-site').fill('VIRTUAL-BROWSER')
@@ -209,6 +226,20 @@ def run(page, tokens):
         expect(page.get_by_text('Synthetic review recorded',exact=True)).to_be_visible()
         expect(page.get_by_role('button',name='Ready for assessment',exact=True)).to_have_count(0)
         expect(page.get_by_role('button',name='Disconnect',exact=True)).to_be_enabled()
+        disconnected(page)
+        step = 'reviewed manual observation handoff'
+        connected(page,tokens['reviewer'],'review')
+        target=page.get_by_text('Native browser manual synthetic smoke',exact=True).locator('..')
+        page.get_by_label('Reason for next review decision').fill('Native browser independent manual review')
+        with page.expect_response(lambda res: res.request.method=='POST' and res.url.endswith('/observations/'+observation_id+'/review')) as pending:
+            target.get_by_role('button',name='Support synthetic signal',exact=True).click()
+        result=pending.value
+        if result.status!=201 or result.json().get('operational_incident') is not False:
+            raise RuntimeError('Manual review failed')
+        handoff=page.locator('[data-reviewed-candidates] [data-reviewed-observation="'+observation_id+'"]')
+        expect(handoff.get_by_text('SMOKE — reviewed synthetic candidate',exact=True)).to_be_visible()
+        expect(handoff.get_by_text('Native browser independent manual review',exact=True)).to_be_visible()
+        expect(page.get_by_text('Observation review recorded; no operational incident',exact=True)).to_be_visible()
         disconnected(page)
         step = 'IT revocation'
         connected(page,tokens['it'],'equipment')
