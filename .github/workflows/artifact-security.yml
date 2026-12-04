@@ -334,6 +334,22 @@ jobs:
               echo "PATCHED_PACKAGE_NOT_AVAILABLE $candidate"
             fi
           ' | tee qualification/debian-openssl-availability.txt
+      - name: Reconcile backend OS findings with authenticated Debian candidates
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s infra/qualification -p test_backend_package_review.py -v
+          test -s qualification/api-candidate-audit.json
+          docker run --rm --user 0 --entrypoint sh \
+            -v "$PWD/qualification/api-candidate-audit.json:/scan.json:ro" \
+            -v "$PWD/infra/qualification/backend_package_review.py:/review.py:ro" \
+            aranya-api-qualification -ec '
+              . /etc/os-release
+              test "$VERSION_CODENAME" = trixie
+              test "$(dpkg --print-architecture)" = amd64
+              apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update -qq >&2
+              python /review.py /scan.json
+            ' | tee qualification/backend-package-review.json
       - name: Qualify authenticated OpenSSL frontend remediation (diagnostic only)
         id: patched_frontend
         if: always() && steps.inventory.outcome == 'success'
