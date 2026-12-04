@@ -1,0 +1,49 @@
+name: ARANYA artifact dependency qualification
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  artifact-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build isolated qualification images
+        run: |
+          docker build -t aranya-api-qualification .
+          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
+      - name: Record exact image and package inventory
+        id: inventory
+        run: |
+          mkdir -p qualification
+          git rev-parse HEAD > qualification/source-commit.txt
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-qualification aranya-web-qualification > qualification/images.txt
+          docker run --rm --entrypoint python aranya-api-qualification -m pip list --format=freeze > qualification/python-installed.txt
+          grep -vi '^aranya-api==' qualification/python-installed.txt > qualification/python-public-pinned.txt
+          test -s qualification/python-public-pinned.txt
+          docker run --rm --entrypoint npm aranya-web-qualification ls --all --json > qualification/npm-installed.json
+          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+      - name: Audit actual installed public Python packages
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          python -m venv "$RUNNER_TEMP/aranya-audit"
+          "$RUNNER_TEMP/aranya-audit/bin/pip" install 'pip-audit>=2.9,<3'
+          "$RUNNER_TEMP/aranya-audit/bin/pip-audit" --version > qualification/pip-audit-version.txt
+          "$RUNNER_TEMP/aranya-audit/bin/pip-audit" --strict --no-deps --disable-pip -r qualification/python-public-pinned.txt -f json -o qualification/python-audit.json
+      - name: Audit installed frontend dependency lock
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint npm aranya-web-qualification audit --audit-level=high --json > qualification/npm-audit.json
+      - name: Retain qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-dependency-qualification
+          path: qualification/
+          if-no-files-found: error
+          retention-days: 7
