@@ -237,12 +237,59 @@ def cleanup(owner,stage):
             require(scalar(c,'SELECT count(*) FROM pg_roles WHERE rolname=:r',{'r':role})==0,'Role retained')
         require(scalar(c,'SELECT count(*) FROM public.'+TABLE)==0,'Trial insert retained')
 
+def verify_in_child(owner,stage,row):
+    # Separate source retrieval from row preparation. The child has no DB
+    # connection or inherited environment; this is process separation only.
+    import subprocess
+    import sys
+    from pathlib import Path
+    stages=('opening','assignment','execution','closure','recovery')
+    index=stages.index(stage)
+    q=dict(id=row['observation_id'],org=ORG,unit=UNIT)
+    with owner.begin() as c:
+        identity(c)
+        observation=dict(c.execute(text("""SELECT id,organization_id,unit_id,submitted_by,kind,observed_at,note,
+            payload_sha256,simulated FROM public.wildfire_observations
+            WHERE id=:id AND organization_id=:org AND unit_id=:unit"""),q).mappings().one())
+        review=dict(c.execute(text("""SELECT observation_id,reviewed_by,decision,source_digest
+            FROM public.wildfire_review_decisions WHERE observation_id=:id"""),q).mappings().one())
+        parents={}
+        for parent in stages[:index]:
+            table,fields,*_=profile(parent)
+            parents[parent]=dict(c.execute(text('SELECT '+','.join(fields)+' FROM public.'+table+
+                ' WHERE observation_id=:id AND organization_id=:org AND unit_id=:unit'),q).mappings().one())
+    packet=dict(stage=stage,observation=observation,review=review,parents=parents,row=row)
+    worker=Path(__file__).with_name('lifecycle_verify_worker.py')
+    def encode(value):
+        return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()
+    def invoke(value):
+        raw=encode(value)
+        require(len(raw)<=32768,'Verifier input limit')
+        return subprocess.run([sys.executable,'-I','-B',str(worker)],input=raw,stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,env={},timeout=5,check=False)
+    result=invoke(packet)
+    expected=dict(state='VERIFIED_SYNTHETIC_CHAIN',stage=stage,
+        row_sha256=sha256(encode(row)).hexdigest(),evidence_sha256=sha256(encode(packet)).hexdigest(),
+        production_authorized=False)
+    require(result.returncode==0 and len(result.stdout)<=1024 and json.loads(result.stdout)==expected,
+            'Independent consistency receipt mismatch')
+    for bad in (
+        {**packet,'row':{**row,'source_digest':'0'*64}},
+        {**packet,'row':{**row,'simulated':False}},
+        {**packet,'observation':{**observation,'note':'Substituted source observation'}},
+        {**packet,'review':{**review,'decision':'DISMISSED'}},
+    ):
+        rejected=invoke(bad)
+        require(rejected.returncode!=0 and not rejected.stdout,'Verifier accepted substituted evidence')
+    return 5
+
 def probe(owner,observation_id,*,stage='recovery'):
     TABLE,FIELDS,_,actor,role,grant,parent,mutable_field,prepare_row,changes=profile(stage)
     SCOPE=dict(org=ORG,unit=UNIT,actor=actor,role=role)
     INSERT='INSERT INTO public.'+TABLE+' ('+','.join(FIELDS)+') VALUES ('+','.join(':'+k for k in FIELDS)+')'
     GRANT=text(f'UPDATE public.{grant} SET active=:active WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor')
     row=prepare_row(owner,observation_id)
+    verifier_checks=verify_in_child(owner,stage,row)
     passwords={role:token_hex(24) for role in (WRITER,ATTESTER)}
     try:
         install(owner,passwords,stage)
@@ -317,6 +364,7 @@ def probe(owner,observation_id,*,stage='recovery'):
                     require(c.execute(assignee_grant,{**SCOPE,'active':True}).rowcount==1,'Assignee restoration failed')
         return dict(**{stage+'_mediated_write_checks':checks},exact_attestation_required=True,
             authority_lock_verified=True,owner_side_evidence_assembly=True,independent_verifier_runtime=False,
+            separate_process_verifier_checks=verifier_checks,verifier_os_sandbox=False,
             trial_write_rolled_back=True,production_roles_changed=False)
     finally:
         for engine in engines.values(): engine.dispose()
