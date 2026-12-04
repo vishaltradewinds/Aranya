@@ -70,13 +70,19 @@ def allowed(principal:Principal, permission:str)->bool:
 JWT_ALGORITHM="HS256"
 JWT_SECRET=os.getenv("ARANYA_JWT_SECRET")
 _VERIFY_KEY=None
-if "ARANYA_SYNTHETIC_READ_VERIFY_KEY" in os.environ:
-    if (JWT_SECRET is not None or os.environ.get("ARANYA_ENV")!="test"
-        or os.environ.get("ARANYA_REDUCED_READ_FIXTURE")!="true"
+_VERIFY_AUDIENCE=None
+_profiles=[name for name in ("READ","DOSSIER") if "ARANYA_SYNTHETIC_"+name+"_VERIFY_KEY" in os.environ]
+if _profiles:
+    if (len(_profiles)!=1 or JWT_SECRET is not None or os.environ.get("ARANYA_ENV")!="test"
         or os.environ.get("ARANYA_SIMULATION")!="true"):
-        raise RuntimeError("Verification-only profile requires isolated synthetic read runtime")
-    from .department_token import public_key
-    _VERIFY_KEY=public_key(os.environ["ARANYA_SYNTHETIC_READ_VERIFY_KEY"])
+        raise RuntimeError("Verification-only profile requires isolated synthetic runtime")
+    _profile=_profiles[0]
+    if (os.environ.get("ARANYA_REDUCED_"+_profile+"_FIXTURE")!="true"
+        or os.environ.get("ARANYA_REDUCED_"+("READ" if _profile=="DOSSIER" else "DOSSIER")+"_FIXTURE") is not None):
+        raise RuntimeError("Verification-only fixture mismatch")
+    from .department_token import public_key,AUDIENCE,DOSSIER_AUDIENCE
+    _VERIFY_AUDIENCE=AUDIENCE if _profile=="READ" else DOSSIER_AUDIENCE
+    _VERIFY_KEY=public_key(os.environ["ARANYA_SYNTHETIC_"+_profile+"_VERIFY_KEY"])
 elif not JWT_SECRET:
     raise RuntimeError("ARANYA_JWT_SECRET must be configured")
 bearer=HTTPBearer(auto_error=False)
@@ -93,7 +99,7 @@ def _decode_principal(credentials:HTTPAuthorizationCredentials | None)->Principa
     try:
         if _VERIFY_KEY is not None:
             from .department_token import verify
-            payload=verify(credentials.credentials,_VERIFY_KEY)
+            payload=verify(credentials.credentials,_VERIFY_KEY,audience=_VERIFY_AUDIENCE)
         else:
             payload=jwt.decode(
                 credentials.credentials,JWT_SECRET,algorithms=[JWT_ALGORITHM],
