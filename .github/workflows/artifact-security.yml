@@ -276,6 +276,53 @@ jobs:
             -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
             "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
             --format json --exit-code 1 --timeout 5m > qualification/api-candidate-audit.json
+      - name: Reconcile current image vulnerability evidence
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Reporting only. The original strict scans remain mandatory.
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+          root=Path('qualification')
+          names=('api-container-audit.json','web-container-audit.json',
+                 'api-candidate-audit.json','web-candidate-audit.json',
+                 'api-filesystem-diagnostic.json')
+          summary={}
+          for name in names:
+              try:
+                  doc=json.loads((root/name).read_text())
+                  if not isinstance(doc,dict) or not isinstance(doc.get('Results'),list) or not doc['Results']:
+                      raise ValueError('Missing scan results')
+                  rows=[]
+                  for result in doc['Results']:
+                      for v in result.get('Vulnerabilities') or []:
+                          if v.get('Severity') not in ('HIGH','CRITICAL'):
+                              raise ValueError('Unexpected severity')
+                          rows.append(dict(id=v['VulnerabilityID'],package=v['PkgName'],
+                              installed=v['InstalledVersion'],fixed=v.get('FixedVersion') or '',
+                              severity=v['Severity'],status=v.get('Status') or '',
+                              target=result.get('Target',''),kind=result.get('Class',''),
+                              path=v.get('PkgPath') or ''))
+                  rows.sort(key=lambda v:tuple(v[k] for k in ('severity','package','id','installed','target','path')))
+                  counts=dict(Counter(v['severity'] for v in rows))
+                  summary[name]=dict(findings=len(rows),severity=counts,
+                      distinct_ids=len({v['id'] for v in rows}),
+                      reported_fix=sum(bool(v['fixed']) for v in rows),
+                      no_reported_fix=sum(not v['fixed'] for v in rows),rows=rows)
+                  print('SCAN_SUMMARY '+json.dumps(dict(file=name,**{k:v for k,v in summary[name].items() if k!='rows'}),sort_keys=True))
+                  # Bounded console evidence; the full report is retained.
+                  for v in rows[:150]:
+                      print('SCAN_FINDING '+json.dumps(dict(file=name,**v),sort_keys=True))
+                  if len(rows)>150:
+                      print('SCAN_FINDINGS_TRUNCATED '+name)
+              except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
+                  summary[name]=dict(error=type(exc).__name__)
+                  print('SCAN_EVIDENCE_INCOMPLETE '+name+' '+type(exc).__name__)
+          (root/'scan-summary.json').write_text(json.dumps(summary,sort_keys=True,indent=2)+'\n')
+          if any('error' in report for report in summary.values()):
+              raise SystemExit('Required scan evidence missing or malformed')
+          PY
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
