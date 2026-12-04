@@ -76,9 +76,19 @@ def make_department_read_app(engine, *, simulation):
 
     app=FastAPI(title='ARANYA departmental read qualification',lifespan=lifespan,
                 docs_url=None,redoc_url=None,openapi_url=None)
-    app.include_router(make_forest_router(read_engine))
-    for factory in (make_asu_sets_router,make_equipment_workspace_router,make_device_health_router):
-        app.include_router(factory(read_engine,simulation=True))
+    routers=[make_forest_router(read_engine)]
+    routers.extend(factory(read_engine,simulation=True) for factory in
+                   (make_asu_sets_router,make_equipment_workspace_router,make_device_health_router))
+    declared=[]
+    for router in routers:
+        for route in router.routes:
+            if not hasattr(route,'path') or not hasattr(route,'methods'):
+                raise RuntimeError('Unexpected nested departmental router')
+            declared.append((route.path,tuple(sorted(route.methods or ()))))
+    if len(declared)!=len(READ_ROUTES) or set(declared)!={(path,('GET',)) for path in READ_ROUTES}:
+        raise RuntimeError('Unexpected department route inventory')
+    for router in routers:
+        app.include_router(router)
 
     @app.get('/health/ready')
     def ready():
@@ -88,7 +98,10 @@ def make_department_read_app(engine, *, simulation):
             return JSONResponse(status_code=503,content={'status':'not_ready'})
         return {'status':'ready'}
 
-    routes={(r.path,tuple(sorted(r.methods or ()))) for r in app.routes}
-    if routes!={(path,('GET',)) for path in READ_ROUTES|{'/health/ready'}}:
+    # Validate the fully assembled public contract without depending on FastAPI's
+    # internal included-router representation. The schema is never served.
+    routes={(path,method.upper()) for path,operations in app.openapi()['paths'].items()
+            for method in operations}
+    if routes!={(path,'GET') for path in READ_ROUTES|{'/health/ready'}}:
         raise RuntimeError('Unexpected department route inventory')
     return app
