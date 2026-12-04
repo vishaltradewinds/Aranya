@@ -124,23 +124,18 @@ def check_login(c, role, tenant, receipt_count):
 
 
 def api_checks(engine, index):
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from .auth import Principal,Role,issue_token
-    from .forest_context import make_forest_router
-    from .asu_sets import make_asu_sets_router
-    from .equipment_workspace import make_equipment_workspace_router
-    from .device_health import make_device_health_router
-    from .schema_readiness import check_database
-    check_database(engine,managed=True)
-    app=FastAPI()
-    app.include_router(make_forest_router(engine))
-    for factory in (make_asu_sets_router,make_equipment_workspace_router,make_device_health_router):
-        app.include_router(factory(engine,simulation=True))
+    from .department_read import make_department_read_app
+    app=make_department_read_app(engine,simulation=True)
     def headers(i):
         return {'Authorization':'Bearer '+issue_token(Principal(USERS[i],TENANTS[i],Role.FOREST_FIELD),expires_minutes=5)}
     prefix='/api/v1/forest/units/'+UNIT
     with TestClient(app) as client:
+        require(client.get('/health/ready').json()=={'status':'ready'},'Department read profile not ready')
+        for path in ('/api/v1/lots','/api/v1/ai/understand','/docs','/openapi.json',prefix+'/observations',prefix+'/dossiers'):
+            require(client.get(path,headers=headers(index)).status_code==404,'Unexpected route mounted')
+            require(client.post(path,headers=headers(index),json={}).status_code==404,'Unexpected mutation route mounted')
         def get(suffix,i,status):
             r=client.get(prefix+suffix,headers=headers(i))
             require(r.status_code==status,'Restricted router status mismatch')
@@ -161,7 +156,7 @@ def api_checks(engine, index):
         for suffix in ('/asu-sets','/equipment-workspace','/device-health'):
             require(get(suffix,1-index,200)['items']==[],'Cross-tenant router disclosure')
         require(client.get(prefix+'/context').status_code==401,'Anonymous access not denied')
-    return 15
+    return 28
 
 
 def probe(engine):
