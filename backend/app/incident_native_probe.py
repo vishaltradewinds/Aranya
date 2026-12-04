@@ -76,5 +76,53 @@ def main():
     require(call(ACTOR,path+'/open-synthetic-incident',200,body)==receipt,'Restored grant changed incident')
     print(json.dumps(dict(synthetic_incident_http_checks=checks,immutable_sql_denials=3,
         committed_incidents=1,three_distinct_actors=True,production_authorized=False),sort_keys=True))
+    # Reuse the same committed incident. Explicit response authority is distinct
+    # from the incident opening grant. All changes belong to this disposable lab.
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_responses')==0,'Response fixture not empty')
+        c.execute(text("INSERT INTO forest_response_grants VALUES (:org,:unit,'reviewer',true)"),p)
+    checks=0
+    path=WILD+'/incidents/'+obs+'/assign-synthetic-response'
+    body=dict(source_digest=digest,assigned_to='field',assignment_kind='SYNTHETIC_FIELD_CHECK',reason='Synthetic field exercise only')
+    call(ACTOR,path,404,body)
+    call('field',path,403,body)
+    call('reviewer',path,404,{**body,'assigned_to':'it'})
+    call('reviewer',path,404,{**body,'assigned_to':'reviewer'})
+    call('reviewer',path,404,{**body,'assigned_to':'absent-field'})
+    call('reviewer',path,409,{**body,'source_digest':'0'*64})
+    result=call('reviewer',path,201,body)
+    require(result['status']=='ASSIGNED_SYNTHETIC' and result['observation_id']==obs
+        and result['assigned_to']=='field' and result['assigned_by']=='reviewer'
+        and result['source_digest']==digest and result['simulated'] is True
+        and all(result[k] is False for k in ('operational_incident','response_authorized','physical_activation_authorized')),
+        'Unexpected response receipt')
+    require(call('reviewer',path,200,body)==result,'Response replay mismatch')
+    call('reviewer',path,409,{**body,'reason':'Changed'})
+    with engine.begin() as c:
+        identity(c)
+        require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_responses')==1,'Duplicate response')
+        require(scalar(c,"SELECT count(*) FROM wildfire_synthetic_responses r JOIN wildfire_synthetic_incidents i USING (observation_id,organization_id,unit_id,source_digest) WHERE r.assigned_by<>r.assigned_to AND r.simulated")==1,'Response source binding mismatch')
+        for statement in ('UPDATE wildfire_synthetic_responses SET reason=reason','DELETE FROM wildfire_synthetic_responses','TRUNCATE wildfire_synthetic_responses'):
+            expect_sqlstate(c,statement,'23514')
+        c.execute(text("UPDATE forest_response_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id='reviewer'"),p)
+    try:
+        call('reviewer',path,404,body)
+    finally:
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE forest_response_grants SET active=true WHERE organization_id=:org AND unit_id=:unit AND user_id='reviewer'"),p)
+    with engine.begin() as c:
+        identity(c)
+        c.execute(text("UPDATE forest_context_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id='field'"),p)
+    try:
+        call('reviewer',path,404,body)
+    finally:
+        with engine.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE forest_context_grants SET active=true WHERE organization_id=:org AND unit_id=:unit AND user_id='field'"),p)
+    require(call('reviewer',path,200,body)==result,'Restored authority changed response')
+    print(json.dumps(dict(synthetic_response_http_checks=checks,immutable_response_sql_denials=3,
+        committed_responses=1,production_authorized=False),sort_keys=True))
 
 if __name__=='__main__':main()
