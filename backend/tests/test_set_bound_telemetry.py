@@ -152,3 +152,27 @@ def test_rebuilt_sqlite_constraints_preserved(multi):
                 c.execute(text(statement))
     with engine.connect() as c:
         assert c.execute(text('SELECT count(*) FROM virtual_signed_events')).scalar_one()==5
+
+
+def test_migration_refuses_unexpected_unnamed_check_before_rebuild(system):
+    """An undocumented legacy CHECK must not disappear during a SQLite rebuild."""
+    engine, legacy, old_keys, field, _ = system
+    transmit(legacy, old_keys, field)
+    migrate(engine, '0008_asu_sets')
+    with engine.begin() as c:
+        c.exec_driver_sql(
+            'ALTER TABLE virtual_device_keys ADD COLUMN extra INTEGER CHECK (extra >= 0)')
+        checks = inspect(c).get_check_constraints('virtual_device_keys')
+        assert any(row['name'] is None and row['sqltext'] == 'extra >= 0' for row in checks)
+        keys = c.execute(text('SELECT * FROM virtual_device_keys ORDER BY id')).all()
+        receipts = c.execute(text(
+            'SELECT * FROM virtual_signed_events ORDER BY key_id,run,sequence')).all()
+        assert receipts
+    with pytest.raises(RuntimeError, match='Unexpected unnamed device CHECK'):
+        migrate(engine, '0009_set_device_binding')
+    with engine.connect() as c:
+        assert c.execute(text('SELECT * FROM virtual_device_keys ORDER BY id')).all() == keys
+        assert c.execute(text(
+            'SELECT * FROM virtual_signed_events ORDER BY key_id,run,sequence')).all() == receipts
+        assert 'set_id' not in {row['name'] for row in inspect(c).get_columns('virtual_device_keys')}
+        assert not c.exec_driver_sql('PRAGMA foreign_key_check').first()
