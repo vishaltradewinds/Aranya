@@ -276,6 +276,42 @@ jobs:
             -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
             "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
             --format json --exit-code 1 --timeout 5m > qualification/api-candidate-audit.json
+      - name: Inspect upstream frontend base refresh (diagnostic only)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Discover upstream digest without executing or promoting the image.
+          tag=gcr.io/distroless/nodejs22-debian13:nonroot
+          previous=sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
+          docker pull --platform linux/amd64 "$tag"
+          current=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
+          case "$current" in
+            gcr.io/distroless/nodejs22-debian13@sha256:*) ;;
+            *) echo 'Unexpected upstream repository identity'; exit 1 ;;
+          esac
+          printf '%s\n' "$current" > qualification/web-upstream-base.txt
+          if [ "$(printf '%s' "$current" | cut -d@ -f2)" = "$previous" ]; then
+            printf 'UNCHANGED_PINNED_DIGEST\n' | tee qualification/web-upstream-status.txt
+          else
+            printf 'NEW_DIGEST_UNVERIFIED_DIAGNOSTIC_ONLY\n' | tee qualification/web-upstream-status.txt
+            docker save "$tag" -o "$RUNNER_TEMP/aranya-web-upstream.tar"
+            scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+            docker run --rm -v "$RUNNER_TEMP/aranya-web-upstream.tar:/image.tar:ro" \
+              -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+              "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+              --format json --exit-code 0 --timeout 5m > qualification/web-upstream-base-audit.json
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            doc=json.loads(Path('qualification/web-upstream-base-audit.json').read_text())
+            assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
+            rows=[dict(id=v['VulnerabilityID'],package=v['PkgName'],version=v['InstalledVersion'],
+                       severity=v['Severity'],fixed=v.get('FixedVersion',''))
+                  for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
+            print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
+                  diagnostic_only=True,signature_verified=False),sort_keys=True))
+            PY
+          fi
       - name: Reconcile current image vulnerability evidence
         if: always() && steps.inventory.outcome == 'success'
         run: |
