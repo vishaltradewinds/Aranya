@@ -48,18 +48,22 @@ jobs:
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
           grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
+      - name: Native non-root API and frontend execution
+        run: |
+          docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
+          docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
       - name: Install disposable broker acceptance dependencies
         run: |
           docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
       - name: Native TLS MQTT device provisioning, telemetry and review journey
-        run: docker compose -f compose.lab.yml exec -T api python -m app.lab_demo --mqtt
+        run: docker compose -f compose.lab.yml exec -T -u 0 api python -m app.lab_demo --mqtt
       - name: Native database tenant privilege and grant locking acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
       - name: Native evidence mutation protection and rollback
         run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
       - name: Actual restricted database login and read-router acceptance
         run: |
-          docker compose -f compose.lab.yml exec -T api python -m pip install --no-cache-dir httpx==0.28.1
+          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
           docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
       - name: Native synthetic satellite evidence acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.fsi_acceptance
