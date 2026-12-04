@@ -45,6 +45,35 @@ class ObservationIn(BaseModel):
 def make_observation_router(engine, *, simulation: bool):
     router = APIRouter(prefix="/api/v1/wildfire", tags=["wildfire-observations"])
 
+    @router.get("/units/{unit_id}/observations")
+    def own_history(response: Response,
+                    unit_id: str = Path(min_length=1, max_length=40),
+                    principal: Principal = Depends(current_forest_principal)):
+        response.headers["Cache-Control"] = "no-store"
+        if not simulation or not role_permits(principal.role, 'observation:submit'):
+            raise HTTPException(403, "Synthetic observation history not permitted")
+        params = dict(org=principal.organization_id, unit=unit_id,
+                      actor=principal.user_id, role=principal.role.value)
+        with engine.begin() as connection:
+            if connection.dialect.name == "postgresql":
+                query = _AUTHORITY + " FOR SHARE OF a,g,f,o,u"
+            elif connection.dialect.name == "sqlite":
+                connection.exec_driver_sql("BEGIN")
+                query = _AUTHORITY
+            else:
+                raise HTTPException(503, "Unsupported database")
+            if connection.execute(text(query), params).first() is None:
+                raise HTTPException(404, "Submission context not found")
+            rows = connection.execute(text("""
+                SELECT id, client_event_id, kind, observed_at, received_at, note, payload_sha256
+                FROM wildfire_observations
+                WHERE organization_id=:org AND unit_id=:unit AND submitted_by=:actor
+                  AND simulated=true AND client_event_id NOT LIKE 'signed:%'
+                ORDER BY received_at DESC,id DESC LIMIT 101
+            """), params).mappings().all()
+        return dict(unit_id=unit_id, items=[dict(r) for r in rows[:100]],
+                    has_more=len(rows)>100, simulated=True, operational_incident=False)
+
     @router.post("/units/{unit_id}/observations", status_code=201)
     def submit(payload: ObservationIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
