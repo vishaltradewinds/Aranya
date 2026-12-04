@@ -3,7 +3,7 @@ from app.runtime_config import load_runtime
 
 
 def managed():
-    return {"ARANYA_ENV": "production", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid"}
+    return {"ARANYA_ENV": "production", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid"}
 
 
 def test_development_defaults():
@@ -81,3 +81,24 @@ def test_production_application_import_refuses_startup():
     assert result.returncode!=0
     assert "Production release HOLD" in result.stderr
     assert "user:dummy" not in result.stderr
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda s:s.split("?")[0],
+    lambda s:s.replace("verify-full","require"),
+    lambda s:s.replace("verify-full","verify-ca"),
+    lambda s:s.replace("verify-full","disable"),
+    lambda s:s.replace("/run/secrets/db-ca.pem","relative.pem"),
+    lambda s:s.replace("/run/secrets/db-ca.pem","/run/../tmp/ca.pem"),
+    lambda s:s.replace("gssencmode=disable","gssencmode=prefer"),
+    lambda s:s.replace("connect_timeout=5","connect_timeout=0"),
+    lambda s:s+"&hostaddr=127.0.0.1",
+    lambda s:s+"&service=other",
+    lambda s:s+"&sslmode=disable",
+    lambda s:s.replace("user:dummy@",""),
+])
+def test_managed_tls_rejects_unsafe_parameters(mutation):
+    env=managed()
+    env["DATABASE_URL"]=mutation(env["DATABASE_URL"])
+    with pytest.raises(RuntimeError,match="verified database TLS"):
+        load_runtime(env)
