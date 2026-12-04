@@ -151,3 +151,23 @@ ACLs are deliberately omitted from the restore, and the test does not cover
 point-in-time recovery, off-site encrypted backup storage, credential recovery,
 concurrent writes, actual disaster recovery objectives, or a large dataset.
 Native CI must pass before claiming successful restoration.
+
+
+## I6 — production qualification gate, 4 December 2026
+
+Verified integrated simulation baseline: [af7cf71](https://github.com/vishaltradewinds/Aranya/commit/af7cf7176aa59ca34df5627ea4eb9775597dffc8), [CI](https://github.com/vishaltradewinds/Aranya/actions/runs/47292123374) 1,020 passed (one warning), frontend passed; [native acceptance](https://github.com/vishaltradewinds/Aranya/actions/runs/47292123384) complete including restricted logins, task contention, 30 scoped restore manifests, 22 protected triggers and browser workflows. The old I5 counts describe an earlier revision, not the current inventory. Current migration head: 0018_advisory_tasks.
+
+Production remains blocked. `load_runtime` validates configuration, not release authority. `require_release_authority` now refuses production application construction, startup and readiness. There is no environment-variable override. Removal requires a reviewed change with independent release evidence. Development, test and staging qualification remain available under their existing configuration rules; staging is not a production surrogate and the integrated lab is explicitly test-only.
+
+| Qualification item | Observed boundary / required work |
+|---|---|
+| Application routing | main.py mounts legacy commercial routers and lot/audit endpoints as well as the forest context/observation routes; the complete forest workflow is currently simulation-only. Explicit deployment-domain separation and negative route inventory tests are required. Do not expose the combined application as an authorized Forest Department production service. |
+| Commercial authorization | get_lot and get_audit in main.py use role permission checks but do not themselves demonstrate entity/tenant ownership enforcement. Other commercial read/write paths require a full separate authorization audit; keep them outside departmental deployment. |
+| Database identity | schema_readiness.check_runtime_role checks login, flags, memberships, DDL and ownership. It does not establish a table/column privilege allowlist, tenant RLS, policy correctness or trusted actor binding. Do not infer those properties from startup success. |
+| Scoped reads | Native direct-login prototypes demonstrate restricted access, but the full API remains owner-connected in the disposable lab. Qualify a dedicated department-only read profile with exact actor/unit/set scope and direct SQL negative checks. |
+| Writes and locks | Dossier, signed measurement, observation, gateway and advisory mediation have separate disposable probes. Establish permanent non-owner profile(s), source-attestation rules, explicit row-lock privileges, independent verification and revocation race acceptance before any deployment. |
+| Transport and secrets | Managed settings require explicit PostgreSQL and HTTPS web origins but do not enforce verified database TLS or certificate identity. Qualify TLS trust roots, secret rotation, log redaction, ingress and egress; no production credential is available or requested here. |
+| Recovery | Native logical restore passed, omitting ACL/ownership. Qualify restoration of roles/policies, encrypted backups, RPO/RTO and recovery from compromised credentials on disposable infrastructure. |
+| Container and dependencies | Current Dockerfile does not specify a non-root runtime user or immutable image digest; qualify non-root execution, filesystem boundaries, SBOM, vulnerability and dependency review before release. |
+
+Acceptance order: (1) explicit departmental route boundary and tested deny-by-default profile, (2) native non-owner actor-scoped read/write/lock profiles and current grants, (3) managed TLS, container and recovery qualification, (4) independent security/privacy/accessibility and statutory review with scientific/physical validation as applicable, (5) authorized release. Do not convert laboratory passes into production evidence. No live database, credentials, spending or deployment touched.
