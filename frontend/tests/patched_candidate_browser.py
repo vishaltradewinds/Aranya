@@ -53,6 +53,43 @@ def run(page, tokens):
         stage = 'disconnect and scope cleanup'
         disconnected(page)
         assert_no_token_storage(page,tokens)
+        stage = 'field cannot obtain reviewer authority by changing view'
+        connected(page,tokens['field'],'review')
+        expect(page.get_by_text('Dossier workspace unavailable or not granted.',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='Ready for assessment')).to_have_count(0)
+        expect(page.get_by_role('button',name='Support synthetic signal')).to_have_count(0)
+        disconnected(page)
+        stage = 'reviewer scoped spatial evidence'
+        connected(page,tokens['reviewer'],'review')
+        expect(page.get_by_text('Synthetic ASU-01 (asu-01) — x: 25, y: 60',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
+        disconnected(page)
+        stage = 'IT lacks wildfire lifecycle grants'
+        connected(page,tokens['it'],'lifecycle')
+        expect(page.get_by_text('Lifecycle unavailable. No zero-count assumption.',exact=True)).to_be_visible()
+        expect(page.locator('[data-lifecycle-action]')).to_have_count(0)
+        disconnected(page)
+        stage = 'IT device revocation and permission boundary'
+        connected(page,tokens['it'],'equipment')
+        expect(page.locator('[data-readiness-dossiers]').get_by_text('Not requested in equipment mode.',exact=True)).to_be_visible()
+        expect(page.get_by_role('button',name='View measurements')).to_have_count(0)
+        expect(page.get_by_role('button',name='Review synthetic approval')).to_have_count(0)
+        device(page,'weather-01').get_by_role('button',name='Review revocation').click()
+        expect(page.get_by_role('heading',name='Confirm terminal revocation')).to_be_visible()
+        page.get_by_role('button',name='Confirm revocation',exact=True).click()
+        expect(page.get_by_text('Synthetic device decision recorded',exact=True)).to_be_visible()
+        expect(device(page,'weather-01').get_by_text('Credential: REVOKED',exact=True)).to_be_visible()
+        disconnected(page)
+        stage = 'historical evidence preserved after revocation'
+        connected(page,tokens['field'],'field')
+        panel=page.get_by_role('region',name='Scoped equipment and measurements')
+        device(page,'weather-01').get_by_role('button',name='View measurements',exact=True).click()
+        panel.get_by_label('Telemetry run identifier',exact=True).fill('acceptance')
+        panel.get_by_role('button',name='Load verified page',exact=True).click()
+        expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
+        disconnected(page)
+        assert_no_token_storage(page,tokens)
     except Exception:
         raise RuntimeError('Patched candidate browser acceptance failed at: '+stage) from None
 
@@ -65,6 +102,6 @@ if __name__=='__main__':
             page.set_default_timeout(15000)
             expect.set_options(timeout=15000)
             run(page,tokens)
-            print('PATCHED_FRONTEND_BROWSER_ACCEPTANCE_PASSED: field scope, denial, measurement, cleanup; synthetic only')
+            print('PATCHED_FRONTEND_BROWSER_ACCEPTANCE_PASSED: field, reviewer, IT, denial, revocation, historical evidence, cleanup; synthetic only')
         finally:
             browser.close()
