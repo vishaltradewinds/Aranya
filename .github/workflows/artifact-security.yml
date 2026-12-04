@@ -71,8 +71,9 @@ jobs:
         if: always() && steps.inventory.outcome == 'success'
         run: |
           for image in api web; do
-            docker run --rm --entrypoint dpkg-query "aranya-$image-qualification" -W -f='\${Package}\t\${Version}\t\${Architecture}\n' > "qualification/$image-os-packages.tsv"
+            docker run --rm --entrypoint dpkg-query "aranya-$image-qualification" -W -f='${Package}\t${Version}\t${Architecture}\n' > "qualification/$image-os-packages.tsv"
             test -s "qualification/$image-os-packages.tsv"
+            grep -q '^libc6' "qualification/$image-os-packages.tsv"
           done
       - name: Scan container OS and application vulnerabilities
         if: always() && steps.inventory.outcome == 'success'
@@ -94,6 +95,12 @@ jobs:
             rm -f "$RUNNER_TEMP/aranya-$image.tar"
           done
           test "$failed" = 0
+      - name: Bind qualification evidence to image identities
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          cd qualification
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - name: Retain qualification evidence
         if: always()
         uses: actions/upload-artifact@v4
