@@ -10,7 +10,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 
-type Mode = "field" | "review" | "equipment"
+type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = { id: string; name: string; kind: string }
 type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
@@ -19,6 +19,13 @@ type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_i
 type ManualObservation = Observation & { client_event_id: string; received_at: string }
 type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean}
 type Session = { token: string; unit: string; mode: Mode }
+const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candidate",INCIDENT_OPENED:"Incident opened",RESPONSE_ASSIGNED:"Response assigned",EXECUTION_DECLARED:"Execution declared",EXECUTION_INCOMPLETE:"Execution incomplete — closure blocked",CLOSED:"Independently closed",RECOVERY_ASSESSMENT_DECLARED:"Recovery assessment declared"}
+const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
+type LifecycleRow={observation_id:string;kind:string;observed_at:string;stage:string;next_action:string|null;source_digest:string;execution_digest:string|null;assessment_kind:string|null}
+type LifecycleSnapshot=Queue<LifecycleRow>&{unit_id:string;operational_incident:boolean;response_authorized:boolean;physical_activation_authorized:boolean;ecological_outcome_verified:boolean}
+function validLifecycle(data:LifecycleSnapshot,unit:string):boolean{
+  return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||Object.prototype.hasOwnProperty.call(lifecycleActions,r.next_action))&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&(r.execution_digest===null||(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)))&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
+}
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
 type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
 type Continuity = { basis: string; visible_device_count: number; partial_scope: boolean; reception_counts: Record<string,number>; state: string; physical_health_verified: boolean; operational_readiness_verified: boolean }
@@ -106,6 +113,7 @@ export default function ForestWorkspace() {
   const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
   const [observations, setObservations] = useState<Queue<Observation> | null>(null)
   const [candidateHistory,setCandidateHistory]=useState<CandidateHistory|null>(null)
+  const [incidentLifecycle,setIncidentLifecycle]=useState<LifecycleSnapshot|null>(null)
   const [manualHistory,setManualHistory]=useState<ManualHistory|null>(null)
   const [eventRef,setEventRef]=useState("")
   const [eventKind,setEventKind]=useState("SMOKE")
@@ -128,7 +136,15 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    if(s.mode==="lifecycle"){
+      try{
+        const data=await call<LifecycleSnapshot>(s,wildPath(s)+"/incident-lifecycle")
+        if(!validLifecycle(data,s.unit))throw new Error("Unexpected lifecycle scope")
+        setIncidentLifecycle(data)
+      }catch{setErrors(e=>[...e,"Incident lifecycle unavailable or not granted."])}
+      return
+    }
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -256,7 +272,7 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
-    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
     // This is local logout, not revocation of a separately issued bearer token.
@@ -268,11 +284,21 @@ export default function ForestWorkspace() {
       <h2>Connect to authorised lab workspace</h2>
       <label>Unit identifier<input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} disabled={busy}/></label>
       <label>Lab access token<input id="forest-lab-token" required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} disabled={busy}/></label>
-      <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option><option value="equipment">Equipment status / IT</option></select></label>
+      <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option><option value="equipment">Equipment status / IT</option><option value="lifecycle">Wildfire lifecycle</option></select></label>
       <p>Use an existing scoped test identity. No token is stored in browser storage. Access is checked by the API.</p>
       <button disabled={busy || !token.trim() || !unit.trim()}>{busy ? "Connecting…" : "Connect"}</button>
     </form> : <>
-      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : session.mode==="lifecycle" ? "Wildfire lifecycle" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      {session.mode==="lifecycle"?<section className={styles.panel} data-incident-lifecycle="true"><h2>Synthetic wildfire lifecycle</h2>
+        <p>Read-only, jurisdiction-scoped exercise records. No live dispatch, suppression or ecological outcome verified.</p>
+        {incidentLifecycle?<><p>{incidentLifecycle.items.length}{incidentLifecycle.has_more?"+":""} scoped records shown</p>
+          {incidentLifecycle.items.map(r=><article className={styles.record} key={r.observation_id} data-lifecycle-observation={r.observation_id}>
+            <strong>{r.kind} — {lifecycleStages[r.stage]}</strong><p>Observed: {r.observed_at}</p>
+            <p>Reference: <code>{r.observation_id}</code></p><p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p>
+            {r.assessment_kind&&<p>Assessment requirement: {r.assessment_kind.replaceAll("_"," ").toLowerCase()}</p>}
+            <p>Next eligible action: {r.next_action?lifecycleActions[r.next_action]:"None available to this actor"}</p>
+          </article>)}</>:<p>Lifecycle unavailable. No zero-count assumption.</p>}
+      </section>:<>
       <ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/>
       <section className={styles.panel} aria-label="Synthetic equipment reception status">
         <h2>ASU equipment reception</h2>
@@ -338,6 +364,7 @@ export default function ForestWorkspace() {
             <p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p></article>)}</>:<p>Candidate handoff unavailable. No zero-count assumption.</p>}
       </section>}
       </div>}
+      </>}
     </>}
     <div aria-live="polite" className={styles.messages}>{busy && <p>Processing request…</p>}{notice && <p>{notice}</p>}{errors.map((e,i)=><p key={i}>{e}</p>)}</div>
   </main>
