@@ -64,7 +64,7 @@ def main():
         identity(c)
         require(scalar(c,'SELECT count(*) FROM wildfire_synthetic_incidents')==1,'Duplicate incident record')
         require(scalar(c,"SELECT count(*) FROM wildfire_synthetic_incidents i JOIN wildfire_observations o ON i.observation_id=o.id AND i.source_digest=o.payload_sha256 JOIN wildfire_review_decisions d ON i.observation_id=d.observation_id AND i.source_digest=d.source_digest WHERE i.opened_by<>o.submitted_by AND i.opened_by<>d.reviewed_by AND o.submitted_by<>d.reviewed_by")==1,'Source binding mismatch')
-        for statement in ('UPDATE wildfire_synthetic_incidents SET reason=reason','DELETE FROM wildfire_synthetic_incidents','TRUNCATE wildfire_synthetic_incidents'):
+        for statement in ('UPDATE wildfire_synthetic_incidents SET reason=reason','DELETE FROM wildfire_synthetic_incidents','TRUNCATE wildfire_synthetic_incidents,wildfire_synthetic_responses'):
             expect_sqlstate(c,statement,'23514')
         c.execute(text('UPDATE forest_incident_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor'),p)
     try:
