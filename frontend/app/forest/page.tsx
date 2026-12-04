@@ -242,10 +242,10 @@ export default function ForestWorkspace() {
         </> : <p>Equipment status unavailable. No health assumption.</p>}
       </section>
       <SpatialPanel data={spatial}/>
-      {session.mode === "review" && spatial && <SpecialistPanel key={workspaceVersion} items={spatial.items} busy={busy} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
-      <EquipmentPanel key={workspaceVersion} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
-      <GatewayPanel key={workspaceVersion} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
-      {session.mode === "field" && dossiers && <PlanningPanel key={workspaceVersion} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
+      {session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} items={spatial.items} busy={busy} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
+      <EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
+      <GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
+      {session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
