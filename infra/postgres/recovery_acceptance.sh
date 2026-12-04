@@ -53,6 +53,9 @@ query "$DST" 'DO $$ BEGIN TRUNCATE public.forest_advisory_task_events; RAISE EXC
 [ "$(query "$DST" "SELECT count(*) FROM public.wildfire_synthetic_incidents i JOIN public.wildfire_observations o ON (i.observation_id,i.organization_id,i.unit_id,i.source_digest,i.submitted_by)=(o.id,o.organization_id,o.unit_id,o.payload_sha256,o.submitted_by) JOIN public.wildfire_review_decisions d ON (i.observation_id,i.source_digest,i.reviewed_by,i.review_decision)=(d.observation_id,d.source_digest,d.reviewed_by,d.decision) WHERE i.simulated AND i.opened_by<>i.reviewed_by AND i.opened_by<>i.submitted_by AND i.reviewed_by<>i.submitted_by")" = 1 ]
 query "$DST" 'DO $$ BEGIN UPDATE public.wildfire_synthetic_incidents SET reason=reason; RAISE EXCEPTION '\''Missing incident update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 query "$DST" 'DO $$ BEGIN TRUNCATE public.wildfire_synthetic_incidents,public.wildfire_synthetic_responses; RAISE EXCEPTION '\''Missing incident truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+[ "$(query "$DST" "SELECT count(*) FROM public.wildfire_synthetic_responses r JOIN public.wildfire_synthetic_incidents i USING (observation_id,organization_id,unit_id,source_digest) WHERE r.assigned_by<>r.assigned_to AND r.simulated")" = 1 ]
+query "$DST" 'DO $$ BEGIN UPDATE public.wildfire_synthetic_responses SET reason=reason; RAISE EXCEPTION '\''Missing response update protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
+query "$DST" 'DO $$ BEGIN TRUNCATE public.wildfire_synthetic_responses; RAISE EXCEPTION '\''Missing response truncate protection'\''; EXCEPTION WHEN check_violation THEN NULL; END $$' >/dev/null
 manifest "$DST" > "$work/restored.after"
 manifest "$SRC" > "$work/source.after"
 cmp -s "$work/source.before" "$work/restored.after"
