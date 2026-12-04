@@ -223,6 +223,11 @@ def main():
             c.execute(text('INSERT INTO forest_context_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
         for user in (scientist,closer):
             c.execute(text('INSERT INTO forest_recovery_grants VALUES (:org,:unit,:actor,true)'),{**p,'actor':user})
+    from .recovery_write_probe import probe as probe_recovery_write
+    try:
+        print(json.dumps(probe_recovery_write(engine,obs),sort_keys=True))
+    except Exception:
+        raise RuntimeError('Restricted recovery mediation acceptance failed') from None
     for user in (scientist,second):
         tokens[user]=issue_token(Principal(user,ORG,Role.FOREST_SCIENCE),expires_minutes=5)
     checks=0
