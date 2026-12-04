@@ -1,6 +1,7 @@
 """Fail-closed deployment settings; no I/O or credentials in error messages."""
 from dataclasses import dataclass, field
 from typing import Mapping
+from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -51,6 +52,18 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
     if managed:
         if parsed.drivername != "postgresql+psycopg" or not parsed.database or not parsed.host:
             raise RuntimeError("Managed runtime requires explicit PostgreSQL psycopg URL")
+        # Closed libpq parameter vocabulary: no URL service, hostaddr, options
+        # or alternate endpoint override. Explicit TLS and GSS choices prevent
+        # opportunistic plaintext or GSS transport in the managed profile.
+        q=parsed.query
+        root=q.get("sslrootcert")
+        if (not parsed.username or not parsed.password or parsed.host.startswith("/")
+                or "," in parsed.host or set(q)!={"sslmode","sslrootcert","gssencmode","connect_timeout"}
+                or q.get("sslmode")!="verify-full" or q.get("gssencmode")!="disable"
+                or not isinstance(root,str) or not PurePosixPath(root).is_absolute()
+                or ".." in PurePosixPath(root).parts
+                or q.get("connect_timeout") not in ("3","5","10")):
+            raise RuntimeError("Managed runtime requires explicit verified database TLS")
         if create:
             raise RuntimeError("Managed runtime forbids schema bootstrap")
         if len(env.get("ARANYA_JWT_SECRET", "").encode()) < 32:
