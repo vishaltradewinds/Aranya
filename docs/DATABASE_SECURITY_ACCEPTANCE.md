@@ -186,3 +186,18 @@ The file must be provisioned by the authorized operator and readable by the runt
 The API image defaults to numeric UID/GID 10001. Application files and packages remain root-owned. The frontend lab image already uses a non-root user. Native CI checks the API UID/GID and code-directory writability and the frontend UID. Root is explicitly retained only for disposable CI package setup and the local broker fixture that changes ownership of private temporary files; these commands are not production runtime behavior. If using the image in development with SQLite, supply an explicit writable database path outside the source tree, for example a private mounted data directory owned by UID 10001; default relative SQLite is not suitable for the non-root image. Managed PostgreSQL migrations continue to use their separately authorized database identity; non-root OS execution alone does not establish database least privilege.
 
 Latest configuration tests and non-root integrated native run are required before claims of success for this increment. Production HOLD, independent security, scientific/field and governmental approval gates remain in force.
+
+
+## I8 — image qualification reconciliation (4 December 2026)
+
+Same-head baseline f216456: [CI](https://github.com/vishaltradewinds/Aranya/actions/runs/47301554659) 1,038 passed, one warning, frontend success. [Image qualification](https://github.com/vishaltradewinds/Aranya/actions/runs/47301554718) dependency drift, installed Python/npm vulnerability checks, OS inventory, SBOM generation, and retained checksums passed; strict original-image and candidate image vulnerability gates failed. Artifact 15825585155 was downloaded and all listed SHA-256 checksums independently verified.
+
+| Image / artifact | HIGH | CRITICAL | Interpretation |
+|---|---:|---:|---|
+| Current backend | 48 | 0 | 47 OS package findings without reported fixes; one disputed setuptools 70.3.0 finding (CVE-2025-47273) |
+| Current frontend | 16 | 1 | 17 OS package findings without reported vendor fixes |
+| Isolated distroless frontend | 2 | 0 | Two libssl3t64 findings with reported fix 3.5.10-1~deb13u1 |
+
+These counts are package/finding instances, not distinct CVEs. Current image CycloneDX component counts: backend 162; frontend 134. Actual backend filesystem search and importlib.metadata report only setuptools 84.2.1 at /usr/local/lib/python3.11/site-packages. Trivy's image SBOM lists both 70.3.0 (no FilePath) and 84.2.1 (explicit METADATA path); image scan warns about third-party SBOM accuracy. This discrepancy is not resolved by the filesystem evidence alone. Retain original scan and require a separate merged-filesystem diagnostic scan, comparing exact CVE/package/version tuples. Do not exempt, suppress, or replace the required original scan.
+
+The isolated candidate is Node v22.23.5, UID 65532, distroless Node 22 Debian 13 base digest sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee. Offline synthetic /forest smoke passed; no complete browser/API integration on candidate. Candidate scan is not clean. Prefer an upstream rebuilt base with the vendor-patched OpenSSL package; do not falsify package metadata or substitute unverified copied libraries. Requalify the complete runtime and exact image, including TLS, browser, recovery, application inventories and scanner evidence, before promotion. Candidate remains outside the existing lab runtime. No production resources touched. Current production HOLD is mandatory.
