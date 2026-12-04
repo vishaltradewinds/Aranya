@@ -69,3 +69,14 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
         if mode == "staging" and not simulation:
             raise RuntimeError("Staging must remain simulation-only")
     return RuntimeConfig(mode, url, simulation, create, lab)
+
+
+def require_release_authority(runtime: RuntimeConfig) -> None:
+    """Current engineering release gate, not an environment-variable bypass.
+
+    Integrated lab acceptance does not establish a production security profile,
+    approved statutory authority or release approval. Remove this gate only via
+    a reviewed change carrying the applicable independent acceptance evidence.
+    """
+    if runtime.environment == "production":
+        raise RuntimeError("Production release HOLD: independent qualification required")
