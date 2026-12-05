@@ -2,7 +2,7 @@
 
 Temporary actor-bound RLS on the disposable combined lab only. No permanent
 policy installation, reviewer login, write mediation or production profile.
-Run after commercial_native_probe and all departmental/recovery probes.
+Run after commercial_native_probe in a clean disposable commercial lab.
 """
 import json
 from secrets import token_hex
@@ -189,7 +189,17 @@ def main():
     passwords = {role: token_hex(32) for role in ACTORS}
     try:
         setup(engine, passwords)
-    except Exception:
+    except Exception as exc:
+        # Do not expose SQL, parameter values or ephemeral role passwords.
+        from pathlib import Path
+        from traceback import extract_tb
+        import re
+        state = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        print(json.dumps({"commercial_read_setup_failure_type": type(exc).__name__,
+                          "frames": [f"{x.name}:{x.lineno}" for x in extract_tb(exc.__traceback__)
+                                     if Path(x.filename).name == "commercial_read_login_probe.py"],
+                          "sqlstate": state if isinstance(state, str) and re.fullmatch("[0-9A-Z]{5}", state)
+                          else None}), flush=True)
         raise RuntimeError("Temporary commercial read role setup failed") from None
     checks = 0
     try:
