@@ -232,3 +232,69 @@ def test_mass_missing_bound_measurement_is_held():
     p,c=mass_fixture(policy_changes={"measurement_id":"absent"})
     r=evaluate_mass(p,c,expected_criteria_digest=digest(c))
     assert r["state"]=="HOLD" and r["reason_codes"]==["BOUND_MEASUREMENT_UNAVAILABLE"]
+
+
+from app.commercial_measurement_source import evaluate_signed_mass,sign_measurement,CONTRACT as SOURCE_CONTRACT
+
+def signed_mass_fixture(changes=None,policy_changes=None):
+    p,c=mass_fixture(changes)
+    key=Ed25519PrivateKey.generate()
+    raw=base64.b64decode(p["evidence"][0]["payload_b64"])
+    policy={"contract":SOURCE_CONTRACT,"synthetic":True,"key_id":"source-1",
+        "public_key_hex":key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex(),
+        **{k:c[k] for k in ("organization_id","task_id","observer_id","observer_org_id","instrument_id","calibration_ref")},
+        "calibration_record_digest":"a"*64,"key_valid_from":100,"key_valid_until":300,
+        "calibration_valid_from":100,"calibration_valid_until":200,
+        "range_min_kg":"0","range_max_kg":"5","max_uncertainty_kg":"0.020","revoked":False}
+    policy.update(policy_changes or {})
+    proof=sign_measurement(raw,key_id="source-1",event_id="b"*64,private_key=key)
+    return p,c,proof,policy
+
+def signed_mass(p,c,proof,policy,**kw):
+    return evaluate_signed_mass(p,c,proof,policy,expected_criteria_digest=digest(c),
+        expected_policy_digest=kw.get("pin",digest(policy)),expected_event_id=kw.get("event","b"*64),now=kw.get("now",175))
+
+def test_signed_mass_source_is_not_calibration_or_physical_certification():
+    p,c,proof,policy=signed_mass_fixture()
+    r=signed_mass(p,c,proof,policy)
+    assert r["state"]=="SYNTHETIC_SIGNED_CRITERIA_MATCH" and r["source_signature_verified"]
+    assert not any(r[k] for k in ("source_provenance_verified","observer_authority_verified",
+        "instrument_calibration_verified","calibration_record_authenticity_verified",
+        "physical_outcome_verified","event_consumed","payable","production_authorized"))
+    assert signed_mass(p,c,proof,policy)==r  # stateless repeat verification, no replay ledger
+
+@pytest.mark.parametrize("change",[
+    {"revoked":True},{"key_id":"other"},{"public_key_hex":"00"*32},
+    {"instrument_id":"other"},{"observer_id":"other"},{"observer_org_id":"a"},
+    {"organization_id":"foreign"},{"task_id":"foreign"},{"calibration_ref":"other"},
+    {"key_valid_until":175},{"synthetic":False},{"calibration_record_digest":"bad"},
+])
+def test_signed_mass_rejects_untrusted_source_policy(change):
+    p,c,proof,policy=signed_mass_fixture(policy_changes=change)
+    with pytest.raises(ValueError):
+        signed_mass(p,c,proof,policy)
+
+@pytest.mark.parametrize("change,reason",[
+    ({"calibration_valid_until":150},"CALIBRATION_WINDOW_NOT_QUALIFIED"),
+    ({"range_max_kg":"3"},"INSTRUMENT_RANGE_NOT_QUALIFIED"),
+    ({"max_uncertainty_kg":"0.005"},"INSTRUMENT_UNCERTAINTY_NOT_QUALIFIED"),
+    ({"key_valid_from":151},"SOURCE_MEASUREMENT_NOT_QUALIFIED"),
+])
+def test_signed_mass_policy_holds_unqualified_measurement(change,reason):
+    p,c,proof,policy=signed_mass_fixture(policy_changes=change)
+    r=signed_mass(p,c,proof,policy)
+    assert r["state"]=="HOLD" and reason in r["reason_codes"]
+
+def test_signed_mass_rejects_proof_and_policy_substitution():
+    p,c,proof,policy=signed_mass_fixture()
+    for bad in ({**proof,"signature_hex":"0"*128},{**proof,"event_id":"c"*64},
+                {**proof,"key_id":"forged"}):
+        with pytest.raises(ValueError):
+            signed_mass(p,c,bad,policy)
+    with pytest.raises(ValueError):
+        signed_mass(p,c,proof,policy,event="c"*64)
+    with pytest.raises(ValueError):
+        signed_mass(p,c,proof,policy,pin="0"*64)
+    altered,criteria=mass_fixture({"gross_kg":"3.001"})
+    with pytest.raises(ValueError):
+        signed_mass(altered,criteria,proof,policy)
