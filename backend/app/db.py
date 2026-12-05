@@ -191,6 +191,24 @@ class CommercialLotReviewGrant(Base):
     active:Mapped[bool]=mapped_column(Boolean,nullable=False,server_default=false())
     authority_ref:Mapped[str]=mapped_column(String(500),nullable=False)
 
+class CommercialJourneyScope(Base):
+    __tablename__="commercial_journey_scope"
+    journey_id:Mapped[str]=mapped_column(ForeignKey("journeys.id"),primary_key=True)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    owner_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialHandoverScope(Base):
+    __tablename__="commercial_handover_scope"
+    __table_args__=(CheckConstraint("sender_id<>recipient_id",name="ck_handover_distinct_parties"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("handovers.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False,unique=True)
+    journey_id:Mapped[str]=mapped_column(ForeignKey("commercial_journey_scope.journey_id"),nullable=False)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    sender_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    recipient_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
     if RUNTIME.requires_migrations:
