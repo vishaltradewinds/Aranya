@@ -2,6 +2,7 @@
 name: aranya-lab
 x-api-environment: &api-environment
   ARANYA_ENV: test
+  ARANYA_APPLICATION_DOMAIN: combined_lab
   ARANYA_INTEGRATED_LAB: 'true'
   ARANYA_SIMULATION: 'true'
   ARANYA_ALLOW_CREATE_ALL: 'false'

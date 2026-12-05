@@ -1,6 +1,6 @@
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI,HTTPException
+from fastapi import APIRouter,FastAPI,HTTPException
 from pydantic import BaseModel,Field
 from fastapi.middleware.cors import CORSMiddleware
 from enum import Enum
@@ -36,15 +36,19 @@ require_release_authority(RUNTIME)
 app=FastAPI(title="ARANYA API",version="0.6.0",lifespan=lifespan)
 allowed_origins=[x.strip() for x in os.getenv("ARANYA_ALLOWED_ORIGINS","http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
-app.include_router(ai_router)
-app.include_router(network_router)
-app.include_router(journey_router)
-app.include_router(work_router)
-app.include_router(transaction_router)
-app.include_router(evidence_objects_router)
-app.include_router(make_forest_router(engine))
-app.include_router(make_observation_router(engine, simulation=RUNTIME.simulation))
-if RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
+# Domain exposure is selected at registration, not by hiding UI links.
+economy_routes = APIRouter()
+if RUNTIME.economy_enabled:
+    app.include_router(ai_router)
+    app.include_router(network_router)
+    app.include_router(journey_router)
+    app.include_router(work_router)
+    app.include_router(transaction_router)
+    app.include_router(evidence_objects_router)
+if RUNTIME.forest_enabled:
+    app.include_router(make_forest_router(engine))
+    app.include_router(make_observation_router(engine, simulation=RUNTIME.simulation))
+if RUNTIME.forest_enabled and RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
     from .virtual_signed_intake import make_signed_router
     app.include_router(make_signed_router(engine, simulation=True))
     from .wildfire_review import make_review_router
@@ -124,25 +128,25 @@ def health_ready():
 
 @app.get("/health")
 def health(): return {"status":"ok","service":"aranya-api","version":"0.6.0","persistence":"sqlalchemy","regulatory_gate":True,"ai_mode":"local-first"}
-@app.post("/api/v1/lots",response_model=Lot,status_code=201)
+@economy_routes.post("/api/v1/lots",response_model=Lot,status_code=201)
 def create_lot(payload:ProduceIn, principal:Principal=require_permission("lot:create")):
     with SessionLocal() as db:
         if principal.role.value=="PRODUCER" and payload.producer_id != principal.user_id: raise HTTPException(403,"Producer identity mismatch")
         lot_id=f"ARL-{uuid4().hex[:12].upper()}"; now=datetime.now(timezone.utc)
         r=LotRecord(id=lot_id,producer_id=payload.producer_id,product=payload.product,species=payload.species,quantity_kg=payload.quantity_kg,origin_state=payload.origin_state,origin_district=payload.origin_district,source_type=payload.source_type,evidence_status="CLAIMED",regulatory_status="UNKNOWN",status="ELIGIBILITY_REVIEW",created_at=now)
         db.add(r); audit(db,"LOT_CREATED",lot_id,principal.user_id,{"status":r.status,"regulatory_status":r.regulatory_status}); db.commit(); db.refresh(r); return to_lot(r)
-@app.get("/api/v1/lots/{lot_id}",response_model=Lot)
+@economy_routes.get("/api/v1/lots/{lot_id}",response_model=Lot)
 def get_lot(lot_id:str, principal:Principal=require_permission("lot:read")):
     with SessionLocal() as db:
         r=db.get(LotRecord,lot_id)
         if not r: raise HTTPException(404,"Lot not found")
         return to_lot(r)
-@app.get("/api/v1/audit/{entity_id}")
+@economy_routes.get("/api/v1/audit/{entity_id}")
 def get_audit(entity_id:str, principal:Principal=require_permission("audit:read:self")):
     with SessionLocal() as db:
         return [{"id":e.id,"action":e.action,"entity_id":e.entity_id,"actor":e.actor,"data":e.data,"occurred_at":e.occurred_at} for e in db.query(AuditRecord).filter(AuditRecord.entity_id==entity_id).order_by(AuditRecord.occurred_at).all()]
 
-@app.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
+@economy_routes.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
 def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_permission("evidence:create")):
     with SessionLocal() as db:
         lot=db.get(LotRecord,lot_id)
@@ -161,7 +165,7 @@ def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_perm
         db.commit()
         return {"id":evidence_id,"entity_id":lot_id,"evidence_type":record.evidence_type,"status":record.status,"content_hash":record.content_hash,"captured_at":record.captured_at}
 
-@app.get("/api/v1/lots/{lot_id}/evidence")
+@economy_routes.get("/api/v1/lots/{lot_id}/evidence")
 def list_evidence(lot_id:str, principal:Principal=require_permission("lot:read")):
     with SessionLocal() as db:
         lot=db.get(LotRecord,lot_id)
@@ -169,7 +173,7 @@ def list_evidence(lot_id:str, principal:Principal=require_permission("lot:read")
         if principal.role.value=="PRODUCER" and lot.producer_id != principal.user_id: raise HTTPException(403,"Evidence access denied")
         return [{"id":e.id,"entity_id":e.entity_id,"evidence_type":e.evidence_type,"status":e.status,"source":e.source,"reference":e.reference,"metadata":e.metadata_json,"content_hash":e.content_hash,"captured_at":e.captured_at} for e in db.query(EvidenceRecord).filter(EvidenceRecord.entity_id==lot_id).order_by(EvidenceRecord.captured_at).all()]
 
-@app.post("/api/v1/evidence/{evidence_id}/verify")
+@economy_routes.post("/api/v1/evidence/{evidence_id}/verify")
 def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principal=require_permission("evidence:review")):
     with SessionLocal() as db:
         previous=db.get(EvidenceRecord,evidence_id)
@@ -190,7 +194,7 @@ def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principa
         audit(db,"EVIDENCE_VERIFIED",previous.entity_id,principal.user_id,{"previous_evidence_id":previous.id,"evidence_id":new_id,"status":payload.status.value,"content_hash":record.content_hash})
         db.commit()
         return {"id":new_id,"entity_id":record.entity_id,"status":record.status,"content_hash":record.content_hash}
-@app.post("/api/v1/lots/{lot_id}/transitions",response_model=Lot)
+@economy_routes.post("/api/v1/lots/{lot_id}/transitions",response_model=Lot)
 def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_permission("lot:transition")):
     with SessionLocal() as db:
         r=db.get(LotRecord,lot_id)
@@ -206,3 +210,6 @@ def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_
         db.add(LotTransitionRecord(id=str(uuid4()),lot_id=lot_id,from_status=previous,to_status=target.value,actor=principal.user_id,reason=payload.reason,occurred_at=datetime.now(timezone.utc)))
         audit(db,"LOT_STATUS_CHANGED",lot_id,principal.user_id,{"from":previous,"to":target.value,"regulatory_status":d.status.value,"rule_ids":d.rule_ids,"reason":payload.reason})
         db.commit(); db.refresh(r); return to_lot(r)
+
+if RUNTIME.economy_enabled:
+    app.include_router(economy_routes)

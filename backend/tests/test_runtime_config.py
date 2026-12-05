@@ -3,7 +3,7 @@ from app.runtime_config import load_runtime
 
 
 def managed():
-    return {"ARANYA_ENV": "production", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid"}
+    return {"ARANYA_ENV": "production", "ARANYA_APPLICATION_DOMAIN": "forest", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid"}
 
 
 def test_development_defaults():
@@ -101,4 +101,34 @@ def test_managed_tls_rejects_unsafe_parameters(mutation):
     env=managed()
     env["DATABASE_URL"]=mutation(env["DATABASE_URL"])
     with pytest.raises(RuntimeError,match="verified database TLS"):
+        load_runtime(env)
+
+
+@pytest.mark.parametrize("domain,forest,economy", [
+    ("forest", True, False), ("economy", False, True), ("combined_lab", True, True),
+])
+def test_application_domain_flags(domain, forest, economy):
+    c=load_runtime({"ARANYA_APPLICATION_DOMAIN":domain})
+    assert c.forest_enabled is forest and c.economy_enabled is economy
+
+@pytest.mark.parametrize("domain", ["", "all", "FOREST", "combined_lab"])
+def test_managed_requires_explicit_single_domain(domain):
+    with pytest.raises(RuntimeError):
+        load_runtime(managed() | {"ARANYA_APPLICATION_DOMAIN":domain})
+
+def test_missing_managed_domain():
+    env=managed()
+    del env["ARANYA_APPLICATION_DOMAIN"]
+    with pytest.raises(RuntimeError,match="application domain"):
+        load_runtime(env)
+
+def test_combined_requires_simulation():
+    with pytest.raises(RuntimeError,match="laboratory only"):
+        load_runtime({"ARANYA_SIMULATION":"false"})
+
+def test_integrated_lab_requires_combined_profile():
+    env={"ARANYA_ENV":"test","ARANYA_INTEGRATED_LAB":"true",
+         "DATABASE_URL":"postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+         "ARANYA_JWT_SECRET":"x"*40,"ARANYA_APPLICATION_DOMAIN":"forest"}
+    with pytest.raises(RuntimeError,match="combined laboratory domain"):
         load_runtime(env)

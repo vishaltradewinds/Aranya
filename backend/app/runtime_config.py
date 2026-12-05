@@ -14,6 +14,15 @@ class RuntimeConfig:
     simulation: bool = False
     allow_create_all: bool = False
     integrated_lab: bool = False
+    application_domain: str = 'combined_lab'
+
+    @property
+    def forest_enabled(self) -> bool:
+        return self.application_domain in {'forest', 'combined_lab'}
+
+    @property
+    def economy_enabled(self) -> bool:
+        return self.application_domain in {'economy', 'combined_lab'}
 
     @property
     def managed(self) -> bool:
@@ -44,6 +53,13 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
         raise RuntimeError("Invalid DATABASE_URL") from None
     simulation = flag(env, "ARANYA_SIMULATION", mode != "production")
     create = flag(env, "ARANYA_ALLOW_CREATE_ALL", False)
+    domain = env.get("ARANYA_APPLICATION_DOMAIN", "" if managed else "combined_lab")
+    if domain not in {"forest", "economy", "combined_lab"}:
+        raise RuntimeError("Explicit valid application domain required")
+    if domain == "combined_lab" and (managed or not simulation):
+        raise RuntimeError("Combined application domain is synthetic laboratory only")
+    if lab and domain != "combined_lab":
+        raise RuntimeError("Integrated lab requires combined laboratory domain")
     if lab:
         if (mode != "test" or not simulation or create or parsed.drivername != "postgresql+psycopg"
                 or parsed.host != "db" or parsed.database != "aranya_lab" or parsed.username != "aranya_lab"
@@ -81,7 +97,7 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Production forbids simulation mode")
         if mode == "staging" and not simulation:
             raise RuntimeError("Staging must remain simulation-only")
-    return RuntimeConfig(mode, url, simulation, create, lab)
+    return RuntimeConfig(mode, url, simulation, create, lab, domain)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:
