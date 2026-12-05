@@ -586,7 +586,9 @@ jobs:
           echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
           echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
           work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-native.XXXXXX")
-          compose=(docker compose -p aranya-wolfi-ci -f compose.lab.yml -f "$work/override.yml")
+          # Separate hosted job; reuse the canonical disposable probe namespace.
+          export COMPOSE_PROJECT_NAME=aranya-ci-lab
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
           cleanup() {
             rc=$?
             trap - EXIT
@@ -629,7 +631,21 @@ jobs:
           "${compose[@]}" exec -T api python -m app.lab_demo | tee wolfi-qualification/native-telemetry.json
           "${compose[@]}" exec -T api python -m app.db_security_probe | tee wolfi-qualification/native-tenant-security.json
           "${compose[@]}" exec -T api python -m app.evidence_guard_probe | tee wolfi-qualification/native-evidence.json
+          # Existing probes use this exact local alias; no rebuild or registry pull.
+          docker tag "$candidate" aranya-api-candidate
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
+          bash infra/postgres/tls_acceptance.sh | tee wolfi-qualification/native-tls.txt
+          bash infra/qualification/reduced_restricted.sh | tee wolfi-qualification/native-restricted-read.txt
+          "${compose[@]}" exec -T api python -m app.fsi_acceptance | tee wolfi-qualification/native-satellite.json
           "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-qualification/native-advisory.json
+          "${compose[@]}" exec -T api python -m app.advisory_write_probe | tee wolfi-qualification/native-advisory-write.json
+          "${compose[@]}" exec -T api python -m app.advisory_task_native_probe | tee wolfi-qualification/native-advisory-task.json
+          "${compose[@]}" exec -T api python -m app.incident_native_probe | tee wolfi-qualification/native-incident.txt
+          "${compose[@]}" exec -T api python -m app.lifecycle_read_probe | tee wolfi-qualification/native-lifecycle-read.json
+          test "$(docker image inspect --format '{{.Id}}' "$("${compose[@]}" images -q api)")" = "$candidate"
+          python3 infra/qualification/lifecycle_verifier.py | tee wolfi-qualification/native-verifier.json
+          "${compose[@]}" exec -T db sh -s < infra/postgres/recovery_acceptance.sh | tee wolfi-qualification/native-recovery.txt
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-image.txt
           echo 'WOLFI_NATIVE_TARGETED_ACCEPTANCE_PASSED (synthetic; no release authority)'
