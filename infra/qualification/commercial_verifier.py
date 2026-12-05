@@ -74,6 +74,81 @@ print('ISOLATION_OK')
             rejected=invoke(variant)
             require(rejected.returncode==1 and not rejected.stdout)
             checks+=1
+    # Generate temporary synthetic key material in an isolated process. The
+    # CI host provisions it to the signer and pins the public half separately
+    # for the relying party. The original integrity worker stays keyless.
+    keygen="""import json
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding,PrivateFormat,PublicFormat,NoEncryption
+k=Ed25519PrivateKey.generate()
+print(json.dumps({'private':k.private_bytes(Encoding.Raw,PrivateFormat.Raw,NoEncryption()).hex(),
+                  'public':k.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex()}))
+"""
+    signer="""import json,sys
+from app.commercial_attestation import sign_documentary
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+d=json.load(sys.stdin)
+print(json.dumps(sign_documentary(d['packet'],verifier_id='synthetic-verifier',key_id='fixture-key',
+ challenge=d['challenge'],issued_at=200,expires_at=300,
+ private_key=Ed25519PrivateKey.from_private_bytes(bytes.fromhex(d['private'])))))
+"""
+    relying="""import json,sys
+from app.commercial_attestation import TrustPolicy,ExpectedBinding,verify_attestation
+d=json.load(sys.stdin)
+p=d['policy'];p['kinds']=tuple(p['kinds'])
+try:
+    result=verify_attestation(d['envelope'],policy=TrustPolicy(**p),
+        expected=ExpectedBinding(**d['expected']),now=d['now'])
+except ValueError:
+    sys.exit(1)
+print(json.dumps(result))
+"""
+    material=json.loads(run(base+["-c",keygen],check=True).stdout)
+    require(set(material)=={"private","public"} and all(len(v)==64 for v in material.values()))
+    signed_checks=0
+    try:
+        for packet in packets:
+            challenge=os.urandom(32).hex()
+            result=run(base+["-c",signer],input=encode({"packet":packet,
+                "challenge":challenge,"private":material["private"]}),check=False)
+            require(result.returncode==0 and len(result.stdout)<=10000)
+            envelope=json.loads(result.stdout)
+            policy={"verifier_id":"synthetic-verifier","key_id":"fixture-key",
+                "public_key_hex":material["public"],"organization_id":packet["task"]["organization_id"],
+                "kinds":[packet["kind"]],"valid_from":100,"valid_until":500,"revoked":False}
+            expected={"kind":packet["kind"],"subject_id":packet["claim"]["id"],
+                "organization_id":packet["task"]["organization_id"],
+                "binding_digest":packet["receipt"]["outcome_digest" if packet["kind"]=="outcome" else "packet_digest"],
+                "snapshot_digest":hashlib.sha256(encode(packet)).hexdigest(),"challenge":challenge}
+            request={"envelope":envelope,"policy":policy,"expected":expected,"now":250}
+            result=run(base+["-c",relying],input=encode(request),check=False)
+            require(result.returncode==0 and len(result.stdout)<=4096)
+            report=json.loads(result.stdout)
+            require(report["state"]=="SIGNED_DOCUMENTARY_INTEGRITY_MATCH"
+                and report["signature_verified"] is True
+                and report["supplied_trust_policy_checked"] is True
+                and report["report"]["snapshot_digest"]==expected["snapshot_digest"]
+                and report["report"]["binding_digest"]==expected["binding_digest"]
+                and not any(report[k] for k in ("nonce_consumed","independent_administration_verified",
+                    "provenance_verified","historical_authority_verified","physical_outcome_verified",
+                    "payable","production_authorized")))
+            signed_checks+=1
+            for bad in (
+                {**request,"policy":{**policy,"revoked":True}},
+                {**request,"expected":{**expected,"challenge":"0"*64}},
+                {**request,"now":300},
+                {**request,"envelope":{**envelope,"signature_hex":"0"*128}},
+            ):
+                rejected=run(base+["-c",relying],input=encode(bad),check=False)
+                require(rejected.returncode==1 and not rejected.stdout)
+                signed_checks+=1
+    finally:
+        # No persisted key material, logs or command-line key arguments.
+        material.clear()
+    print(json.dumps({"synthetic_signed_attestation_checks":signed_checks,
+        "separate_signer_and_relying_processes":True,"relying_party_private_key_supplied":False,
+        "ci_host_trusted_key_provisioning":True,"persistent_nonce_consumption":False,
+        "production_authorized":False},sort_keys=True))
     print(json.dumps({"isolated_commercial_verifier_checks":checks,"committed_packets":2,
         "network_disabled":True,"separate_uid":True,"read_only_filesystem":True,"credentials_supplied":False,
         "trusted_snapshot_assembly":True,"independent_administration":False,
