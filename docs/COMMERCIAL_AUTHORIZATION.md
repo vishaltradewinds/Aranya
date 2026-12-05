@@ -1,0 +1,9 @@
+# Commercial authorization consolidation — PC-02.3A
+
+5 December 2026. One product; distinct domain authority. Production HOLD.
+
+All commercial business API permission dependencies now require a current user, organization, role and active identity match, with the existing AI dependency reused rather than duplicated. Forest roles and accounts attached to FOREST_DEPARTMENT organizations are excluded. Invalid credentials return 401; absent/revoked/mismatched current identity returns 403; identity-store failure returns 503. The public AI health endpoint has no business records.
+
+Network creation binds ownership to the authenticated organization. Reads, lists, matching, and links are organization-scoped; unknown or foreign networks are indistinguishable at the object boundary. Legacy ADMIN has no cross-tenant network override. Network mutations additionally recheck the identity within the DB transaction, using PostgreSQL row-share locks. Cross-organization matching/linking is deliberately held pending explicit participation and scoped data-sharing grants. Arbitrary link evidence references are held until qualified; same-organization links remain proposed, not accepted.
+
+This increment does not complete authorization for lots, evidence, journeys, work or settlement objects. Their identity checks are now enforced, but legacy object-scoping and administrator bypasses remain open. Legacy lot records lack durable organization binding; do not infer historical tenant ownership from current membership or backfill without evidence. Next: immutable object scope and explicit delegated review grants, transaction-bound identity revalidation, evidence validation, storage authorization and native DB denial/concurrency tests. Network object scope is application enforcement, not a production RLS guarantee. No production data modification, role installation or release authorized.

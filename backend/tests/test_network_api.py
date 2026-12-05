@@ -4,6 +4,22 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.auth import Principal, Role, issue_token
 
+import pytest
+from datetime import datetime, timezone
+from app.db import SessionLocal, OrganizationRecord, UserRecord
+
+@pytest.fixture(scope="module", autouse=True)
+def current_identity_fixture():
+    now=datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for user,org,role in [("fpo-001","org-fpo","FPO")]:
+            if db.get(OrganizationRecord,org) is None:
+                db.add(OrganizationRecord(id=org,name=org,org_type="COMMERCIAL",created_at=now))
+                db.flush()
+            if db.get(UserRecord,user) is None:
+                db.add(UserRecord(id=user,organization_id=org,name=user,role=role,active=True,created_at=now))
+        db.commit()
+
 client=TestClient(app)
 def auth(role=Role.FPO,user="fpo-001",org="org-fpo"):
     return {"Authorization":f"Bearer {issue_token(Principal(user,org,role))}"}
