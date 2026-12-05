@@ -5,6 +5,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
+from .commercial_transition_runtime import execute_transition
+from .db import RUNTIME
 from .commercial_identity import require_active_permission
 from .commercial_work_authority import scoped_journey, scoped_task
 from .network_api import scoped_network
@@ -54,6 +56,18 @@ def get_task(task_id:str,principal:Principal=require_active_permission("work:rea
 
 @router.post("/tasks/{task_id}/state")
 def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_permission("work:update")):
+    if RUNTIME.commercial_writer_passwords is not None:
+        # Do not hold an owner transaction across the restricted write.
+        # This lab-only read is scoped, and never writes task state.
+        with SessionLocal() as db:
+            scoped_task(db,task_id,principal)
+        committed=execute_transition(RUNTIME,principal,task_id,p.state)
+        with SessionLocal() as db:
+            response=task_view(scoped_task(db,task_id,principal))
+        response["state"]=committed
+        return response
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted transition execution not qualified for managed runtime")
     transitions={"OPEN":{"ACCEPTED","CANCELLED"},"ACCEPTED":{"IN_PROGRESS","CANCELLED"},"IN_PROGRESS":{"EVIDENCE_PENDING","CANCELLED"},"EVIDENCE_PENDING":{"CANCELLED"}}
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal,write=True)

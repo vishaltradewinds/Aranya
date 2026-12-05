@@ -132,3 +132,29 @@ def test_integrated_lab_requires_combined_profile():
          "ARANYA_JWT_SECRET":"x"*40,"ARANYA_APPLICATION_DOMAIN":"forest"}
     with pytest.raises(RuntimeError,match="combined laboratory domain"):
         load_runtime(env)
+
+
+def lab_mediation_env():
+    return {"ARANYA_ENV":"test","ARANYA_INTEGRATED_LAB":"true",
+        "ARANYA_SIMULATION":"true","ARANYA_APPLICATION_DOMAIN":"combined_lab",
+        "DATABASE_URL":"postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+        "ARANYA_JWT_SECRET":"x"*40,"ARANYA_LAB_COMMERCIAL_MEDIATION":"true",
+        "ARANYA_LAB_COMMERCIAL_WRITER_A":"a"*64,"ARANYA_LAB_COMMERCIAL_WRITER_B":"b"*64}
+
+def test_commercial_mediation_fixture_configuration():
+    config=load_runtime(lab_mediation_env())
+    assert config.commercial_writer_passwords==("a"*64,"b"*64)
+    assert "a"*64 not in repr(config) and "b"*64 not in repr(config)
+    assert load_runtime({}).commercial_writer_passwords is None
+
+@pytest.mark.parametrize("change",[
+    {"ARANYA_LAB_COMMERCIAL_WRITER_A":""},
+    {"ARANYA_LAB_COMMERCIAL_WRITER_B":"a"*64},
+    {"ARANYA_LAB_COMMERCIAL_WRITER_A":"invalid"},
+    {"ARANYA_LAB_COMMERCIAL_MEDIATION":"false"},
+    {"ARANYA_INTEGRATED_LAB":"false"},
+    {"ARANYA_ENV":"development"},
+])
+def test_commercial_mediation_rejects_unsafe_profile(change):
+    with pytest.raises(RuntimeError):
+        load_runtime(lab_mediation_env() | change)

@@ -139,6 +139,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_native_probe
       - name: Actual restricted commercial writer logins and dedicated definer mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
+      - name: Real HTTP actor-bound commercial task write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web

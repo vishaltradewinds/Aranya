@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from typing import Mapping
 from pathlib import PurePosixPath
+import re
 from urllib.parse import urlsplit
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -15,6 +16,7 @@ class RuntimeConfig:
     allow_create_all: bool = False
     integrated_lab: bool = False
     application_domain: str = 'combined_lab'
+    commercial_writer_passwords: tuple[str,str] | None = field(default=None, repr=False)
 
     @property
     def forest_enabled(self) -> bool:
@@ -97,7 +99,16 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Production forbids simulation mode")
         if mode == "staging" and not simulation:
             raise RuntimeError("Staging must remain simulation-only")
-    return RuntimeConfig(mode, url, simulation, create, lab, domain)
+    mediated = flag(env, "ARANYA_LAB_COMMERCIAL_MEDIATION", False)
+    passwords = (env.get("ARANYA_LAB_COMMERCIAL_WRITER_A", ""), env.get("ARANYA_LAB_COMMERCIAL_WRITER_B", ""))
+    if mediated:
+        if not (lab and mode == "test" and simulation and domain == "combined_lab"):
+            raise RuntimeError("Commercial mediation qualification requires isolated synthetic lab")
+        if any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in passwords) or passwords[0] == passwords[1]:
+            raise RuntimeError("Distinct restricted writer credentials required")
+    elif any(passwords):
+        raise RuntimeError("Unexpected commercial mediation credentials")
+    return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:
