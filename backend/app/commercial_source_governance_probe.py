@@ -7,6 +7,9 @@ enrollment, permanent authority registry or event-receipt mutation.
 """
 import json
 from secrets import token_hex
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from sqlalchemy.exc import DBAPIError
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 from sqlalchemy import create_engine,text
@@ -25,6 +28,8 @@ APPROVAL="public.aranya_probe_source_policy_approval"
 ACTIVATOR="aranya_probe_source_activation_writer"
 ATTEST="public.aranya_probe_source_activation_attestation"
 CONTEXT="public.aranya_probe_source_activation_context"
+RECEIPT="public.aranya_probe_record_governed_source"
+RECEIPT_WRITER="aranya_probe_governed_receipt_writer"
 ACTIVATE="public.aranya_probe_activate_source_policy"
 REVOKE="public.aranya_probe_revoke_source_policy"
 LOCK="public.aranya_probe_lock_governed_source"
@@ -80,9 +85,12 @@ def install(owner,passwords,authorities):
             c.exec_driver_sql(f"""CREATE POLICY source_approval_{login} ON {APPROVAL} FOR INSERT TO {login}
                 WITH CHECK(key_id='fixture-source' AND role='{role}')""")
         c.exec_driver_sql(f"""CREATE TABLE {ATTEST} (
-          event_id text PRIMARY KEY REFERENCES {EVENT}(event_id),
+          event_id text REFERENCES {EVENT}(event_id),
+          phase text NOT NULL CHECK(phase IN ('ACTIVATION','RECEIPT')),
           context_digest text NOT NULL CHECK(length(context_digest)=64),
-          assessment_digest text NOT NULL CHECK(length(assessment_digest)=64))""")
+          assessment_digest text NOT NULL CHECK(length(assessment_digest)=64),
+          proof jsonb, PRIMARY KEY(event_id,phase),
+          CHECK((phase='ACTIVATION' AND proof IS NULL) OR (phase='RECEIPT' AND proof IS NOT NULL)))""")
         c.exec_driver_sql(f"REVOKE ALL ON {ATTEST} FROM PUBLIC")
         c.exec_driver_sql(f"GRANT INSERT ON {ATTEST} TO {RELY}")
         # Common lock order: exact event, policy, then business context.
@@ -91,9 +99,10 @@ def install(owner,passwords,authorities):
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           DECLARE e record; p record;
           BEGIN
-            IF session_user NOT IN ('{RELY}','{ACTIVATOR}') THEN RAISE EXCEPTION 'Governance authority required' USING ERRCODE='42501'; END IF;
-            SELECT * INTO e FROM {EVENT} WHERE event_id=p_event AND recorded_at IS NULL FOR UPDATE;
+            IF session_user NOT IN ('{RELY}','{ACTIVATOR}','{RECEIPT_WRITER}') THEN RAISE EXCEPTION 'Governance authority required' USING ERRCODE='42501'; END IF;
+            SELECT * INTO e FROM {EVENT} WHERE event_id=p_event FOR UPDATE;
             IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='42501'; END IF;
+            IF e.recorded_at IS NOT NULL THEN RAISE EXCEPTION 'Event consumed' USING ERRCODE='23514'; END IF;
             SELECT * INTO p FROM {POLICY} WHERE key_id=e.key_id FOR UPDATE;
             IF NOT FOUND OR p.lifecycle_state='REVOKED' OR p.policy_digest IS DISTINCT FROM e.policy_digest THEN
               RAISE EXCEPTION 'Policy unavailable' USING ERRCODE='42501'; END IF;
@@ -109,11 +118,12 @@ def install(owner,passwords,authorities):
           END $$""")
         # Reuse the exact scoped context projection from attested receipt
         # qualification; include the pending policy and both approval envelopes.
-        c.exec_driver_sql(f"""CREATE FUNCTION {CONTEXT}(p_event text) RETURNS text
+        c.exec_driver_sql(f"""CREATE FUNCTION {CONTEXT}(p_event text,p_state text) RETURNS text
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           DECLARE e record; p record; ctx jsonb; approvals jsonb;
           BEGIN
-            IF {LOCK}(p_event)<>'PENDING' THEN RAISE EXCEPTION 'Policy not pending' USING ERRCODE='23514'; END IF;
+            IF p_state NOT IN ('PENDING','ACTIVE') OR {LOCK}(p_event) IS DISTINCT FROM p_state THEN
+              RAISE EXCEPTION 'Policy not in required state' USING ERRCODE='23514'; END IF;
             SELECT * INTO e FROM {EVENT} WHERE event_id=p_event;
             SELECT * INTO p FROM {POLICY} WHERE key_id=e.key_id;
             SELECT jsonb_agg(to_jsonb(a) ORDER BY role) INTO approvals FROM {APPROVAL} a
@@ -149,9 +159,9 @@ def install(owner,passwords,authorities):
           DECLARE e record; a record; ctx text;
           BEGIN
             IF session_user<>'{ACTIVATOR}' THEN RAISE EXCEPTION 'Activation writer required' USING ERRCODE='42501'; END IF;
-            ctx:={CONTEXT}(p_event);
+            ctx:={CONTEXT}(p_event,'PENDING');
             SELECT * INTO e FROM {EVENT} WHERE event_id=p_event;
-            SELECT * INTO a FROM {ATTEST} WHERE event_id=p_event;
+            SELECT * INTO a FROM {ATTEST} WHERE event_id=p_event AND phase='ACTIVATION';
             IF NOT FOUND OR a.context_digest IS DISTINCT FROM ctx OR a.assessment_digest IS DISTINCT FROM p_digest
             THEN RAISE EXCEPTION 'Exact current activation attestation required' USING ERRCODE='23514'; END IF;
             UPDATE {POLICY} SET lifecycle_state='ACTIVE',revoked=false,
@@ -160,6 +170,20 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Policy not pending' USING ERRCODE='23514'; END IF;
             RETURN 'ACTIVE';
           END $$""")
+        c.exec_driver_sql(f"""CREATE FUNCTION {RECEIPT}(p_event text,p_digest text) RETURNS text
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+          DECLARE a record; ctx text;
+          BEGIN
+            IF session_user<>'{RECEIPT_WRITER}' THEN RAISE EXCEPTION 'Receipt writer required' USING ERRCODE='42501'; END IF;
+            ctx:={CONTEXT}(p_event,'ACTIVE');
+            SELECT * INTO a FROM {ATTEST} WHERE event_id=p_event AND phase='RECEIPT';
+            IF NOT FOUND OR a.context_digest IS DISTINCT FROM ctx OR a.assessment_digest IS DISTINCT FROM p_digest
+            THEN RAISE EXCEPTION 'Exact current governed receipt attestation required' USING ERRCODE='23514'; END IF;
+            UPDATE {EVENT} SET proof=a.proof,assessment_digest=a.assessment_digest,recorded_at=clock_timestamp()
+              WHERE event_id=p_event AND recorded_at IS NULL;
+            IF NOT FOUND THEN RAISE EXCEPTION 'Event consumed' USING ERRCODE='23514'; END IF;
+            RETURN a.assessment_digest;
+          END $""")
         c.exec_driver_sql(f"""CREATE FUNCTION {REVOKE}(p_key text) RETURNS text
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           BEGIN
@@ -169,7 +193,7 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Policy unavailable' USING ERRCODE='23514'; END IF;
             RETURN 'REVOKED';
           END $$""")
-        for fn,signature,login in ((LOCK,"text",RELY),(CONTEXT,"text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(REVOKE,"text",ADMIN)):
+        for fn,signature,login in ((LOCK,"text",RELY),(CONTEXT,"text,text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(RECEIPT,"text,text",RECEIPT_WRITER),(REVOKE,"text",ADMIN)):
             c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({signature}) FROM PUBLIC")
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {login}")
 
@@ -179,7 +203,8 @@ def submit(c,approval):
         VALUES ('fixture-source',:role,:d,CAST(:envelope AS jsonb))"""),
         {"role":role,"d":approval["body"]["policy_digest"],"envelope":json.dumps(approval)})
 
-def verify_current(c,event,proof,*,activate=False,now=175):
+def verify_current(c,event,proof,*,activate=False,receipt=False,now=175):
+    require(not (activate and receipt),"Distinct attestation phases required")
     check_runtime_role(c)
     require(scalar(c,"SELECT session_user")==RELY,"Wrong governance verifier")
     state=scalar(c,f"SELECT {LOCK}(:e)",{"e":event})
@@ -194,10 +219,12 @@ def verify_current(c,event,proof,*,activate=False,now=175):
         expected_authority_digest=p["authority_digest"],expected_event_id=event,now=now)
     if result["state"]!="SYNTHETIC_SIGNED_CRITERIA_MATCH":
         raise ValueError("Governed measurement not qualified")
-    if activate:
-        ctx=scalar(c,f"SELECT {CONTEXT}(:e)",{"e":event})
-        c.execute(text(f"INSERT INTO {ATTEST}(event_id,context_digest,assessment_digest) VALUES (:e,:c,:d)"),
-            {"e":event,"c":ctx,"d":digest(result)})
+    if activate or receipt:
+        ctx=scalar(c,f"SELECT {CONTEXT}(:e,:s)",{"e":event,"s":"PENDING" if activate else "ACTIVE"})
+        c.execute(text(f"""INSERT INTO {ATTEST}(event_id,phase,context_digest,assessment_digest,proof)
+            VALUES (:e,:phase,:c,:d,CAST(:proof AS jsonb))"""),
+            {"e":event,"phase":"ACTIVATION" if activate else "RECEIPT","c":ctx,"d":digest(result),
+             "proof":None if activate else json.dumps(proof)})
     return result
 
 def state(owner):
@@ -213,11 +240,11 @@ def reject_verify(engine,event,proof,**kw):
         return
     raise RuntimeError("Unapproved policy accepted")
 
-def run(owner):
+def run(owner,*,revoke_before_receipt=False):
     field,policy,event,proof,mh=prepare_fixture(owner)
     authorities,approvals=authorities_for(policy)
     setup(owner,field,policy,event)
-    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR)}
+    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER)}
     engines={}
     installed=False
     checks=0
@@ -239,15 +266,19 @@ def run(owner):
                     expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","42501");checks+=1
                 if role!=RELY:
                     expect_sqlstate(c,f"INSERT INTO {ATTEST} SELECT * FROM {ATTEST} WHERE false","42501");checks+=1
-                if role==ACTIVATOR:
+                if role!=RECEIPT_WRITER:
+                    expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{'0'*64}')","42501");checks+=1
+                if role in (ACTIVATOR,RECEIPT_WRITER):
                     for stmt in (f"SELECT * FROM {ATTEST}",f"SELECT * FROM {EVENT}",f"SELECT * FROM {POLICY}",
                         f"SELECT * FROM {APPROVAL}",f"SELECT * FROM {SCHEMA}.handovers","SET ROLE "+RELY):
                         expect_sqlstate(c,stmt,"42501");checks+=1
                 if role!=ADMIN:
                     expect_sqlstate(c,f"SELECT {REVOKE}('fixture-source')","42501");checks+=1
-        rely,admin,enroll,calibrate,writer=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR))
+        rely,admin,enroll,calibrate,writer,receipt_writer=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER))
         require(tuple(state(owner))==("PENDING",True,None,None,None),"Policy not initially inactive");checks+=1
         reject_verify(rely,event,proof);checks+=1
+        with receipt_writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{'0'*64}')","23514");checks+=1
         reject_verify(rely,event,proof,activate=True);checks+=1
         with writer.begin() as c:
             expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","23514");checks+=1
@@ -313,19 +344,56 @@ def run(owner):
             require(verify_current(c,event,proof)==result,"Active policy assessment mismatch");checks+=1
         reject_verify(rely,event,proof,activate=True);checks+=1
         reject_verify(rely,event,proof,now=200);checks+=1
+        with receipt_writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{digest(result)}')","23514");checks+=1
+        with rely.begin() as c:
+            require(verify_current(c,event,proof,receipt=True)==result,"Governed receipt assessment mismatch");checks+=1
+        with receipt_writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{'0'*64}')","23514");checks+=1
+        if not revoke_before_receipt:
+            with receipt_writer.connect() as c:
+                tx=c.begin()
+                try:
+                    require(scalar(c,f"SELECT {RECEIPT}(:e,:d)",{"e":event,"d":digest(result)})==digest(result),"Receipt failed")
+                finally:tx.rollback()
+            with owner.connect() as c:
+                identity(c)
+                require(scalar(c,f"SELECT count(*) FROM {EVENT} WHERE recorded_at IS NOT NULL")==0,"Receipt rollback leaked");checks+=1
+            barrier=Barrier(2,timeout=5)
+            def record():
+                try:
+                    with receipt_writer.begin() as c:
+                        c.exec_driver_sql("SET LOCAL lock_timeout='10s'")
+                        barrier.wait()
+                        require(scalar(c,f"SELECT {RECEIPT}(:e,:d)",{"e":event,"d":digest(result)})==digest(result),"Receipt mismatch")
+                    return "committed"
+                except DBAPIError as exc:
+                    return getattr(exc.orig,"sqlstate",None)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures=[pool.submit(record) for _ in range(2)]
+                outcomes=sorted(f.result(timeout=25) for f in futures)
+            require(outcomes==["23514","committed"],"Governed receipt replay succeeded");checks+=2
         with admin.begin() as c:
             require(scalar(c,f"SELECT {REVOKE}('fixture-source')")=="REVOKED","Revocation failed");checks+=1
+        denied_code="42501" if revoke_before_receipt else "23514"
         with rely.begin() as c:
-            expect_sqlstate(c,f"SELECT {LOCK}('{event}')","42501");checks+=1
+            expect_sqlstate(c,f"SELECT {LOCK}('{event}')",denied_code);checks+=1
         with writer.begin() as c:
-            expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{digest(result)}')","42501");checks+=1
+            expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{digest(result)}')",denied_code);checks+=1
+        with receipt_writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{digest(result)}')",denied_code);checks+=1
         require(state(owner).revoked and state(owner).revoked_at is not None and
             state(owner).activation_digest==digest(result),"Revocation lost history");checks+=1
         with owner.connect() as c:
             identity(c)
-            require(scalar(c,f"SELECT count(*) FROM {EVENT} WHERE recorded_at IS NOT NULL")==0,"Unexpected event receipt")
+            e=c.execute(text(f"SELECT proof,assessment_digest,recorded_at FROM {EVENT}")).one()
+            if revoke_before_receipt:
+                require(tuple(e)==(None,None,None),"Revoked policy receipt recorded")
+            else:
+                require(e.proof==proof and e.assessment_digest==digest(result) and e.recorded_at is not None,"Governed receipt binding lost")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:t",{"t":field["criterion"]["task_id"]})==0,"Unexpected settlement");checks+=2
-        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":5,
+        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":6,"governed_receipt_committed":not revoke_before_receipt,
+            "revocation_before_receipt_denied":revoke_before_receipt,
             "two_exact_signed_approvals_verified":True,"activation_rollback":True,
             "revocation_terminal":True,"trusted_activation_attester":True,"writer_requires_exact_attestation":True,
             "independent_administration":False,"production_authorized":False}
@@ -334,7 +402,7 @@ def run(owner):
         with owner.begin() as c:
             identity(c)
             if installed:
-                for fn,sig in ((ACTIVATE,"text,text"),(REVOKE,"text"),(CONTEXT,"text"),(LOCK,"text")):
+                for fn,sig in ((RECEIPT,"text,text"),(ACTIVATE,"text,text"),(REVOKE,"text"),(CONTEXT,"text,text"),(LOCK,"text")):
                     c.exec_driver_sql(f"DROP FUNCTION {fn}({sig})")
                 c.exec_driver_sql(f"DROP TABLE {ATTEST}")
                 c.exec_driver_sql(f"DROP TABLE {APPROVAL}")
@@ -355,6 +423,7 @@ def main():
         and engine.dialect.name=="postgresql","Disposable native lab required")
     check_database(engine,managed=True)
     print(json.dumps(run(engine),sort_keys=True))
+    print(json.dumps(run(engine,revoke_before_receipt=True),sort_keys=True))
 
 if __name__=="__main__":
     main()
