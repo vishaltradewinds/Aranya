@@ -149,6 +149,59 @@ print(json.dumps(result))
         "separate_signer_and_relying_processes":True,"relying_party_private_key_supplied":False,
         "ci_host_trusted_key_provisioning":True,"persistent_nonce_consumption":False,
         "production_authorized":False},sort_keys=True))
+    # Qualify field arithmetic from a freshly committed measurement handover,
+    # after the preceding receipt and signed-documentary snapshot checks.
+    raw_field=run(compose+["exec","-T","api","python","-m","app.commercial_field_native_probe"],check=True).stdout
+    require(len(raw_field)<=16384)
+    field=json.loads(raw_field)
+    field_worker="""import json,sys
+from app.commercial_field_criteria import evaluate_mass
+from app.commercial_verify_worker import unique_pairs
+try:
+    doc=json.load(sys.stdin,object_pairs_hook=unique_pairs)
+    if set(doc)!={'packet','criterion','expected_criteria_digest'}:
+        raise ValueError('Invalid input')
+    result=evaluate_mass(**doc)
+    print(json.dumps(result,sort_keys=True))
+except (ValueError,TypeError,KeyError):
+    sys.exit(1)
+"""
+    def evaluate(doc,expected_state):
+        response=run(base+["-c",field_worker],input=encode(doc),check=False)
+        require(response.returncode==0 and len(response.stdout)<=4096)
+        result=json.loads(response.stdout)
+        require(result["state"]==expected_state and not any(result[k] for k in (
+            "source_provenance_verified","observer_authority_verified","instrument_calibration_verified",
+            "physical_outcome_verified","statutory_authorized","payable","production_authorized")))
+        return result
+    matched=evaluate(field,"SYNTHETIC_CRITERIA_MATCH")
+    require([matched[k] for k in ("net_kg","uncertainty_kg","interval_low_kg","interval_high_kg")]==
+            ["2.000","0.020","1.980","2.020"])
+    field_checks=1
+    for patch,reason in (
+        ({"minimum_kg":"2.010"},"MEASURED_INTERVAL_OUTSIDE_CRITERION"),
+        ({"max_uncertainty_kg":"0.010"},"UNCERTAINTY_EXCEEDS_CRITERION"),
+        ({"measurement_id":"missing"},"BOUND_MEASUREMENT_UNAVAILABLE"),
+        ({"window_start":151},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ):
+        altered=copy.deepcopy(field)
+        altered["criterion"].update(patch)
+        altered["expected_criteria_digest"]=hashlib.sha256(encode(altered["criterion"])).hexdigest()
+        require(reason in evaluate(altered,"HOLD")["reason_codes"])
+        field_checks+=1
+    for mutation in (
+        lambda d:d["criterion"].update(maximum_kg="3"),
+        lambda d:d["packet"]["evidence"][0].update(payload_b64="Zm9yZ2Vk"),
+        lambda d:d["packet"]["receipt"].update(packet_digest="0"*64),
+    ):
+        altered=copy.deepcopy(field);mutation(altered)
+        rejected=run(base+["-c",field_worker],input=encode(altered),check=False)
+        require(rejected.returncode==1 and not rejected.stdout)
+        field_checks+=1
+    print(json.dumps({"committed_field_measurement_checks":field_checks,
+        "restricted_handover_committed":True,"networkless_calculation":True,
+        "trusted_fixture_criteria":True,"physical_calibration_verified":False,
+        "physical_outcome_verified":False,"production_authorized":False},sort_keys=True))
     print(json.dumps({"isolated_commercial_verifier_checks":checks,"committed_packets":2,
         "network_disabled":True,"separate_uid":True,"read_only_filesystem":True,"credentials_supplied":False,
         "trusted_snapshot_assembly":True,"independent_administration":False,
