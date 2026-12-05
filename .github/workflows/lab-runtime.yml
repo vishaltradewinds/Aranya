@@ -137,6 +137,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_reviewer_login_probe
       - name: Commercial handover packet and concurrent acknowledgement
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_native_probe
+      - name: Actual restricted commercial writer logins and bounded task mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
