@@ -13,10 +13,10 @@ from app.auth import Principal, Role, issue_token
 from app.db import RUNTIME
 
 paths=set(app.openapi()['paths'])
-forest={p for p in paths if p.startswith(('/api/v1/forest/', '/api/v1/wildfire/'))}
+forest={p for p in paths if p.startswith(('/api/v1/forest/', '/api/v1/wildfire/', '/api/v1/virtual-lab/'))}
 economy={p for p in paths if p.startswith('/api/v1/')}-forest
-assert bool(forest) == RUNTIME.forest_enabled
-assert bool(economy) == RUNTIME.economy_enabled
+assert bool(forest) == RUNTIME.forest_enabled, sorted(forest)
+assert bool(economy) == RUNTIME.economy_enabled, sorted(economy)
 assert '/health/ready' in paths
 headers={'Authorization':'Bearer '+issue_token(Principal('fixture','fixture',Role.ADMIN))}
 with TestClient(app) as client:
@@ -24,6 +24,7 @@ with TestClient(app) as client:
     if not RUNTIME.forest_enabled:
         assert client.get('/api/v1/forest/units/fixture/context',headers=headers).status_code==404
         assert client.get('/api/v1/wildfire/units/fixture/observations',headers=headers).status_code==404
+        assert client.post('/api/v1/virtual-lab/units/fixture/telemetry',json={},headers=headers).status_code==404
     if not RUNTIME.economy_enabled:
         assert client.get('/api/v1/lots/fixture',headers=headers).status_code==404
         assert client.get('/api/v1/networks',headers=headers).status_code==404
