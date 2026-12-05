@@ -7,6 +7,7 @@ from threading import BoundedSemaphore, Lock
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import Principal
@@ -57,6 +58,13 @@ def _rate_limit(principal: Principal) -> None:
 @router.get("/health")
 def ai_health():
     return {"service": "aranya-ai", "mode": "local-first"}
+
+
+@router.get("/session")
+def commercial_session(principal: Principal = Depends(active_commercial_principal)):
+    """Current identity check only; does not issue or refresh credentials."""
+    return JSONResponse({"user_id":principal.user_id,"organization_id":principal.organization_id,
+        "role":principal.role.value},headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 
 @router.post("/understand")

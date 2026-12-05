@@ -111,3 +111,23 @@ def test_bad_model_response_degrades_safely(monkeypatch,raw):
     monkeypatch.setattr(ai_gateway.urllib.request,"urlopen",
                         lambda *args,**kwargs: io.BytesIO(raw))
     assert ai_gateway.interpret("hello")["available"] is False
+
+
+@pytest.mark.parametrize("auth,code",[
+    ({},401),(headers(role=Role.FOREST_FIELD),403),(headers(user="inactive"),403),
+    (headers(org="wrong"),403),(headers(role=Role.ADMIN),403),(headers(user="misplaced",org="forest"),403),
+])
+def test_commercial_session_denies_invalid_current_identity(api,auth,code):
+    c,calls,_=api
+    assert c.get("/api/v1/ai/session",headers=auth).status_code==code
+    assert not calls
+
+def test_commercial_session_is_noncacheable_and_rechecks_revocation(api):
+    c,calls,engine=api
+    r=c.get("/api/v1/ai/session",headers=headers())
+    assert r.status_code==200 and r.json()=={"user_id":"user","organization_id":"org","role":"PRODUCER"}
+    assert r.headers["cache-control"]=="no-store"
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET active=false WHERE id='user'"))
+    assert c.get("/api/v1/ai/session",headers=headers()).status_code==403
+    assert not calls
