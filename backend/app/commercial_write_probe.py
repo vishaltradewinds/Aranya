@@ -1,8 +1,8 @@
 """Disposable direct-login proof of bounded commercial task write mediation.
 
-The SECURITY DEFINER routine is installed by the lab owner and removed after
-the probe. This is not a production function, runtime integration, or proof of
-least-privilege definer ownership. Only a narrow transition is permitted.
+The SECURITY DEFINER routine belongs to a temporary constrained NOLOGIN role.
+It is installed and removed by the lab owner. This is not a production role
+or API runtime integration. Only a narrow transition is permitted.
 """
 from concurrent.futures import ThreadPoolExecutor
 from secrets import token_hex
@@ -22,6 +22,7 @@ ACTORS={
     "aranya_commercial_writer_a":("commercial-native-owner","commercial-native-a"),
     "aranya_commercial_writer_b":("commercial-native-foreign","commercial-native-b"),
 }
+DEFINER="aranya_commercial_transition_definer"
 FUNCTION="aranya_probe_commercial_transition"
 CALL=text(f"SELECT public.{FUNCTION}(:task,:target)")
 
@@ -90,8 +91,26 @@ def setup(owner,passwords):
         require(scalar(c,"SELECT to_regprocedure(:fn) IS NULL",{"fn":FUNCTION+"(text,text)"}),"Probe function already exists")
         for role in ACTORS:
             require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Probe login already exists")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":DEFINER})==0,"Definer already exists")
+        for table in ("users","organizations","journeys","commercial_journey_scope","work_tasks"):
+            require(scalar(c,"SELECT NOT relrowsecurity AND NOT relforcerowsecurity FROM pg_class WHERE oid=to_regclass(:t)",
+                {"t":"public."+table}),"Unexpected existing RLS")
+        c.exec_driver_sql(f"CREATE ROLE {DEFINER} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        # PostgreSQL row-locking SELECT requires UPDATE privilege on at least
+        # one column. Grant only the non-authority display name on identities;
+        # the function never changes it. No identity lifecycle column grants.
+        c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (id,organization_id,role,active), UPDATE (name) ON public.users TO {DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (id,org_type), UPDATE (name) ON public.organizations TO {DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (id,stakeholder_id,state) ON public.journeys TO {DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (journey_id,owner_id,organization_id) ON public.commercial_journey_scope TO {DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (id,journey_id,state), UPDATE (state,updated_at) ON public.work_tasks TO {DEFINER}")
         c.exec_driver_sql(DDL)
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION public.{FUNCTION}(text,text) FROM PUBLIC")
+        # Transfer ownership with temporary schema CREATE; never retain it.
+        c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {DEFINER}")
+        c.exec_driver_sql(f"ALTER FUNCTION public.{FUNCTION}(text,text) OWNER TO {DEFINER}")
+        c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {DEFINER}")
         for role,password in passwords.items():
             c.exec_driver_sql(f"CREATE ROLE {role} LOGIN PASSWORD '{password}' "
                 "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
@@ -107,6 +126,9 @@ def cleanup(owner):
             c.exec_driver_sql(f"DROP OWNED BY {role}")
             c.exec_driver_sql(f"DROP ROLE {role}")
             require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Role cleanup failed")
+        c.exec_driver_sql(f"DROP OWNED BY {DEFINER}")
+        c.exec_driver_sql(f"DROP ROLE {DEFINER}")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":DEFINER})==0,"Definer cleanup failed")
         require(scalar(c,"SELECT to_regprocedure(:fn) IS NULL",{"fn":FUNCTION+"(text,text)"}),"Function cleanup failed")
 
 def denied(c,task,target,code):
@@ -119,6 +141,47 @@ def denied(c,task,target,code):
     else:
         sp.rollback()
         raise RuntimeError("Forbidden transition succeeded")
+
+def inspect_definer(owner):
+    checks=0
+    with owner.begin() as c:
+        identity(c)
+        def check(condition,message):
+            nonlocal checks
+            require(condition,message)
+            checks+=1
+        check(scalar(c,"SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit) FROM pg_roles WHERE rolname=:r",{"r":DEFINER}),"Unsafe definer flags")
+        check(scalar(c,"SELECT count(*) FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=:r) OR roleid=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==0,"Definer membership found")
+        check(scalar(c,"SELECT count(*) FROM pg_class WHERE relowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==0,"Definer owns relation")
+        check(not scalar(c,"SELECT has_schema_privilege(:r,'public','CREATE') OR has_database_privilege(:r,current_database(),'CREATE')",{"r":DEFINER}),"Definer retains CREATE")
+        check(scalar(c,"SELECT count(*) FROM pg_proc WHERE proowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==1,"Unexpected owned routines")
+        check(scalar(c,"SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=:r) AND p.proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc p WHERE p.oid=to_regprocedure(:f)",{"r":DEFINER,"f":"public."+FUNCTION+"(text,text)"}),"Function ownership/config mismatch")
+        check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE'",{"f":"public."+FUNCTION+"(text,text)"}),"Public execution granted")
+        # The definer cannot log in or be assumed by writers. The disposable
+        # owner temporarily assumes it solely to verify its effective denials.
+        c.exec_driver_sql(f"SET LOCAL ROLE {DEFINER}")
+        try:
+            for statement in (
+                "SELECT * FROM public.users",
+                "UPDATE public.users SET active=true WHERE false",
+                "UPDATE public.users SET role='ADMIN' WHERE false",
+                "UPDATE public.users SET organization_id=organization_id WHERE false",
+                "UPDATE public.organizations SET org_type='COMMERCIAL' WHERE false",
+                "UPDATE public.journeys SET state='COMPLETED' WHERE false",
+                "UPDATE public.commercial_journey_scope SET owner_id=owner_id WHERE false",
+                "UPDATE public.work_tasks SET assigned_to='other' WHERE false",
+                "INSERT INTO public.work_tasks SELECT * FROM public.work_tasks WHERE false",
+                "DELETE FROM public.work_tasks WHERE false",
+                "TRUNCATE public.work_tasks",
+                "SELECT * FROM public.forest_units",
+                "SELECT * FROM public.commercial_task_evidence",
+                "SELECT * FROM public.settlements",
+                "CREATE TABLE public.aranya_definer_forbidden(id integer)",
+            ):
+                expect_sqlstate(c,statement,"42501");checks+=1
+        finally:
+            c.exec_driver_sql("RESET ROLE")
+    return checks
 
 def run(owner):
     roles=tuple(ACTORS)
@@ -137,6 +200,7 @@ def run(owner):
             identity(c)
             return scalar(c,"SELECT state FROM public.work_tasks WHERE id=:t",{"t":task})
     try:
+        definer_checks=inspect_definer(owner)
         for role in roles:
             engines[role]=create_engine(owner.url.set(username=role,password=passwords[role]),
                 poolclass=NullPool,hide_parameters=True)
@@ -161,6 +225,7 @@ def run(owner):
                         "SELECT * FROM public.commercial_task_evidence",
                         "SELECT * FROM public.settlements",
                         "SET ROLE aranya_lab",
+                        "SET ROLE "+DEFINER,
                         "SET ROLE "+(roles[1] if role==roles[0] else roles[0]),
                         "CREATE TABLE public.aranya_commercial_forbidden(id integer)",
                     ):
@@ -224,7 +289,8 @@ def run(owner):
         checks+=1
         return {"restricted_commercial_write_checks":checks,"direct_writer_logins":2,
                 "concurrent_transition_results":sorted(results),"same_connection_revocation":True,
-                "owner_side_definer":True,"api_runtime_mediated":False,
+                "owner_side_definer":False,"dedicated_nologin_definer":True,"definer_catalog_and_denial_checks":definer_checks,
+                "api_runtime_mediated":False,
                 "production_roles_qualified":False,"production_authorized":False}
     finally:
         for engine in engines.values():
