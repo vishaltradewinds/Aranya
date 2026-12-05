@@ -18,10 +18,23 @@ ACTOR_BINDINGS={
 CALL=text("SELECT public.aranya_probe_commercial_transition(:task,:target)")
 
 def execute_transition(runtime,principal,task_id,target):
-    passwords=runtime.commercial_writer_passwords
+    return _execute(runtime,principal,runtime.commercial_writer_passwords,ACTOR_BINDINGS,CALL,
+                    {'task':task_id,'target':target},target)
+
+REVIEW_BINDINGS={
+    ('commercial-native-reviewer','commercial-native-b','COMPLIANCE'):('aranya_probe_review_writer_b',0),
+    ('commercial-native-same','commercial-native-a','COMPLIANCE'):('aranya_probe_review_writer_a',1),
+}
+REVIEW_CALL=text('SELECT public.aranya_probe_documentary_review(:outcome,:digest,:note)')
+
+def execute_review(runtime,principal,outcome_id,digest,note):
+    return _execute(runtime,principal,runtime.commercial_review_passwords,REVIEW_BINDINGS,REVIEW_CALL,
+                    {'outcome':outcome_id,'digest':digest,'note':note},'DOCUMENTED')
+
+def _execute(runtime,principal,passwords,bindings,statement,params,expected):
     if not (runtime.integrated_lab and runtime.environment=="test" and runtime.simulation and passwords):
         raise HTTPException(503,"Restricted transition execution unavailable")
-    binding=ACTOR_BINDINGS.get((principal.user_id,principal.organization_id,principal.role.value))
+    binding=bindings.get((principal.user_id,principal.organization_id,principal.role.value))
     if binding is None:
         raise HTTPException(404,"Task not found")
     role,index=binding
@@ -34,8 +47,8 @@ def execute_transition(runtime,principal,task_id,target):
             check_runtime_role(connection)
             if tuple(connection.execute(text("SELECT current_database(),session_user,current_user")).one())!=("aranya_lab",role,role):
                 raise RuntimeError("Restricted writer identity mismatch")
-            result=connection.execute(CALL,{"task":task_id,"target":target}).scalar_one()
-            if result!=target:
+            result=connection.execute(statement,params).scalar_one()
+            if result!=expected:
                 raise RuntimeError("Unexpected transition result")
             return result
     except DBAPIError as exc:

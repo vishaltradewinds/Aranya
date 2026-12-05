@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
-from .commercial_transition_runtime import execute_transition
+from .commercial_transition_runtime import execute_transition, execute_review
 from .db import RUNTIME
 from .commercial_identity import require_active_permission
 from .commercial_work_authority import scoped_journey, scoped_task
@@ -166,6 +166,18 @@ def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=requir
 @router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
 def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                    principal:Principal=require_active_permission("evidence:review")):
+    if RUNTIME.commercial_review_passwords is not None:
+        # Read-only scoped lookup; never hold owner locks across mediated writes.
+        with SessionLocal() as db:
+            task,scope,_=reviewer_task(db,task_id,principal)
+            outcome=db.get(WorkOutcomeRecord,outcome_id)
+            if outcome is None or outcome.task_id!=task.id or not outcome.evidence_id:
+                raise HTTPException(404,"Outcome not found")
+        state=execute_review(RUNTIME,principal,outcome_id,p.expected_digest,p.note)
+        return {"outcome_id":outcome_id,"state":state,"outcome_digest":p.expected_digest,
+                "physical_outcome_verified":False,"payable":False}
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted review execution not qualified for managed runtime")
     with SessionLocal() as db:
         task,scope,grant=reviewer_task(db,task_id,principal,write=True)
         outcome=db.get(WorkOutcomeRecord,outcome_id)

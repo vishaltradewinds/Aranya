@@ -2,7 +2,7 @@
 
 Only disposable lab. The owner assembles a single v2 review packet using the
 existing canonical implementation. The temporary execution routine revalidates
-the packet and current authority under locks; it is not a production definer,
+the packet and current authority under locks as a constrained NOLOGIN role; it is not a production definer,
 independent verifier service or replacement for the review API.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +20,7 @@ from .schema_readiness import check_runtime_role
 REVIEWER="aranya_probe_review_writer_b"
 SAME="aranya_probe_review_writer_a"
 ROLES=(REVIEWER,SAME)
+DEFINER='aranya_probe_review_definer'
 TABLE="aranya_probe_review_packet"
 FN="aranya_probe_documentary_review"
 CALL=text(f"SELECT public.{FN}(:outcome,:digest,:note)")
@@ -155,8 +156,32 @@ def setup(owner,passwords,packet):
         c.execute(text(f"""INSERT INTO public.{TABLE} VALUES (:outcome_id,:task_id,:owner_id,:organization_id,
           :outcome_type,:notes,:anchor_id,:anchor_hash,:outcome_digest,:manifest_digest,
           CAST(:manifest AS jsonb),CAST(:required_types AS jsonb))"""),packet)
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":DEFINER})==0,"Definer already exists")
+        c.exec_driver_sql(f"CREATE ROLE {DEFINER} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {DEFINER}")
+        # Row-locking SELECT requires UPDATE on at least one column. These
+        # residual grants are explicit, and the routine never writes them.
+        grants=(
+            f"SELECT ON public.{TABLE}",
+            "SELECT (id,organization_id,role,active), UPDATE (name) ON public.users",
+            "SELECT (id,org_type), UPDATE (name) ON public.organizations",
+            "SELECT (id,journey_id,state,evidence_required), UPDATE (updated_at) ON public.work_tasks",
+            "SELECT (id,stakeholder_id) ON public.journeys",
+            "SELECT (journey_id,owner_id,organization_id) ON public.commercial_journey_scope",
+            "SELECT (task_id,reviewer_id,reviewer_org_id,active,authority_ref), UPDATE (authority_ref) ON public.commercial_task_review_grants",
+            "SELECT (id,task_id,state,outcome_type,notes,evidence_id), UPDATE (state) ON public.work_outcomes",
+            "SELECT (outcome_id,task_id,manifest,manifest_digest) ON public.commercial_outcome_manifests",
+            "SELECT (evidence_id,task_id,owner_id,organization_id,evidence_type,content_hash,payload) ON public.commercial_task_evidence",
+            "SELECT (id,entity_id,captured_by,content_hash,evidence_type,size_bytes,storage_status), UPDATE (mime_type) ON public.evidence_objects",
+            "SELECT (outcome_id), INSERT (outcome_id,task_id,evidence_id,reviewer_id,reviewer_org_id,authority_ref,content_hash,outcome_digest,note,recorded_at) ON public.commercial_outcome_reviews",
+        )
+        for grant in grants:
+            c.exec_driver_sql(f"GRANT {grant} TO {DEFINER}")
         c.exec_driver_sql(DDL)
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION public.{FN}(text,text,text) FROM PUBLIC")
+        c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {DEFINER}")
+        c.exec_driver_sql(f"ALTER FUNCTION public.{FN}(text,text,text) OWNER TO {DEFINER}")
+        c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {DEFINER}")
         for role,password in passwords.items():
             c.exec_driver_sql(f"CREATE ROLE {role} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
             c.exec_driver_sql(f"GRANT CONNECT ON DATABASE aranya_lab TO {role}")
@@ -168,6 +193,9 @@ def cleanup(owner):
         identity(c)
         c.exec_driver_sql(f"DROP FUNCTION public.{FN}(text,text,text)")
         c.exec_driver_sql(f"DROP TABLE public.{TABLE}")
+        c.exec_driver_sql(f"DROP OWNED BY {DEFINER}")
+        c.exec_driver_sql(f"DROP ROLE {DEFINER}")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":DEFINER})==0,"Definer cleanup failed")
         for role in ROLES:
             c.exec_driver_sql(f"DROP OWNED BY {role}")
             c.exec_driver_sql(f"DROP ROLE {role}")
@@ -184,6 +212,45 @@ def denied(c,params,code):
         sp.rollback()
         raise RuntimeError("Forbidden review succeeded")
 
+def inspect_definer(owner):
+    checks=0
+    with owner.begin() as c:
+        identity(c)
+        def check(ok):
+            nonlocal checks
+            require(ok,"Review execution role assurance failed")
+            checks+=1
+        check(scalar(c,"SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit) FROM pg_roles WHERE rolname=:r",{"r":DEFINER}))
+        check(scalar(c,"SELECT count(*) FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=:r) OR roleid=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==0)
+        check(scalar(c,"SELECT count(*) FROM pg_class WHERE relowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==0)
+        check(not scalar(c,"SELECT has_schema_privilege(:r,'public','CREATE') OR has_database_privilege(:r,current_database(),'CREATE')",{"r":DEFINER}))
+        check(scalar(c,"SELECT count(*) FROM pg_proc WHERE proowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==1)
+        check(scalar(c,"SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=:r) AND p.proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc p WHERE p.oid=to_regprocedure(:f)",{"r":DEFINER,"f":"public."+FN+"(text,text,text)"}))
+        check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE')",{"f":"public."+FN+"(text,text,text)"}))
+        c.exec_driver_sql(f"SET LOCAL ROLE {DEFINER}")
+        try:
+            for stmt in (
+                f"UPDATE public.{TABLE} SET outcome_digest='forged' WHERE false",
+                "UPDATE public.users SET active=false WHERE false",
+                "UPDATE public.users SET role='ADMIN' WHERE false",
+                "UPDATE public.organizations SET org_type='COMMERCIAL' WHERE false",
+                "UPDATE public.commercial_task_review_grants SET active=true WHERE false",
+                "UPDATE public.work_tasks SET state='COMPLETED' WHERE false",
+                "UPDATE public.work_outcomes SET notes='forged' WHERE false",
+                "UPDATE public.evidence_objects SET content_hash='forged' WHERE false",
+                "UPDATE public.commercial_task_evidence SET payload=payload WHERE false",
+                "UPDATE public.commercial_outcome_reviews SET note='forged' WHERE false",
+                "DELETE FROM public.commercial_outcome_reviews WHERE false",
+                "TRUNCATE public.commercial_outcome_reviews",
+                "SELECT * FROM public.forest_units",
+                "SELECT * FROM public.settlements",
+                "CREATE TABLE public.aranya_review_definer_forbidden(id integer)",
+            ):
+                expect_sqlstate(c,stmt,"42501");checks+=1
+        finally:
+            c.exec_driver_sql("RESET ROLE")
+    return checks
+
 def run(owner):
     packet=prepare(owner)
     params={"outcome":packet["outcome_id"],"digest":packet["outcome_digest"],"note":"Synthetic documentary review"}
@@ -192,6 +259,7 @@ def run(owner):
     engines={}
     checks=0
     try:
+        definer_checks=inspect_definer(owner)
         for role in ROLES:
             engines[role]=create_engine(owner.url.set(username=role,password=passwords[role]),
                                         poolclass=NullPool,hide_parameters=True)
@@ -205,7 +273,7 @@ def run(owner):
                     "INSERT INTO public.commercial_outcome_reviews SELECT * FROM public.commercial_outcome_reviews WHERE false",
                     "UPDATE public.commercial_task_review_grants SET active=true WHERE false",
                     "SELECT * FROM public.commercial_task_evidence","SELECT * FROM public.forest_units",
-                    "SELECT * FROM public.settlements","SET ROLE aranya_lab",
+                    "SELECT * FROM public.settlements","SET ROLE aranya_lab","SET ROLE "+DEFINER,
                     "SET ROLE "+(SAME if role==REVIEWER else REVIEWER)):
                     expect_sqlstate(c,sql,"42501");checks+=1
                 denied(c,{**params,"outcome":"unassembled"}, "42501");checks+=1
@@ -274,7 +342,7 @@ def run(owner):
             checks+=4
         return {"restricted_review_write_checks":checks,"direct_reviewer_writer_logins":2,
                 "concurrent_receipt_results":sorted(results),"trusted_owner_packet_assembly":True,
-                "owner_side_definer":True,"review_api_mediated":False,"production_authorized":False}
+                "owner_side_definer":False,"dedicated_nologin_definer":True,"definer_catalog_and_denial_checks":definer_checks,"review_api_mediated":False,"production_authorized":False}
     finally:
         for engine in engines.values(): engine.dispose()
         cleanup(owner)

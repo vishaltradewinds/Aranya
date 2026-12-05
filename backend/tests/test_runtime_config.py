@@ -158,3 +158,20 @@ def test_commercial_mediation_fixture_configuration():
 def test_commercial_mediation_rejects_unsafe_profile(change):
     with pytest.raises(RuntimeError):
         load_runtime(lab_mediation_env() | change)
+
+
+def test_review_mediation_configuration():
+    env=lab_mediation_env() | {"ARANYA_LAB_REVIEW_MEDIATION":"true",
+        "ARANYA_LAB_REVIEW_WRITER_B":"c"*64,"ARANYA_LAB_REVIEW_WRITER_A":"d"*64}
+    c=load_runtime(env)
+    assert c.commercial_review_passwords==("c"*64,"d"*64)
+    assert "c"*64 not in repr(c) and "d"*64 not in repr(c)
+    for change in ({"ARANYA_LAB_REVIEW_WRITER_A":"c"*64},
+                   {"ARANYA_LAB_REVIEW_WRITER_A":"a"*64},
+                   {"ARANYA_LAB_REVIEW_MEDIATION":"false"},
+                   {"ARANYA_LAB_REVIEW_WRITER_B":""}):
+        with pytest.raises(RuntimeError):
+            load_runtime(env | change)
+    with pytest.raises(RuntimeError):
+        load_runtime(managed() | {"ARANYA_LAB_REVIEW_MEDIATION":"true",
+            "ARANYA_LAB_REVIEW_WRITER_B":"c"*64,"ARANYA_LAB_REVIEW_WRITER_A":"d"*64})

@@ -17,6 +17,7 @@ class RuntimeConfig:
     integrated_lab: bool = False
     application_domain: str = 'combined_lab'
     commercial_writer_passwords: tuple[str,str] | None = field(default=None, repr=False)
+    commercial_review_passwords: tuple[str,str] | None = field(default=None, repr=False)
 
     @property
     def forest_enabled(self) -> bool:
@@ -108,7 +109,19 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Distinct restricted writer credentials required")
     elif any(passwords):
         raise RuntimeError("Unexpected commercial mediation credentials")
-    return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None)
+    review_mediated=flag(env,"ARANYA_LAB_REVIEW_MEDIATION",False)
+    review_passwords=(env.get("ARANYA_LAB_REVIEW_WRITER_B",""),env.get("ARANYA_LAB_REVIEW_WRITER_A",""))
+    if review_mediated:
+        if not (lab and mode=="test" and simulation and domain=="combined_lab"):
+            raise RuntimeError("Review mediation requires isolated synthetic lab")
+        if any(not re.fullmatch(r"[0-9a-f]{64}",v) for v in review_passwords) or len(set(review_passwords))!=2:
+            raise RuntimeError("Distinct restricted reviewer credentials required")
+        if mediated and set(passwords)&set(review_passwords):
+            raise RuntimeError("Writer and reviewer credentials must be distinct")
+    elif any(review_passwords):
+        raise RuntimeError("Unexpected review mediation credentials")
+    return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None,
+                         review_passwords if review_mediated else None)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:
