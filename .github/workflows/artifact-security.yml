@@ -422,7 +422,10 @@ jobs:
   wolfi-api-qualification:
     # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Resolve public Wolfi base and record source identity
@@ -565,6 +568,64 @@ jobs:
           assert not rows, 'strict vulnerability gate failed'
           PY
           test "$scan" = 0
+      - name: Exact scanned Wolfi image native PostgreSQL and evidence acceptance
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-qualification/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-native.XXXXXX")
+          compose=(docker compose -p aranya-wolfi-ci -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" run --rm --no-deps migrate
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0023_recovery_assessment'
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+          "${compose[@]}" run --rm --no-deps api python -m app.migration_ownership_probe | tee wolfi-qualification/native-ownership.json
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          "${compose[@]}" exec -T api python -m app.lab_demo | tee wolfi-qualification/native-telemetry.json
+          "${compose[@]}" exec -T api python -m app.db_security_probe | tee wolfi-qualification/native-tenant-security.json
+          "${compose[@]}" exec -T api python -m app.evidence_guard_probe | tee wolfi-qualification/native-evidence.json
+          "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-qualification/native-advisory.json
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-qualification/native-image.txt
+          echo 'WOLFI_NATIVE_TARGETED_ACCEPTANCE_PASSED (synthetic; no release authority)'
       - name: Bind and retain diagnostic evidence
         if: always()
         run: |
