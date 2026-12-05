@@ -26,7 +26,7 @@ def api(monkeypatch):
         s.flush()
         for user,org,role,active in [("owner","a","PRODUCER",True),("receiver","a","PRODUCER",True),
             ("peer","a","PRODUCER",True),("foreign","b","PRODUCER",True),("admin","b","ADMIN",True),
-            ("inactive","a","PRODUCER",False)]:
+            ("inactive","a","PRODUCER",False),("reviewer","b","COMPLIANCE",True),("same-reviewer","a","COMPLIANCE",True)]:
             s.add(db.UserRecord(id=user,organization_id=org,name=user,role=role,active=active,created_at=now))
         s.commit()
     monkeypatch.setattr(db,"engine",engine)
@@ -134,3 +134,94 @@ def test_evidence_required_work_is_held(api):
     j=make_journey(c);confirm(c,j);t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
     assert c.post("/api/v1/work/tasks/"+t+"/outcomes",headers=auth(),json={"outcome_type":"SERVICE"}).status_code==409
     assert c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),json={"to_party":"receiver"}).status_code==409
+
+
+def capture(c,t,kind="PHOTO",payload=b"synthetic task evidence",headers=None):
+    return c.post("/api/v1/work/tasks/"+t+"/evidence",headers=headers or auth(),
+        params={"evidence_type":kind},files={"file":("fixture.bin",payload,"application/octet-stream")})
+
+def test_transactional_task_evidence_and_review(api):
+    import hashlib
+    c,sessions,engine=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+    another=make_task(c,j);progress(c,another)
+    assert capture(c,t,headers=auth("foreign","b")).status_code==404
+    assert capture(c,t,payload=b"").status_code==422
+    assert capture(c,t,kind="UNKNOWN").status_code==422
+    assert capture(c,t,payload=b"x"*1048577).status_code==413
+    foreign=capture(c,another)
+    assert foreign.status_code==201,foreign.text
+    wrong=capture(c,t,kind="NOTE")
+    assert wrong.status_code==201,wrong.text
+    data=b"synthetic task evidence"
+    res=capture(c,t,payload=data)
+    assert res.status_code==201,res.text
+    eid=res.json()["id"]
+    assert res.json()["content_hash"]==hashlib.sha256(data).hexdigest()
+    assert res.json()["storage_status"]=="DB_STORED"
+    with sessions() as s:
+        binding=s.get(db.CommercialTaskEvidence,eid)
+        obj=s.get(db.EvidenceObjectRecord,eid)
+        assert binding.payload==data and obj.entity_id==t and obj.content_hash==binding.content_hash
+    download="/api/v1/work/tasks/"+t+"/evidence/"+eid
+    downloaded=c.get(download,headers=auth())
+    assert downloaded.status_code==200 and downloaded.content==data
+    assert downloaded.headers["cache-control"]=="no-store"
+    assert c.get(download,headers=auth("peer")).status_code==404
+    assert c.get(download,headers=auth("admin","b",Role.ADMIN)).status_code==404
+    path="/api/v1/work/tasks/"+t+"/outcomes"
+    for invalid in (foreign.json()["id"],wrong.json()["id"],"forged"):
+        assert c.post(path,headers=auth(),json={"outcome_type":"SERVICE","evidence_id":invalid}).status_code==409
+    result=c.post(path,headers=auth(),json={"outcome_type":"SERVICE","evidence_id":eid})
+    assert result.status_code==201,result.text
+    oid=result.json()["id"]
+    review=path+"/"+oid+"/review"
+    reviewer=auth("reviewer","b",Role.COMPLIANCE)
+    assert c.get(review,headers=reviewer).status_code==404
+    assert c.get(download,headers=reviewer).status_code==404
+    with sessions() as s:
+        for actor,org in (("reviewer","b"),("same-reviewer","a")):
+            s.add(db.CommercialTaskReviewGrant(task_id=t,reviewer_id=actor,reviewer_org_id=org,
+                active=True,authority_ref="synthetic documentary review"))
+        s.commit()
+    assert c.get(review,headers=auth("same-reviewer","a",Role.COMPLIANCE)).status_code==404
+    assert c.get(download,headers=reviewer).content==data
+    inspected=c.get(review,headers=reviewer)
+    assert inspected.status_code==200,inspected.text
+    digest=inspected.json()["expected_digest"]
+    assert c.post(review,headers=reviewer,json={"note":"fixture","expected_digest":"0"*64}).status_code==409
+    answer=c.post(review,headers=reviewer,json={"note":"document checked","expected_digest":digest})
+    assert answer.status_code==201,answer.text
+    assert answer.json()=={"outcome_id":oid,"state":"DOCUMENTED","outcome_digest":digest,
+        "physical_outcome_verified":False,"payable":False}
+    assert c.post(review,headers=reviewer,json={"note":"fixture","expected_digest":digest}).status_code==409
+    assert c.get("/api/v1/work/tasks/"+t,headers=auth()).json()["state"]=="EVIDENCE_PENDING"
+    with sessions() as s:
+        receipt=s.get(db.CommercialOutcomeReview,oid)
+        assert receipt.content_hash==hashlib.sha256(data).hexdigest()
+        assert receipt.outcome_digest==digest
+        s.get(db.CommercialTaskReviewGrant,(t,"reviewer")).active=False
+        s.commit()
+    assert c.get(download,headers=reviewer).status_code==404
+    assert c.get(review,headers=reviewer).status_code==404
+    assert c.post("/api/v1/transactions/tasks/"+t+"/settlements",headers=auth(),
+        json={"payer":"receiver","payee":"owner","amount":100,"basis":"fixture","outcome_id":oid}).status_code==409
+
+def test_multi_type_requirement_and_exact_handover(api):
+    c,_,_=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["PHOTO","DOCUMENT"]);progress(c,t)
+    res=capture(c,t)
+    assert res.status_code==201,res.text
+    eid=res.json()["id"]
+    assert c.post("/api/v1/work/tasks/"+t+"/outcomes",headers=auth(),json={
+        "outcome_type":"SERVICE","evidence_id":eid}).status_code==409
+    assert c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),json={
+        "to_party":"receiver","evidence_id":eid}).status_code==409
+    t2=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t2)
+    bound=capture(c,t2)
+    assert bound.status_code==201,bound.text
+    path="/api/v1/transactions/tasks/"+t2+"/handover"
+    assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_id":eid}).status_code==409
+    assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_id":bound.json()["id"]}).status_code==201
