@@ -298,3 +298,73 @@ def test_signed_mass_rejects_proof_and_policy_substitution():
     altered,criteria=mass_fixture({"gross_kg":"3.001"})
     with pytest.raises(ValueError):
         signed_mass(altered,criteria,proof,policy)
+
+
+from app.commercial_source_governance import (CONTRACT as APPROVAL_CONTRACT,
+    ROLES as APPROVAL_ROLES,sign_approval,evaluate_governed_mass)
+
+def governed_fixture():
+    p,c,proof,policy=signed_mass_fixture()
+    authorities=[];approvals=[]
+    for i,role in enumerate(APPROVAL_ROLES):
+        key=Ed25519PrivateKey.generate()
+        authority={"role":role,"authority_id":f"authority-{i}","organization_id":f"approval-org-{i}",
+            "key_id":f"approval-key-{i}","public_key_hex":key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex(),
+            "scope_org_id":policy["organization_id"],"valid_from":100,"valid_until":250,"revoked":False}
+        body={"contract":APPROVAL_CONTRACT,"synthetic":True,"role":role,"authority_id":authority["authority_id"],
+            "key_id":authority["key_id"],"policy_digest":digest(policy),"issued_at":120,"expires_at":200}
+        authorities.append(authority);approvals.append(sign_approval(body,key))
+    return p,c,proof,policy,approvals,authorities
+
+def governed(data,*,now=175,pin=None):
+    p,c,proof,policy,approvals,authorities=data
+    return evaluate_governed_mass(p,c,proof,policy,approvals,authorities,
+        expected_criteria_digest=digest(c),expected_policy_digest=digest(policy),
+        expected_authority_digest=digest(authorities) if pin is None else pin,
+        expected_event_id="b"*64,now=now)
+
+def test_governed_source_requires_two_exact_approvals_without_certifying_physical_outcome():
+    data=governed_fixture()
+    r=governed(data)
+    assert r["state"]=="SYNTHETIC_SIGNED_CRITERIA_MATCH"
+    assert r["synthetic_dual_approval_verified"] and set(r["source_policy_approval_digests"])==set(APPROVAL_ROLES)
+    assert not any(r[k] for k in ("independent_administration_verified","calibration_record_authenticity_verified",
+        "physical_outcome_verified","production_authorized","payable"))
+
+@pytest.mark.parametrize("change",[
+    {"revoked":True},{"scope_org_id":"foreign"},{"organization_id":"a"},
+    {"organization_id":"independent-fixture"},{"valid_until":175},{"public_key_hex":"0"*64},
+    {"key_id":"source-1"},
+])
+def test_governed_source_denies_untrusted_authority(change):
+    data=governed_fixture()
+    data[5][0].update(change)
+    with pytest.raises(ValueError):
+        governed(data)
+
+@pytest.mark.parametrize("field",["authority_id","organization_id","key_id","public_key_hex","role"])
+def test_governed_source_rejects_collapsed_authority(field):
+    data=governed_fixture()
+    data[5][1][field]=data[5][0][field]
+    with pytest.raises(ValueError):
+        governed(data)
+
+@pytest.mark.parametrize("mutation",[
+    lambda d:d[4].pop(),
+    lambda d:d[4].__setitem__(1,d[4][0]),
+    lambda d:d[4][0].update(signature_hex="0"*128),
+    lambda d:d[4][0]["body"].update(policy_digest="0"*64),
+    lambda d:d[3].update(range_max_kg="6"),
+    lambda d:d[5][0].update(public_key_hex=d[3]["public_key_hex"]),
+])
+def test_governed_source_rejects_substituted_approval_or_source_policy(mutation):
+    data=governed_fixture()
+    mutation(data)
+    with pytest.raises(ValueError):
+        governed(data)
+
+def test_governed_source_rejects_expired_approval_and_wrong_external_pin():
+    data=governed_fixture()
+    for now,pin in ((200,None),(175,"0"*64),(119,None)):
+        with pytest.raises(ValueError):
+            governed(data,now=now,pin=pin)
