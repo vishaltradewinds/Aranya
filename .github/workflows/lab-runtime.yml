@@ -153,6 +153,8 @@ jobs:
         run: python3 infra/qualification/commercial_verifier.py
       - name: Transactional documentary attestation challenge consumption
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
+      - name: Transactional signed measurement source event qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web

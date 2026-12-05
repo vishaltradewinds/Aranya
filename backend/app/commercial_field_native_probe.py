@@ -16,7 +16,7 @@ from .commercial_verifier_snapshot import snapshot
 from .commercial_verify_worker import digest
 from .commercial_field_criteria import CONTRACT,MEASUREMENT
 
-def prepare():
+def prepare(source_signer=None):
     token=issue_token(Principal("commercial-native-owner","commercial-native-a",Role.PRODUCER),expires_minutes=5)
     with httpx.Client(base_url="http://127.0.0.1:8000/api/v1/",timeout=15,trust_env=False,
                       headers={"Authorization":"Bearer "+token}) as client:
@@ -36,6 +36,8 @@ def prepare():
             "calibration_ref":"SYNTHETIC-fixture-cal","observed_at":150,"unit":"kg","quality":"SIMULATED_OK",
             "gross_kg":"3.000","tare_kg":"1.000","gross_uncertainty_kg":"0.010","tare_uncertainty_kg":"0.010"}
         raw=json.dumps(measurement,sort_keys=True,separators=(",",":")).encode()
+        if source_signer is not None:
+            source_signer(raw)
         r=client.post(path+"/evidence",params={"evidence_type":"MEASUREMENT"},
             files={"file":("measurement.json",raw,"application/octet-stream")})
         require(r.status_code==201,"Measurement capture failed")
@@ -44,8 +46,8 @@ def prepare():
             "evidence_ids":[eid],"quantity":2,"unit":"kg","notes":"synthetic measurement terms"})
         return t,eid,proposal
 
-def run(owner):
-    task,eid,proposal=prepare()
+def run(owner,source_signer=None):
+    task,eid,proposal=prepare(source_signer)
     passwords={role:token_hex(32) for role in ROLES}
     setup(owner,passwords)
     writer=None
