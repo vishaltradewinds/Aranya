@@ -161,6 +161,10 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
       - name: Governed dual-authority source policy lifecycle
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
+      - name: Native Chromium authenticated commercial workflow
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/economy_browser.py
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
