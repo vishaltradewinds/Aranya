@@ -28,17 +28,19 @@ def tokens():
     result=lab_python(GUARD+"""
 import json
 from app.auth import Principal,Role,issue_token
-actors={'owner':('commercial-native-owner','commercial-native-a'),
-        'foreign':('commercial-native-foreign','commercial-native-b')}
+actors={'owner':('commercial-native-owner','commercial-native-a',Role.PRODUCER),
+        'foreign':('commercial-native-foreign','commercial-native-b',Role.PRODUCER),
+        'reviewer':('commercial-native-reviewer','commercial-native-b',Role.COMPLIANCE),
+        'same':('commercial-native-same','commercial-native-a',Role.COMPLIANCE)}
 with engine.connect() as c:
     identity(c)
-    for user,org in actors.values():
-        require(c.execute(text("SELECT 1 FROM users WHERE id=:u AND organization_id=:o AND role='PRODUCER' AND active=true"),
-            {'u':user,'o':org}).first(),'Fixture actor missing')
-print(json.dumps({name:issue_token(Principal(user,org,Role.PRODUCER),expires_minutes=10) for name,(user,org) in actors.items()}))
+    for user,org,role in actors.values():
+        require(c.execute(text("SELECT 1 FROM users WHERE id=:u AND organization_id=:o AND role=:r AND active=true"),
+            {'u':user,'o':org,'r':role.value}).first(),'Fixture actor missing')
+print(json.dumps({name:issue_token(Principal(user,org,role),expires_minutes=10) for name,(user,org,role) in actors.items()}))
 """)
     result=json.loads(result)
-    require(set(result)=={"owner","foreign"},"Wrong fixture tokens")
+    require(set(result)=={"owner","foreign","reviewer","same"},"Wrong fixture tokens")
     return result
 
 def require(ok,message):
@@ -74,6 +76,72 @@ with engine.connect() as c:
 """,journey,task,evidence)
     return json.loads(result)
 
+def grant(task,actor,operation):
+    lab_python(GUARD+"""
+import sys
+task,actor,operation=sys.argv[1:]
+require(actor in ('reviewer','same') and operation in ('insert','revoke','restore'),'Wrong grant action')
+user='commercial-native-'+actor
+org='commercial-native-b' if actor=='reviewer' else 'commercial-native-a'
+with engine.begin() as c:
+    identity(c)
+    if operation=='insert':
+        result=c.execute(text("INSERT INTO commercial_task_review_grants(task_id,reviewer_id,reviewer_org_id,active,authority_ref) VALUES (:t,:u,:o,true,'synthetic browser assignment')"),{'t':task,'u':user,'o':org})
+    else:
+        result=c.execute(text("UPDATE commercial_task_review_grants SET active=:a WHERE task_id=:t AND reviewer_id=:u AND reviewer_org_id=:o"),{'a':operation=='restore','t':task,'u':user,'o':org})
+    require(result.rowcount==1,'Wrong fixture grant')
+""",task,actor,operation)
+
+def committed_review(task,outcome,evidence,digest,manifest_digest):
+    result=lab_python(GUARD+"""
+import sys,json
+from app.commercial_task_evidence import canonical_digest
+t,o,e,d,m=sys.argv[1:]
+with engine.connect() as c:
+    identity(c)
+    r=c.execute(text('''SELECT r.task_id,r.evidence_id,r.outcome_digest,r.reviewer_id,r.reviewer_org_id,r.note,
+        r.authority_ref,o.state,t.state AS task_state,m.manifest,m.manifest_digest
+        FROM commercial_outcome_reviews r JOIN work_outcomes o ON o.id=r.outcome_id
+        JOIN work_tasks t ON t.id=r.task_id JOIN commercial_outcome_manifests m ON m.outcome_id=o.id
+        WHERE r.outcome_id=:o'''),{'o':o}).mappings().one()
+    result=(r['task_id']==t and r['evidence_id']==e and r['outcome_digest']==d
+        and r['reviewer_id']=='commercial-native-reviewer' and r['reviewer_org_id']=='commercial-native-b'
+        and r['note']=='Synthetic browser documentary review' and r['authority_ref']=='synthetic browser assignment'
+        and r['state']=='DOCUMENTED' and r['task_state']=='EVIDENCE_PENDING'
+        and canonical_digest(r['manifest'])==r['manifest_digest']==m
+        and len(r['manifest']['items'])==1 and r['manifest']['items'][0]['id']==e
+        and c.execute(text("SELECT count(*) FROM settlements WHERE task_id=:t"),{'t':t}).scalar_one()==0)
+    print(json.dumps(result))
+""",task,outcome,evidence,digest,manifest_digest)
+    require(json.loads(result) is True,"Committed review mismatch")
+
+def review_ids(page,task,outcome):
+    page.get_by_label("Review task identifier").fill(task)
+    page.get_by_label("Review outcome identifier").fill(outcome)
+
+def inspect_review(page,task,outcome):
+    path=API+"/api/v1/work/tasks/"+task+"/outcomes/"+outcome+"/review"
+    with page.expect_response(lambda r:r.url==path and r.request.method=="GET") as response:
+        page.get_by_role("button",name="Inspect submitted outcome",exact=True).click()
+    require(response.value.status==200,"Review inspection denied")
+    data=response.value.json()
+    expect(page.get_by_text("Exact claim digest: "+data["expected_digest"],exact=True)).to_be_visible()
+    return data
+
+def download_review(page,evidence):
+    with page.expect_download() as event:
+        page.get_by_role("button",name="Verify bytes and download",exact=True).click()
+    download=event.value
+    require(download.suggested_filename==evidence+".bin","Unexpected evidence filename")
+    require(download.path().read_bytes()==PHOTO,"Downloaded evidence changed")
+    download.delete()
+    expect(page.get_by_role("button",name="Download again",exact=True)).to_be_visible()
+
+def fill_review(page):
+    page.get_by_label("Documentary review note").fill("Synthetic browser documentary review")
+    page.get_by_role("checkbox",name="I examined every submitted evidence object",exact=False).check()
+    expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_be_enabled()
+
 def connect(page,token):
     page.get_by_label("Commercial access token").fill(token)
     page.get_by_role("button",name="Connect",exact=True).click()
@@ -84,6 +152,8 @@ def disconnected(page):
     expect(page.get_by_label("Commercial access token")).to_have_value("")
     expect(page.get_by_label("Existing journey identifier")).to_have_count(0)
     expect(page.get_by_label("Task photo")).to_have_count(0)
+    expect(page.get_by_label("Review task identifier")).to_have_count(0)
+    expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0)
 
 def main():
     auth=tokens()
@@ -144,6 +214,15 @@ def main():
             require(committed(journey,task,evidence)=={"scoped":True,"journey":"INTENT_CONFIRMED","task":"IN_PROGRESS",
                 "type":"PHOTO","hash":sha,"bytes_hash":sha,"stored":True,"settlements":0},"Committed evidence mismatch");checks+=2
             require(not any("/evidence-objects" in u for _,u in requests),"Placeholder evidence request");checks+=1
+            stage="explicit outcome claim"
+            page.get_by_label("Outcome claim note").fill("Synthetic browser service outcome")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+task+"/outcomes" and r.request.method=="POST") as response:
+                page.get_by_role("button",name="Submit outcome claim",exact=True).click()
+            require(response.value.status==201,"Claim submission failed")
+            claim=response.value.json()
+            outcome=claim["id"];manifest_digest=claim["manifest_digest"]
+            require(re.fullmatch(r"ARO-[A-F0-9]{12}",outcome) and claim["state"]=="CLAIMED" and re.fullmatch(r"[a-f0-9]{64}",manifest_digest),"Unexpected claim")
+            expect(page.get_by_text("Outcome claimed: "+outcome,exact=True)).to_be_visible();checks+=2
             stage="disconnect and foreign isolation"
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page)
@@ -173,6 +252,69 @@ def main():
             expect(page.get_by_label("Task photo",exact=True)).to_be_visible()
             page.reload(wait_until="load")
             disconnected(page);checks+=2
+            stage="independent reviewer without grant"
+            connect(page,auth["reviewer"])
+            review_ids(page,task,outcome)
+            page.get_by_role("button",name="Inspect submitted outcome",exact=True).click()
+            expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_have_count(0);checks+=1
+            stage="same organization reviewer denial"
+            grant(task,"same","insert")
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            connect(page,auth["same"])
+            review_ids(page,task,outcome)
+            page.get_by_role("button",name="Inspect submitted outcome",exact=True).click()
+            expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible();checks+=1
+            stage="independent authorized manifest"
+            grant(task,"reviewer","insert")
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            connect(page,auth["reviewer"])
+            review_ids(page,task,outcome)
+            packet=inspect_review(page,task,outcome)
+            require(packet["manifest_digest"]==manifest_digest and packet["manifest"]["items"]==
+                [{"id":evidence,"type":"PHOTO","sha256":sha,"bytes":len(PHOTO)}],"Manifest not exact");checks+=1
+            expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_be_disabled()
+            expect(page.get_by_role("checkbox")).to_be_disabled();checks+=1
+            download_review(page,evidence);checks+=1
+            fill_review(page);checks+=1
+            stage="revocation after evidence inspection"
+            grant(task,"reviewer","revoke")
+            try:
+                page.get_by_role("button",name="Record documentary review",exact=True).click()
+                expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+                expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_have_count(0)
+                expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0);checks+=2
+            finally:grant(task,"reviewer","restore")
+            stage="authorized documentary receipt"
+            packet=inspect_review(page,task,outcome)
+            download_review(page,evidence)
+            fill_review(page)
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+task+"/outcomes/"+outcome+"/review" and r.request.method=="POST") as response:
+                page.get_by_role("button",name="Record documentary review",exact=True).click()
+            require(response.value.status==201,"Review submission failed")
+            reviewed=response.value.json()
+            require(reviewed["state"]=="DOCUMENTED" and reviewed["outcome_digest"]==packet["expected_digest"]
+                and reviewed["physical_outcome_verified"] is False and reviewed["payable"] is False,"Unexpected review authority")
+            expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible()
+            expect(page.get_by_text("Physical outcome not verified · Not payable",exact=True)).to_be_visible()
+            committed_review(task,outcome,evidence,packet["expected_digest"],manifest_digest);checks+=3
+            stage="historical receipt recovery and grant revocation"
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page)
+            connect(page,auth["reviewer"])
+            review_ids(page,task,outcome)
+            page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
+            expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible();checks+=1
+            grant(task,"reviewer","revoke")
+            try:
+                page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
+                expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+                expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0);checks+=1
+            finally:grant(task,"reviewer","restore")
+            page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
+            expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page);checks+=2
         except Exception:
             # Do not propagate Playwright diagnostics that may include form values.
             raise RuntimeError("Economy browser qualification failed at "+stage) from None
@@ -180,6 +322,7 @@ def main():
             context.close();browser.close()
     print(json.dumps({"commercial_browser_checks":checks,"mobile_viewport":True,
         "committed_task_evidence":True,"current_identity_revocation":True,
+        "independent_documentary_review":True,"review_grant_revocation":True,"historical_receipt_recovery":True,
         "production_sign_in":False,"production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
