@@ -1,0 +1,753 @@
+name: ARANYA artifact dependency qualification
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  artifact-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build isolated qualification images
+        run: |
+          docker build -t aranya-api-qualification .
+          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
+          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
+      - name: Record exact image and package inventory
+        id: inventory
+        run: |
+          mkdir -p qualification
+          git rev-parse HEAD > qualification/source-commit.txt
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-qualification aranya-web-qualification > qualification/images.txt
+          docker run --rm --entrypoint python aranya-api-qualification -m pip list --format=freeze > qualification/python-installed.txt
+          grep -vi '^aranya-api==' qualification/python-installed.txt > qualification/python-public-pinned.txt
+          test -s qualification/python-public-pinned.txt
+          docker run --rm --entrypoint npm aranya-web-build-qualification ls --all --json > qualification/npm-installed.json
+          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint cat aranya-web-build-qualification /app/package-lock.json | cmp - qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint sh aranya-web-qualification -ec 'test ! -d /usr/local/lib/node_modules/npm; ! command -v npm; ! command -v npx'
+          for image in aranya-web-build-qualification aranya-web-qualification; do
+            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
+          done
+          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
+      - name: Reject unqualified dependency drift
+        run: |
+          python - <<'PY'
+          import hashlib, json, re
+          from pathlib import Path
+          def pins(path):
+              pairs={}
+              for line in Path(path).read_text().splitlines():
+                  if not line.strip() or line.startswith('#'):
+                      continue
+                  name,version=line.split('==',1)
+                  key=re.sub(r'[-_.]+','-',name).lower()
+                  if key in pairs:
+                      raise SystemExit('Duplicate package identity')
+                  pairs[key]=version
+              return pairs
+          expected=pins('backend/constraints-qualified.txt')
+          actual=pins('qualification/python-public-pinned.txt')
+          if expected!=actual:
+              raise SystemExit('Python package inventory drift: '+str(sorted(k for k in expected.keys()|actual.keys() if expected.get(k)!=actual.get(k))))
+          lock=json.loads(Path('qualification/npm-resolved-lock.json').read_text())
+          rows=[[k,v['version'],v['resolved'],v['integrity']] for k,v in sorted(lock['packages'].items()) if k]
+          digest=hashlib.sha256(json.dumps(rows,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          Path('qualification/npm-resolution-sha256.txt').write_text(digest+'\n')
+          if digest!='0c70c8b1d9f36239ec914f810569772aaa2b0edcf5d5f844167163e0ba209371':
+              raise SystemExit('Frontend dependency resolution drift: review and requalify')
+          print('Qualified Python inventory and npm resolution match')
+          PY
+      - name: Audit actual installed public Python packages
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          python -m venv "$RUNNER_TEMP/aranya-audit"
+          "$RUNNER_TEMP/aranya-audit/bin/pip" install 'pip-audit>=2.9,<3'
+          "$RUNNER_TEMP/aranya-audit/bin/pip-audit" --version > qualification/pip-audit-version.txt
+          "$RUNNER_TEMP/aranya-audit/bin/pip-audit" --strict --no-deps --disable-pip -r qualification/python-public-pinned.txt -f json -o qualification/python-audit.json
+      - name: Audit installed frontend dependency lock
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
+      - name: Inventory operating system packages
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          for image in api web; do
+            docker run --rm --entrypoint dpkg-query "aranya-$image-qualification" -W -f='${Package}\t${Version}\t${Architecture}\n' > "qualification/$image-os-packages.tsv"
+            test -s "qualification/$image-os-packages.tsv"
+            grep -q '^libc6' "qualification/$image-os-packages.tsv"
+          done
+      - name: Scan container OS and application vulnerabilities
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Scan the exact local images, not independently resolved tags.
+          # Scanner failure or unavailable vulnerability DB fails this gate.
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker pull "$scanner"
+          docker image inspect --format '{{json .RepoDigests}}' "$scanner" > qualification/scanner-image-digests.json
+          mkdir -p "$RUNNER_TEMP/aranya-trivy-cache"
+          failed=0
+          for image in api web; do
+            docker save "aranya-$image-qualification" -o "$RUNNER_TEMP/aranya-$image.tar"
+            docker run --rm --network bridge \
+              -v "$RUNNER_TEMP/aranya-$image.tar:/image.tar:ro" \
+              -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+              "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+              --format json --exit-code 1 --timeout 5m > "qualification/$image-container-audit.json" || failed=1
+            rm -f "$RUNNER_TEMP/aranya-$image.tar"
+          done
+          test "$failed" = 0
+      - name: Reconcile Python filesystem and generate image SBOMs
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint sh aranya-api-qualification -ec 'find /usr/local /usr/lib /opt /app -iname "*setuptools*" -print' > qualification/setuptools-paths.txt
+          docker run --rm --entrypoint python aranya-api-qualification -c 'import importlib.metadata as m; print([(d.version,str(d.locate_file(""))) for d in m.distributions() if d.metadata["Name"].lower()=="setuptools"])' > qualification/setuptools-runtime-metadata.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          for image in api web; do
+            docker save "aranya-$image-qualification" -o "$RUNNER_TEMP/aranya-$image.tar"
+            docker run --rm -v "$RUNNER_TEMP/aranya-$image.tar:/image.tar:ro" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > "qualification/$image-sbom.cdx.json"
+            rm -f "$RUNNER_TEMP/aranya-$image.tar"
+            python -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["bomFormat"]=="CycloneDX" and x.get("components")' "qualification/$image-sbom.cdx.json"
+          done
+      - name: Evaluate reduced frontend runtime candidate (not release)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          bash infra/qualification/build_reduced_web.sh
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker save aranya-web-candidate -o "$RUNNER_TEMP/aranya-web-candidate.tar"
+          docker run --rm -v "$RUNNER_TEMP/aranya-web-candidate.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 1 --timeout 5m > qualification/web-candidate-audit.json
+      - name: Independently scan merged backend filesystem (diagnostic)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # A merged filesystem export excludes inherited image metadata/SBOM.
+          # Diagnostic only: original image scan remains mandatory.
+          cid=$(docker create aranya-api-qualification)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker export "$cid" | docker import - aranya-api-filesystem-diagnostic >/dev/null
+          docker save aranya-api-filesystem-diagnostic -o "$RUNNER_TEMP/aranya-api-flat.tar"
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$RUNNER_TEMP/aranya-api-flat.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 0 --timeout 5m > qualification/api-filesystem-diagnostic.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          a=json.loads(Path('qualification/api-container-audit.json').read_text())
+          b=json.loads(Path('qualification/api-filesystem-diagnostic.json').read_text())
+          def findings(doc):
+              return sorted({(x['VulnerabilityID'],x['PkgName'],x['InstalledVersion'])
+                for r in doc['Results'] for x in r.get('Vulnerabilities',[])})
+          x,y=map(findings,(a,b))
+          Path('qualification/api-scan-comparison.json').write_text(json.dumps(
+              dict(image_count=len(x),filesystem_count=len(y),image_only=sorted(set(x)-set(y)),
+                   filesystem_only=sorted(set(y)-set(x)),diagnostic_only=True),indent=2))
+          PY
+      - name: Verify committed dependency locks against built artifacts
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # The installed npm lock must match the committed authoritative lock.
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('qualification/npm-resolved-lock.json')
+          lock=json.loads(p.read_text())
+          rows=[[k,v['version'],v['resolved'],v['integrity']] for k,v in sorted(lock['packages'].items()) if k]
+          digest=hashlib.sha256(json.dumps(rows,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          if digest!='0c70c8b1d9f36239ec914f810569772aaa2b0edcf5d5f844167163e0ba209371':
+              raise SystemExit('Refusing unqualified npm lock candidate')
+          committed=json.loads(Path('frontend/package-lock.json').read_text())
+          if lock!=committed:
+              raise SystemExit('Built npm lock differs from committed lock')
+          data=json.dumps(lock,separators=(',',':'),sort_keys=True,ensure_ascii=True)
+          Path('qualification/npm-lock-sha256.txt').write_text(hashlib.sha256(data.encode()).hexdigest()+'\n')
+          print('Exact npm lock matches committed lock')
+          PY
+          # Download exact public wheels on the qualified Linux/Python image.
+          # No credentials, source distribution, install or production access.
+          docker run --rm -i --entrypoint python aranya-api-qualification - <<'PY' > qualification/python-wheel-hashes.txt
+          import hashlib,subprocess,sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from packaging.utils import parse_wheel_filename,canonicalize_name
+          from packaging.version import Version
+          pins={}
+          for line in Path('/app/constraints-qualified.txt').read_text().splitlines():
+              if not line.strip() or line.startswith('#'):
+                  continue
+              name,version=line.split('==',1)
+              key=canonicalize_name(name)
+              if key in pins:
+                  raise RuntimeError('Duplicate pin')
+              pins[key]=Version(version)
+          with TemporaryDirectory(prefix='aranya-wheel-lock-') as temp:
+              subprocess.run([sys.executable,'-m','pip','download','--disable-pip-version-check','--no-cache-dir',
+                  '--only-binary=:all:','--no-deps','--dest',temp,'-r','/app/constraints-qualified.txt'],
+                  check=True,stdout=sys.stderr)
+              found={}
+              for file in Path(temp).iterdir():
+                  name,version,_,_=parse_wheel_filename(file.name)
+                  if name in found or pins.get(name)!=version:
+                      raise RuntimeError('Unexpected or duplicate wheel')
+                  found[name]=(version,hashlib.file_digest(file.open('rb'),'sha256').hexdigest())
+              if found.keys()!=pins.keys():
+                  raise RuntimeError('Incomplete wheel inventory')
+              print('# Linux x86_64 / CPython 3.11 candidate wheel lock; verify install in fresh image.')
+              for name,(version,digest) in sorted(found.items()):
+                  print(f'{name}=={version} --hash=sha256:{digest}')
+          PY
+          test "$(grep -c ' --hash=sha256:' qualification/python-wheel-hashes.txt)" = "$(grep -c '==' backend/constraints-qualified.txt)"
+          sha256sum qualification/python-wheel-hashes.txt
+          cmp backend/requirements-qualified-linux-x86_64.txt qualification/python-wheel-hashes.txt
+          echo 'Exact Python wheel hashes match committed lock'
+      - name: Qualify reduced backend runtime candidate (not release)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Retain the tested Python ABI and OS; remove only build-time tooling.
+          # Candidate is not used by the lab or any deployment.
+          docker build --network none -t aranya-api-candidate -f infra/qualification/Dockerfile.api-reduced .
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-candidate > qualification/api-candidate-image.txt
+          docker run --rm --network none --entrypoint python aranya-api-candidate -c 'import os,importlib.util,importlib.metadata as m; assert os.getuid()==10001; assert all(importlib.util.find_spec(n) is None for n in ("pip","setuptools","wheel","ensurepip")); print("\n".join(sorted(d.metadata["Name"].lower()+"=="+d.version for d in m.distributions())))' > qualification/api-candidate-packages.txt
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          def pins(path):
+              return {re.sub(r'[-_.]+','-',n).lower():v for n,v in (l.split('==',1) for l in Path(path).read_text().splitlines() if l.strip())}
+          before=pins('qualification/python-installed.txt')
+          after=pins('qualification/api-candidate-packages.txt')
+          for name in ('pip','setuptools','wheel'):
+              if name not in before or name in after:
+                  raise SystemExit('Unverified tool removal')
+              del before[name]
+          if before!=after:
+              raise SystemExit('Unexpected application dependency change')
+          PY
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          cid=$(docker run -d --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            -e ARANYA_ENV=test -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=false \
+            -e DATABASE_URL=sqlite:////tmp/aranya-candidate.db -e ARANYA_JWT_SECRET="$secret" aranya-api-candidate)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          docker exec "$cid" python -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/openapi.json",timeout=5)); assert s["paths"].get("/health/ready"); assert len(s["paths"])>20'
+          printf 'Non-root read-only synthetic SQLite startup and API schema passed; not integrated or release approved\n' > qualification/api-candidate-smoke.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker save aranya-api-candidate -o "$RUNNER_TEMP/aranya-api-candidate.tar"
+          docker run --rm -v "$RUNNER_TEMP/aranya-api-candidate.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 1 --timeout 5m > qualification/api-candidate-audit.json
+      - name: Inspect upstream frontend base refresh (diagnostic only)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Discover upstream digest without executing or promoting the image.
+          tag=gcr.io/distroless/nodejs22-debian13:nonroot
+          previous=sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
+          docker pull --platform linux/amd64 "$tag"
+          current=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
+          case "$current" in
+            gcr.io/distroless/nodejs22-debian13@sha256:*) ;;
+            *) echo 'Unexpected upstream repository identity'; exit 1 ;;
+          esac
+          printf '%s\n' "$current" > qualification/web-upstream-base.txt
+          if [ "$(printf '%s' "$current" | cut -d@ -f2)" = "$previous" ]; then
+            printf 'UNCHANGED_PINNED_DIGEST\n' | tee qualification/web-upstream-status.txt
+          else
+            printf 'NEW_DIGEST_UNVERIFIED_DIAGNOSTIC_ONLY\n' | tee qualification/web-upstream-status.txt
+            docker save "$tag" -o "$RUNNER_TEMP/aranya-web-upstream.tar"
+            scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+            docker run --rm -v "$RUNNER_TEMP/aranya-web-upstream.tar:/image.tar:ro" \
+              -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+              "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+              --format json --exit-code 0 --timeout 5m > qualification/web-upstream-base-audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path('qualification/web-upstream-base-audit.json').read_text())
+          assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
+          rows=[dict(id=v['VulnerabilityID'],package=v['PkgName'],version=v['InstalledVersion'],
+                     severity=v['Severity'],fixed=v.get('FixedVersion',''))
+                for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
+          print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
+                diagnostic_only=True,signature_verified=False),sort_keys=True))
+          PY
+          fi
+      - name: Check Debian signed package availability (diagnostic only)
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          set -o pipefail
+          # Use the existing pinned Debian 13 backend image in a disposable
+          # root container. Fetch indexes only; no package installation or
+          # modification of the image, source tree or deployed environment.
+          docker run --rm --user 0 --entrypoint sh aranya-api-qualification -ec '
+            . /etc/os-release
+            test "$VERSION_CODENAME" = trixie
+            test "$(dpkg --print-architecture)" = amd64
+            apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update -qq
+            apt-cache policy libssl3t64
+            dpkg-query -W -f="\${Package} \${Version}\n" libssl3t64
+            candidate=$(apt-cache policy libssl3t64 | sed -n "s/^[[:space:]]*Candidate: //p")
+            test -n "$candidate"
+            if dpkg --compare-versions "$candidate" ge "3.5.10-1~deb13u1"; then
+              echo "PATCHED_PACKAGE_AVAILABLE $candidate"
+            else
+              echo "PATCHED_PACKAGE_NOT_AVAILABLE $candidate"
+            fi
+          ' | tee qualification/debian-openssl-availability.txt
+      - name: Reconcile backend OS findings with authenticated Debian candidates
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s infra/qualification -p test_backend_package_review.py -v
+          test -s qualification/api-candidate-audit.json
+          docker run --rm --user 0 --entrypoint sh \
+            -v "$PWD/qualification/api-candidate-audit.json:/scan.json:ro" \
+            -v "$PWD/infra/qualification/backend_package_review.py:/review.py:ro" \
+            aranya-api-qualification -ec '
+              . /etc/os-release
+              test "$VERSION_CODENAME" = trixie
+              test "$(dpkg --print-architecture)" = amd64
+              apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update -qq >&2
+              python /review.py /scan.json
+            ' | tee qualification/backend-package-review.json
+      - name: Qualify authenticated OpenSSL frontend remediation (diagnostic only)
+        id: patched_frontend
+        if: always() && steps.inventory.outcome == 'success'
+        run: bash infra/qualification/web_openssl_candidate.sh
+      - name: Integrate exact patched frontend with disposable API and Chromium
+        if: always() && steps.patched_frontend.outcome == 'success'
+        run: bash infra/qualification/web_candidate_browser.sh
+      - name: Reconcile current image vulnerability evidence
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          # Reporting only. The original strict scans remain mandatory.
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+          root=Path('qualification')
+          names=('api-container-audit.json','web-container-audit.json',
+                 'api-candidate-audit.json','web-candidate-audit.json',
+                 'api-filesystem-diagnostic.json','web-openssl-audit.json')
+          summary={}
+          for name in names:
+              try:
+                  doc=json.loads((root/name).read_text())
+                  if not isinstance(doc,dict) or not isinstance(doc.get('Results'),list) or not doc['Results']:
+                      raise ValueError('Missing scan results')
+                  rows=[]
+                  for result in doc['Results']:
+                      for v in result.get('Vulnerabilities') or []:
+                          if v.get('Severity') not in ('HIGH','CRITICAL'):
+                              raise ValueError('Unexpected severity')
+                          rows.append(dict(id=v['VulnerabilityID'],package=v['PkgName'],
+                              installed=v['InstalledVersion'],fixed=v.get('FixedVersion') or '',
+                              severity=v['Severity'],status=v.get('Status') or '',
+                              target=result.get('Target',''),kind=result.get('Class',''),
+                              path=v.get('PkgPath') or ''))
+                  rows.sort(key=lambda v:tuple(v[k] for k in ('severity','package','id','installed','target','path')))
+                  counts=dict(Counter(v['severity'] for v in rows))
+                  summary[name]=dict(findings=len(rows),severity=counts,
+                      distinct_ids=len({v['id'] for v in rows}),
+                      reported_fix=sum(bool(v['fixed']) for v in rows),
+                      no_reported_fix=sum(not v['fixed'] for v in rows),rows=rows)
+                  print('SCAN_SUMMARY '+json.dumps(dict(file=name,**{k:v for k,v in summary[name].items() if k!='rows'}),sort_keys=True))
+                  # Bounded console evidence; the full report is retained.
+                  for v in rows[:150]:
+                      print('SCAN_FINDING '+json.dumps(dict(file=name,**v),sort_keys=True))
+                  if len(rows)>150:
+                      print('SCAN_FINDINGS_TRUNCATED '+name)
+              except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
+                  summary[name]=dict(error=type(exc).__name__)
+                  print('SCAN_EVIDENCE_INCOMPLETE '+name+' '+type(exc).__name__)
+          (root/'scan-summary.json').write_text(json.dumps(summary,sort_keys=True,indent=2)+'\n')
+          if any('error' in report for report in summary.values()):
+              raise SystemExit('Required scan evidence missing or malformed')
+          PY
+      - name: Bind qualification evidence to image identities
+        if: always() && steps.inventory.outcome == 'success'
+        run: |
+          cd qualification
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Retain qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-dependency-qualification
+          path: qualification/
+          if-no-files-found: error
+          retention-days: 7
+
+  wolfi-api-qualification:
+    # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve public Wolfi base and record source identity
+        run: |
+          mkdir -p wolfi-qualification
+          git rev-parse HEAD > wolfi-qualification/source-commit.txt
+          docker pull --platform linux/amd64 cgr.dev/chainguard/wolfi-base:latest
+          docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest > wolfi-qualification/base.txt
+          grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$' wolfi-qualification/base.txt
+      - name: Build isolated alternative with exact existing Python wheel lock
+        run: |
+          base=$(cat wolfi-qualification/base.txt)
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f - . <<'DOCKERFILE'
+          ARG BASE
+          FROM $BASE AS os
+          USER 0
+          RUN apk add --no-cache python-3.11 ca-certificates && python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'
+          FROM os AS build
+          RUN apk add --no-cache py3.11-pip
+          WORKDIR /app
+          COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
+          COPY backend/app ./app
+          COPY backend/alembic ./alembic
+          RUN python3.11 -m venv --without-pip /opt/aranya \
+            && python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels \
+            && python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt \
+            && /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps . \
+            && /opt/aranya/bin/python -m pip check \
+            && /opt/aranya/bin/python -m pip uninstall -y setuptools wheel \
+            && /opt/aranya/bin/python -m pip uninstall -y pip \
+            && python3.11 -c 'import sys,ssl,sqlite3; print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' > /app/builder-runtime.txt
+          FROM os
+          WORKDIR /app
+          COPY --from=build /opt/aranya /opt/aranya
+          # Copy only runtime inputs, never setuptools-generated egg-info or build trees.
+          COPY --from=build /app/app /app/app
+          COPY --from=build /app/alembic /app/alembic
+          COPY --from=build /app/alembic.ini /app/constraints-qualified.txt /app/requirements-qualified-linux-x86_64.txt /app/pyproject.toml /app/builder-runtime.txt /app/
+          ENV PATH=/opt/aranya/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+          USER 10001:10001
+          EXPOSE 8000
+          CMD ["python","-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
+          DOCKERFILE
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-qualification/image.txt
+          docker run --rm --network none --entrypoint cat aranya-api-wolfi-diagnostic /etc/os-release > wolfi-qualification/os-release.txt
+          docker run --rm --network none --entrypoint apk aranya-api-wolfi-diagnostic info -v > wolfi-qualification/os-packages.txt
+          test -s wolfi-qualification/os-packages.txt
+          grep -q '^python-3.11-' wolfi-qualification/os-packages.txt
+          grep -q '^glibc-' wolfi-qualification/os-packages.txt
+      - name: Verify interpreter ABI, runtime dependency lock and non-root import contract
+        run: |
+          docker run --rm -i --network none --read-only --entrypoint python aranya-api-wolfi-diagnostic - <<'PY' | tee wolfi-qualification/runtime.json
+          import importlib.metadata as m
+          import importlib.util
+          import json
+          import os
+          import platform
+          import re
+          import sqlite3
+          import ssl
+          import sys
+          from pathlib import Path
+          import cryptography
+          import psycopg
+          import pydantic_core
+          import sqlalchemy
+          import uvloop
+          import httptools
+          import watchfiles
+          assert sys.version_info[:2] == (3,11) and platform.machine() == 'x86_64'
+          assert os.confstr('CS_GNU_LIBC_VERSION').startswith('glibc ')
+          assert (os.getuid(),os.getgid()) == (10001,10001)
+          assert sys.prefix == '/opt/aranya' and sys.prefix != sys.base_prefix
+          assert not os.access('/app/app', os.W_OK)
+          assert not os.access('/opt/aranya', os.W_OK)
+          assert not list(Path('/app').glob('*.egg-info')), 'build metadata leaked into runtime'
+          assert not list(Path('/app').glob('*.dist-info')), 'unexpected source distribution metadata'
+          assert not Path('/app/build').exists(), 'build output leaked into runtime'
+          actual = {}
+          for dist in m.distributions():
+              name = re.sub(r'[-_.]+','-',dist.metadata['Name']).lower()
+              assert name not in actual, 'duplicate distribution '+name
+              assert Path(dist.locate_file('')).resolve().is_relative_to(Path('/opt/aranya')), 'distribution outside qualified venv: '+name
+              actual[name] = dist.version
+          expected = {}
+          for line in Path('/app/constraints-qualified.txt').read_text().splitlines():
+              if not line.strip() or line.startswith('#'):
+                  continue
+              name,version = line.split('==',1)
+              name = re.sub(r'[-_.]+','-',name).lower()
+              assert name not in expected
+              expected[name] = version
+          for name in ('pip','setuptools','wheel'):
+              assert importlib.util.find_spec(name) is None and name not in actual
+              del expected[name]
+          expected['aranya-api'] = '0.6.0'
+          assert expected == actual, 'dependency inventory drift'
+          runtime = [sys.version, ssl.OPENSSL_VERSION, sqlite3.sqlite_version]
+          assert Path('/app/builder-runtime.txt').read_text().splitlines() == runtime
+          assert psycopg.pq.__impl__ == 'binary'
+          assert sqlite3.connect(':memory:').execute('select 1').fetchone() == (1,)
+          print(json.dumps(dict(diagnostic_only=True,uid=os.getuid(),gid=os.getgid(),python=sys.version,libc=os.confstr('CS_GNU_LIBC_VERSION'),openssl=ssl.OPENSSL_VERSION,sqlite=sqlite3.sqlite_version,packages=actual,release_authorized=False),sort_keys=True))
+          PY
+      - name: Network-isolated synthetic API readiness
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          cid=$(docker run -d --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            -e ARANYA_ENV=test -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=false \
+            -e DATABASE_URL=sqlite:////tmp/aranya-wolfi.db -e ARANYA_JWT_SECRET="$secret" aranya-api-wolfi-diagnostic)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          echo 'WOLFI_SYNTHETIC_READINESS_PASSED' | tee wolfi-qualification/smoke.txt
+      - name: Scan exact alternative artifact and retain complete SBOM
+        if: always()
+        run: |
+          test -s wolfi-qualification/image.txt
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker pull "$scanner"
+          docker image inspect --format '{{json .RepoDigests}}' "$scanner" > wolfi-qualification/scanner-digests.json
+          mkdir -p "$RUNNER_TEMP/aranya-wolfi-cache"
+          archive="$RUNNER_TEMP/aranya-wolfi.tar"
+          docker save aranya-api-wolfi-diagnostic -o "$archive"
+          trap 'rm -f "$archive"' EXIT
+          scan=0
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > wolfi-qualification/scan.json || scan=$?
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > wolfi-qualification/sbom.cdx.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path('wolfi-qualification')
+          doc=json.loads((root/'scan.json').read_text())
+          results=doc.get('Results',[])
+          assert any(r.get('Class')=='os-pkgs' and r.get('Type')=='wolfi' for r in results), 'missing recognized Wolfi OS scan'
+          sbom=json.loads((root/'sbom.cdx.json').read_text())
+          assert sbom['bomFormat']=='CycloneDX' and sbom.get('components'), 'missing SBOM components'
+          rows=[v for r in results for v in r.get('Vulnerabilities') or []]
+          assert all(v['Severity'] in ('HIGH','CRITICAL') for v in rows)
+          print('WOLFI_SCAN_SUMMARY '+json.dumps(dict(findings=len(rows),distinct_ids=len({v['VulnerabilityID'] for v in rows}),diagnostic_only=True,release_authorized=False)))
+          assert not rows, 'strict vulnerability gate failed'
+          PY
+          test "$scan" = 0
+      - name: Exact scanned Wolfi image native PostgreSQL and evidence acceptance
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-qualification/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-native.XXXXXX")
+          # Separate hosted job; reuse the canonical disposable probe namespace.
+          export COMPOSE_PROJECT_NAME=aranya-ci-lab
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" run --rm --no-deps migrate
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0028_commercial_handover_packet'
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+          "${compose[@]}" run --rm --no-deps api python -m app.migration_ownership_probe | tee wolfi-qualification/native-ownership.json
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          "${compose[@]}" exec -T api python -m app.lab_demo | tee wolfi-qualification/native-telemetry.json
+          "${compose[@]}" exec -T api python -m app.db_security_probe | tee wolfi-qualification/native-tenant-security.json
+          "${compose[@]}" exec -T api python -m app.evidence_guard_probe | tee wolfi-qualification/native-evidence.json
+          # Existing probes use this exact local alias; no rebuild or registry pull.
+          docker tag "$candidate" aranya-api-candidate
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
+          bash infra/postgres/tls_acceptance.sh | tee wolfi-qualification/native-tls.txt
+          bash infra/qualification/reduced_restricted.sh | tee wolfi-qualification/native-restricted-read.txt
+          "${compose[@]}" exec -T api python -m app.fsi_acceptance | tee wolfi-qualification/native-satellite.json
+          "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-qualification/native-advisory.json
+          "${compose[@]}" exec -T api python -m app.advisory_write_probe | tee wolfi-qualification/native-advisory-write.json
+          "${compose[@]}" exec -T api python -m app.advisory_task_native_probe | tee wolfi-qualification/native-advisory-task.json
+          "${compose[@]}" exec -T api python -m app.incident_native_probe | tee wolfi-qualification/native-incident.txt
+          "${compose[@]}" exec -T api python -m app.lifecycle_read_probe | tee wolfi-qualification/native-lifecycle-read.json
+          test "$(docker image inspect --format '{{.Id}}' "$("${compose[@]}" images -q api)")" = "$candidate"
+          python3 infra/qualification/lifecycle_verifier.py | tee wolfi-qualification/native-verifier.json
+          "${compose[@]}" exec -T db sh -s < infra/postgres/recovery_acceptance.sh | tee wolfi-qualification/native-recovery.txt
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-qualification/native-image.txt
+          echo 'WOLFI_NATIVE_TARGETED_ACCEPTANCE_PASSED (synthetic; no release authority)'
+      - name: Exact scanned Wolfi API with separate TLS MQTT client and broker harness
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-qualification/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          export COMPOSE_PROJECT_NAME=aranya-wolfi-mqtt-ci
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-mqtt.XXXXXX")
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          # Test-only client/broker image, never the API server or a release candidate.
+          # Reuse the existing locked Debian build and MQTT acceptance dependencies.
+          docker build -t aranya-wolfi-mqtt-client-fixture .
+          docker build -t aranya-wolfi-mqtt-broker-fixture -f - . <<'DOCKERFILE'
+          FROM aranya-wolfi-mqtt-client-fixture
+          USER 0
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          echo "::add-mask::$DATABASE_URL"
+          # The harness shares only the disposable network namespace so existing
+          # loopback MQTT and HTTP tests can be reused without modifying the API image.
+          # No mounted API filesystem, daemon socket or production credentials.
+          docker run --rm --network "container:$cid" --user 0 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python aranya-wolfi-mqtt-broker-fixture -m app.lab_demo --mqtt \
+            | tee wolfi-qualification/native-mqtt.txt
+          grep -Fq 'Native TLS MQTT authentication and write ACL probes: 4/4 passed' wolfi-qualification/native-mqtt.txt
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
+          echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
+      - name: Build and strictly qualify patched frontend in the Wolfi runner
+        run: |
+          set -euo pipefail
+          test ! -e qualification
+          mkdir -p wolfi-qualification/paired-web "$RUNNER_TEMP/aranya-trivy-cache"
+          ln -s "$PWD/wolfi-qualification/paired-web" qualification
+          # Reuse the Debian build already made for the MQTT client fixture
+          # only as the authenticated package extraction tool, never as API.
+          docker tag aranya-wolfi-mqtt-client-fixture aranya-api-qualification
+          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
+          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
+          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+          cmp frontend/package-lock.json qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
+          for image in aranya-web-build-qualification aranya-web-qualification; do
+            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
+          done
+          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
+          bash infra/qualification/build_reduced_web.sh
+          bash infra/qualification/web_openssl_candidate.sh
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path('qualification/web-openssl-audit.json').read_text())
+          results=doc.get('Results',[])
+          assert any(r.get('Class')=='os-pkgs' and r.get('Type')=='debian' for r in results), 'missing recognized Debian scan'
+          assert not any(r.get('Vulnerabilities') for r in results), 'strict frontend scan failed'
+          PY
+          docker run --rm --network none aranya-web-openssl-diagnostic -e 'process.stdout.write(require("fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
+          read -r web_id web_user < qualification/web-openssl-image.txt
+          test "$web_user" = 65532:65532
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$web_id"
+          archive="$RUNNER_TEMP/aranya-paired-web.tar"
+          trap 'rm -f "$archive"' EXIT
+          docker save "$web_id" -o "$archive"
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-openssl-sbom.cdx.json
+          python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
+      - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
+        run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
+      - name: Exact paired departmental, dossier and gateway workflow acceptance
+        run: ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+      - name: Bind and retain diagnostic evidence
+        if: always()
+        run: |
+          cd wolfi-qualification
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Retain alternative runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-wolfi-runtime-diagnostic
+          path: wolfi-qualification/
+          if-no-files-found: error
+          retention-days: 7

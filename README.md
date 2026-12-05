@@ -1,31 +1,24 @@
 # ARANYA
 
-ARANYA is the digital jungle for the real-world nature-based economy.
+**Intelligent Forest, Biodiversity and Nature-Based Economy Infrastructure**
+
+Preserve. Protect. Regenerate. Empower.
+
+ARANYA combines the digital nervous system of the Forest Department with a network-to-network operating layer for legitimate communities, livelihoods and nature-based enterprises. One product, one authoritative repository, shared intelligent infrastructure and distinct authority boundaries.
+
+| Application domain | Purpose |
+|---|---|
+| Forest Department | Authorized conservation, wildfire, ecological resilience, evidence and departmental operations |
+| Nature-based economy | Community participation, legitimate networks, work, services, livelihoods and value exchange |
+
+**Canonical definition:** [ARANYA Architecture v2.0](docs/ARCHITECTURE.md). Domain contracts, historical research and implementation evidence remain linked there.
 
 ## Experience
 
-**Enter ARANYA. Speak. Walk. Get the work done.**
+Target neutral home page with separate departmental and economy workspaces. A workspace choice grants no rights. Existing official systems remain authoritative.
 
-ARANYA adapts the experience to the stakeholder, their legitimate authority and the real task they are doing. The interface stays simple while identity, evidence, provenance, rules, matching, workflows, transactions and auditability operate underneath.
+## Delivery status
 
-## Operating model
+Software-first wildfire and virtual ASU integration are the departmental flagship; economy functions are preserved but require authorization and lifecycle hardening. All current integrated laboratory results are synthetic. Production HOLD: no government approval, physical activation, real onboarding, purchasing or deployment authorized. MP reserve demonstration and Jabalpur economy validation are separate proposed programmes.
 
-**Network ↔ ARANYA ↔ Network**
-
-ARANYA is a Network-to-Network operating layer. Existing networks remain themselves; ARANYA connects them to other legitimate networks and stakeholders.
-
-## Real-work loop
-
-Intent → Journey → Action → Evidence → Verification → Output → Value → Settlement → Outcome
-
-A registration is not the outcome. Completed real work is.
-
-## Authority
-
-ARANYA facilitates and orchestrates. It does not replace statutory, scientific, certification or contractual authority. Authority remains contextual, scoped and attributable.
-
-## Initial execution
-
-The first controlled real-world validation target remains Jabalpur, Madhya Pradesh. This is a validation node, not the center of ARANYA.
-
-No uncontrolled participant onboarding should begin until the platform's hardening gates are passed.
+Evidence before claims. No duplicate authoritative records, unrestricted cross-domain data exchange, automated statutory decisions or artificial value creation.

@@ -2,7 +2,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "ARANYA",
-  description: "The digital jungle for real-world work.",
+  description: "Intelligent forest, biodiversity and nature-based economy infrastructure.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

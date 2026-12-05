@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, String, DateTime, Float, JSON, ForeignKey, Boolean
+from sqlalchemy import create_engine, String, DateTime, Float, JSON, ForeignKey, Boolean, CheckConstraint, false, LargeBinary
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
-DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./aranya.db")
+from .runtime_config import load_runtime
+RUNTIME = load_runtime(os.environ)
+DATABASE_URL = RUNTIME.database_url
 engine_kwargs={}
 if DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"]={"check_same_thread":False}
@@ -173,8 +175,102 @@ class EvidenceObjectRecord(Base):
     captured_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
     storage_status:Mapped[str]=mapped_column(String(40),nullable=False)
 
+class CommercialLotScope(Base):
+    __tablename__="commercial_lot_scope"
+    lot_id:Mapped[str]=mapped_column(ForeignKey("lots.id"),primary_key=True)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    owner_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialLotReviewGrant(Base):
+    __tablename__="commercial_lot_review_grants"
+    __table_args__=(CheckConstraint("length(authority_ref) BETWEEN 1 AND 500",name="ck_lot_review_authority_ref"),)
+    lot_id:Mapped[str]=mapped_column(ForeignKey("commercial_lot_scope.lot_id"),primary_key=True)
+    reviewer_id:Mapped[str]=mapped_column(ForeignKey("users.id"),primary_key=True)
+    reviewer_org_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    active:Mapped[bool]=mapped_column(Boolean,nullable=False,server_default=false())
+    authority_ref:Mapped[str]=mapped_column(String(500),nullable=False)
+
+class CommercialJourneyScope(Base):
+    __tablename__="commercial_journey_scope"
+    journey_id:Mapped[str]=mapped_column(ForeignKey("journeys.id"),primary_key=True)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    owner_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialHandoverScope(Base):
+    __tablename__="commercial_handover_scope"
+    __table_args__=(CheckConstraint("sender_id<>recipient_id",name="ck_handover_distinct_parties"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("handovers.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False,unique=True)
+    journey_id:Mapped[str]=mapped_column(ForeignKey("commercial_journey_scope.journey_id"),nullable=False)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    sender_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    recipient_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialTaskEvidence(Base):
+    __tablename__="commercial_task_evidence"
+    __table_args__=(CheckConstraint("length(content_hash)=64 AND length(payload) BETWEEN 1 AND 1048576",name="ck_task_evidence_payload"),)
+    evidence_id:Mapped[str]=mapped_column(ForeignKey("evidence_objects.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    owner_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    evidence_type:Mapped[str]=mapped_column(String(50),nullable=False)
+    content_hash:Mapped[str]=mapped_column(String(64),nullable=False)
+    payload:Mapped[bytes]=mapped_column(LargeBinary,nullable=False)
+
+class CommercialTaskReviewGrant(Base):
+    __tablename__="commercial_task_review_grants"
+    __table_args__=(CheckConstraint("length(authority_ref) BETWEEN 1 AND 500",name="ck_task_review_authority"),)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),primary_key=True)
+    reviewer_id:Mapped[str]=mapped_column(ForeignKey("users.id"),primary_key=True)
+    reviewer_org_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    active:Mapped[bool]=mapped_column(Boolean,nullable=False,server_default=false())
+    authority_ref:Mapped[str]=mapped_column(String(500),nullable=False)
+
+class CommercialOutcomeReview(Base):
+    __tablename__="commercial_outcome_reviews"
+    __table_args__=(CheckConstraint("length(content_hash)=64 AND length(outcome_digest)=64 AND length(note) BETWEEN 1 AND 1000",name="ck_outcome_review_digest"),)
+    outcome_id:Mapped[str]=mapped_column(ForeignKey("work_outcomes.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False)
+    evidence_id:Mapped[str]=mapped_column(ForeignKey("commercial_task_evidence.evidence_id"),nullable=False)
+    reviewer_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    reviewer_org_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    authority_ref:Mapped[str]=mapped_column(String(500),nullable=False)
+    content_hash:Mapped[str]=mapped_column(String(64),nullable=False)
+    outcome_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+    note:Mapped[str]=mapped_column(String(1000),nullable=False)
+    recorded_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialOutcomeManifest(Base):
+    __tablename__="commercial_outcome_manifests"
+    __table_args__=(CheckConstraint("length(manifest_digest)=64",name="ck_outcome_manifest_digest"),)
+    outcome_id:Mapped[str]=mapped_column(ForeignKey("work_outcomes.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False)
+    manifest:Mapped[dict]=mapped_column(JSON,nullable=False)
+    manifest_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+
+class CommercialHandoverPacket(Base):
+    __tablename__="commercial_handover_packets"
+    __table_args__=(CheckConstraint("length(packet_digest)=64",name="ck_handover_packet_digest"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("commercial_handover_scope.handover_id"),primary_key=True)
+    packet:Mapped[dict]=mapped_column(JSON,nullable=False)
+    packet_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+
+class CommercialHandoverAcknowledgement(Base):
+    __tablename__="commercial_handover_acknowledgements"
+    __table_args__=(CheckConstraint("length(packet_digest)=64",name="ck_handover_ack_digest"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("commercial_handover_packets.handover_id"),primary_key=True)
+    recipient_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    packet_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+    note:Mapped[str|None]=mapped_column(String(1000),nullable=True)
+    recorded_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
-    if not DATABASE_URL.startswith("sqlite") and os.getenv("ARANYA_ALLOW_CREATE_ALL","false").lower() != "true":
+    if RUNTIME.requires_migrations:
+        return
+    if not DATABASE_URL.startswith("sqlite") and not RUNTIME.allow_create_all:
         return
     Base.metadata.create_all(engine)

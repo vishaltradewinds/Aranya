@@ -1,0 +1,148 @@
+#!/bin/bash
+# Synthetic qualification only; no persistent environment or image promotion.
+set -euo pipefail
+test -n "$RUNNER_TEMP"
+test -d qualification
+work=$(mktemp -d "$RUNNER_TEMP/aranya-patched-browser.XXXXXX")
+cid=''
+export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 32)
+export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+api_image=aranya-api-qualification
+api_expected=''
+case "${ARANYA_PAIR_WOLFI:-0}" in
+    0) ;;
+    1|2)
+        test "${GITHUB_ACTIONS:-false}" = true
+        read -r api_expected api_user < wolfi-qualification/image.txt
+        test "$api_user" = 10001:10001
+        api_image=aranya-api-wolfi-diagnostic
+        test "$(docker image inspect --format '{{.Id}}' "$api_image")" = "$api_expected"
+        if [ "$ARANYA_PAIR_WOLFI" = 2 ]; then
+            export COMPOSE_PROJECT_NAME=aranya-ci-lab
+        else
+            export COMPOSE_PROJECT_NAME=aranya-wolfi-pair-ci
+        fi
+        ;;
+    *) exit 1 ;;
+esac
+compose=(docker compose -f compose.lab.yml -f "$work/override.yml")
+cleanup() {
+    rc=$?
+    trap - EXIT
+    if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || rc=1; fi
+    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+    rm -rf "$work"
+    exit "$rc"
+}
+trap cleanup EXIT
+cat > "$work/override.yml" <<YAML
+services:
+  api:
+    image: $api_image
+    pull_policy: never
+  migrate:
+    image: $api_image
+    pull_policy: never
+YAML
+if [ -n "$api_expected" ]; then
+    cat > "$work/override.yml" <<YAML
+services:
+  api:
+    image: $api_image
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  migrate:
+    image: $api_image
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+YAML
+fi
+# Match the ID and user recorded by the completed strict diagnostic scan.
+read -r candidate user < qualification/web-openssl-image.txt
+test "$user" = 65532:65532
+test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$candidate"
+test "$(docker image inspect --format '{{.Id}}' "$candidate")" = "$candidate"
+"${compose[@]}" config --quiet
+"${compose[@]}" up -d --wait --wait-timeout 120 db
+"${compose[@]}" run --rm --no-deps migrate
+"${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+api_cid=$("${compose[@]}" ps -q api)
+test -n "$api_cid"
+if [ -n "$api_expected" ]; then
+    test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
+    test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$api_cid")" = true
+fi
+"${compose[@]}" exec -T api python -m app.lab_demo
+if [ "${ARANYA_PAIR_WOLFI:-0}" = 2 ]; then
+    # The candidate API remains unmodified. TestClient-only dependencies
+    # and fixture creation run in a separate disposable test image.
+    docker build -t aranya-paired-testclient-fixture -f - . <<'DOCKERFILE'
+FROM aranya-wolfi-mqtt-client-fixture
+USER 0
+RUN python -m pip install --no-cache-dir httpx==0.28.1
+USER 10001:10001
+DOCKERFILE
+    export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+    export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+    echo "::add-mask::$DATABASE_URL"
+    fixture_probe() {
+        docker run --rm --network "${COMPOSE_PROJECT_NAME}_default" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python aranya-paired-testclient-fixture -m "$1"
+    }
+    for probe in fsi_acceptance advisory_native_probe advisory_write_probe advisory_task_native_probe incident_native_probe; do
+        "${compose[@]}" exec -T api python -m "app.$probe" | tee "qualification/full-$probe.txt"
+    done
+    fixture_probe app.restricted_runtime_probe | tee qualification/full-dossier-fixture.txt
+    test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$api_expected"
+    bash infra/qualification/reduced_dossier.sh | tee qualification/full-dossier-http.txt
+fi
+# Loopback exposure, no access to the lab DB network; browser uses the
+# already qualified loopback API URL embedded in the built application.
+cid=$(docker run -d --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:3000:3000 "$candidate")
+test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+ready=0
+for i in $(seq 1 30); do
+    if curl -fsS http://127.0.0.1:3000/forest -o /dev/null; then ready=1; break; fi
+    sleep 1
+done
+test "$ready" = 1
+python -m venv "$work/browser"
+"$work/browser/bin/python" -m pip install playwright==1.51.0
+"$work/browser/bin/python" -m playwright install --with-deps chromium
+if [ "${ARANYA_PAIR_WOLFI:-0}" = 2 ]; then
+    "$work/browser/bin/python" frontend/tests/forest_browser.py | tee qualification/full-department-browser.txt
+    # Preserve the existing lab ordering; restricted probes requiring httpx
+    # remain explicitly separate fixture/TestClient evidence, not image parity.
+    for probe in restricted_numeric_probe restricted_observation_probe gateway_native_probe gateway_write_probe; do
+        fixture_probe "app.$probe" | tee "qualification/full-fixture-$probe.txt"
+    done
+    "$work/browser/bin/python" frontend/tests/gateway_browser.py | tee qualification/full-gateway-browser.txt
+    fixture_probe app.gateway_workspace_probe | tee qualification/full-fixture-gateway_workspace_probe.txt
+else
+    "$work/browser/bin/python" frontend/tests/patched_candidate_browser.py | tee qualification/web-openssl-browser.txt
+    printf '%s\n' "$candidate" > qualification/web-openssl-browser-image.txt
+fi
+if [ -n "$api_expected" ]; then
+    test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
+    test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+    if [ "$ARANYA_PAIR_WOLFI" = 2 ]; then
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-paired-image-identities.txt
+        echo 'WOLFI_FULL_DEPARTMENT_GATEWAY_DOSSIER_ACCEPTANCE_PASSED (synthetic; separate TestClient fixture)'
+    else
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
+        echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
+    fi
+fi

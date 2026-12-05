@@ -1,0 +1,173 @@
+name: ARANYA isolated runtime acceptance
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.lab.yml'
+      - 'infra/postgres/**'
+      - 'infra/qualification/**'
+      - '.github/workflows/lab-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: aranya-ci-lab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable lab secrets
+        shell: bash
+        run: |
+          db_secret=$(openssl rand -hex 24)
+          jwt_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$db_secret"
+          echo "::add-mask::$jwt_secret"
+          printf 'ARANYA_LAB_DB_PASSWORD=%s\nARANYA_LAB_JWT_SECRET=%s\n' "$db_secret" "$jwt_secret" >> "$GITHUB_ENV"
+      - name: Validate and build isolated stack
+        run: |
+          docker compose -f compose.lab.yml config --quiet
+          docker compose -f compose.lab.yml build migrate api web
+      - name: Native PostgreSQL and PostGIS migration replay
+        run: |
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0028_commercial_handover_packet'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+      - name: Native migration ownership separation and populated replay
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.migration_ownership_probe
+      - name: API and frontend startup
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
+          grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
+      - name: Native non-root API and frontend execution
+        run: |
+          docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
+          docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Native PostgreSQL TLS certificate qualification
+        run: sh infra/postgres/tls_acceptance.sh
+      - name: Install disposable broker acceptance dependencies
+        run: |
+          docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
+      - name: Native TLS MQTT device provisioning, telemetry and review journey
+        run: docker compose -f compose.lab.yml exec -T -u 0 api python -m app.lab_demo --mqtt
+      - name: Reduced backend native PostgreSQL read parity
+        run: sh infra/qualification/reduced_native.sh
+      - name: Native database tenant privilege and grant locking acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
+      - name: Native evidence mutation protection and rollback
+        run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
+      - name: Actual restricted database login and read-router acceptance
+        run: |
+          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
+          docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
+      - name: Reduced backend actual restricted login HTTP acceptance
+        run: sh infra/qualification/reduced_restricted.sh
+      - name: Native synthetic satellite evidence acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.fsi_acceptance
+      - name: Native advisory execution receipt acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_native_probe
+      - name: Restricted advisory receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_write_probe
+      - name: Native advisory task lifecycle and contention
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_task_native_probe
+      - name: Native three-party synthetic incident opening
+        run: docker compose -f compose.lab.yml exec -T api python -m app.incident_native_probe
+      - name: Restricted wildfire lifecycle read projection
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_read_probe
+
+      - name: Actual restricted wildfire lifecycle login and actor-bound read
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_login_probe
+
+      - name: Networkless restricted verifier container acceptance
+        run: python3 infra/qualification/lifecycle_verifier.py
+
+      - name: Native backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
+      - name: Restricted dossier write and review acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
+      - name: Reduced backend actor-bound dossier HTTP acceptance
+        run: sh infra/qualification/reduced_dossier.sh
+      - name: Install isolated Chromium acceptance tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aranya-browser"
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m pip install playwright==1.51.0
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Native browser departmental workflow acceptance
+        run: "$RUNNER_TEMP/aranya-browser/bin/python frontend/tests/forest_browser.py"
+      - name: Restricted ASU numeric telemetry acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
+      - name: Restricted atomic observation lifecycle acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
+      - name: Native gateway lifecycle and restricted diagnostic receipt isolation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
+      - name: Restricted gateway receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
+      - name: Native Chromium gateway management lifecycle
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
+      - name: Restricted gateway workspace read and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_workspace_probe
+      - name: Reinitialize isolated commercial qualification database
+        run: |
+          # Departmental probes intentionally retain fixture RLS until stack
+          # teardown. Never overwrite those policies for commercial tests.
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0028_commercial_handover_packet'
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
+      - name: Native commercial evidence and concurrent documentary review
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_native_probe
+      - name: Actual restricted commercial owner login and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_read_login_probe
+      - name: Actual independent commercial reviewer login and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_reviewer_login_probe
+      - name: Commercial handover packet and concurrent acknowledgement
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_native_probe
+      - name: Actual restricted commercial writer logins and dedicated definer mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
+      - name: Real HTTP actor-bound commercial task write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
+      - name: Restricted documentary review receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_review_write_probe
+      - name: Actual restricted documentary review HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_review_probe
+      - name: Restricted handover receipt execution and dedicated definer
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_write_probe
+      - name: Actual restricted handover acknowledgement HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_handover_probe
+      - name: Networkless commercial documentary integrity verifier
+        run: python3 infra/qualification/commercial_verifier.py
+      - name: Transactional documentary attestation challenge consumption
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
+      - name: Transactional signed measurement source event qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
+      - name: Restricted relying-party and source revocation authority
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
+      - name: Independently attested restricted source receipt execution
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
+      - name: Governed dual-authority source policy lifecycle
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
+      - name: Native Chromium authenticated commercial workflow
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/economy_browser.py
+      - name: Container diagnostics on failure
+        if: failure()
+        run: docker compose -f compose.lab.yml logs --tail 100 api web
+      - name: Remove disposable lab resources
+        if: always()
+        run: docker compose -f compose.lab.yml down -v --remove-orphans

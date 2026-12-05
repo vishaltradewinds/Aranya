@@ -1,0 +1,7 @@
+# Qualification-only derivative of the exact hash-locked API image.
+# The caller must tag the already-built image locally. No registry fallback is intended.
+FROM aranya-api-qualification
+USER 0
+RUN python -m pip uninstall -y setuptools wheel && python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.11/ensurepip
+USER 10001:10001
