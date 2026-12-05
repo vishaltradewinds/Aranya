@@ -396,7 +396,7 @@ jobs:
   wolfi-api-qualification:
     # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -735,6 +735,8 @@ jobs:
           python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
       - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
         run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
+      - name: Exact paired departmental, dossier and gateway workflow acceptance
+        run: ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
       - name: Bind and retain diagnostic evidence
         if: always()
         run: |
