@@ -1,0 +1,136 @@
+"""Fresh synthetic workflow scope and transaction denial tests."""
+from datetime import datetime, timezone
+import os
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+os.environ.setdefault("ARANYA_JWT_SECRET","synthetic-work-test-key-0123456789")
+from app import db, main, journey_api, work_api, transaction_api, network_api
+from app.auth import Principal, Role, issue_token
+
+def auth(user="owner",org="a",role=Role.PRODUCER):
+    return {"Authorization":"Bearer "+issue_token(Principal(user,org,role))}
+
+@pytest.fixture
+def api(monkeypatch):
+    engine=create_engine("sqlite://",poolclass=StaticPool,connect_args={"check_same_thread":False})
+    db.Base.metadata.create_all(engine)
+    sessions=sessionmaker(bind=engine,expire_on_commit=False)
+    now=datetime.now(timezone.utc)
+    with sessions() as s:
+        for org in ("a","b"):
+            s.add(db.OrganizationRecord(id=org,name=org,org_type="COMMERCIAL",created_at=now))
+        s.flush()
+        for user,org,role,active in [("owner","a","PRODUCER",True),("receiver","a","PRODUCER",True),
+            ("peer","a","PRODUCER",True),("foreign","b","PRODUCER",True),("admin","b","ADMIN",True),
+            ("inactive","a","PRODUCER",False)]:
+            s.add(db.UserRecord(id=user,organization_id=org,name=user,role=role,active=active,created_at=now))
+        s.commit()
+    monkeypatch.setattr(db,"engine",engine)
+    for module in (journey_api,work_api,transaction_api,network_api):
+        monkeypatch.setattr(module,"SessionLocal",sessions)
+    yield TestClient(main.app),sessions,engine
+    engine.dispose()
+
+def make_journey(c):
+    res=c.post("/api/v1/journeys",headers=auth(),json={"message":"I have 2 kg bamboo"})
+    assert res.status_code==201,res.text
+    return res.json()["id"]
+
+def confirm(c,j):
+    res=c.post("/api/v1/journeys/"+j+"/advance",headers=auth(),
+        json={"state":"INTENT_CONFIRMED","next_action":"untrusted"})
+    assert res.status_code==200,res.text
+    assert res.json()["next_action"]=="plan_work"
+
+def make_task(c,j,**extra):
+    res=c.post("/api/v1/work/tasks",headers=auth(),
+        json={"journey_id":j,"task_type":"SERVICE","title":"Synthetic work",**extra})
+    assert res.status_code==201,res.text
+    return res.json()["id"]
+
+def progress(c,t):
+    for state in ("ACCEPTED","IN_PROGRESS"):
+        assert c.post("/api/v1/work/tasks/"+t+"/state",headers=auth(),json={"state":state}).status_code==200
+
+def test_scope_and_state(api):
+    c,sessions,_=api
+    j=make_journey(c)
+    with sessions() as s:
+        binding=s.get(db.CommercialJourneyScope,j)
+        assert (binding.owner_id,binding.organization_id)==("owner","a")
+        now=datetime.now(timezone.utc)
+        s.add(db.JourneyRecord(id="legacy",stakeholder_id="owner",intent_type="I_HAVE",
+            journey_key="resource_to_outcome",state="INTENT_IDENTIFIED",intent_payload={},
+            next_action="intent_confirm",created_at=now,updated_at=now))
+        s.commit()
+    assert c.get("/api/v1/journeys/legacy",headers=auth()).status_code==404
+    assert c.get("/api/v1/journeys/"+j,headers=auth()).status_code==200
+    for h in (auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get("/api/v1/journeys/"+j,headers=h).status_code==404
+        assert c.post("/api/v1/journeys/"+j+"/advance",headers=h,
+            json={"state":"INTENT_CONFIRMED","next_action":"x"}).status_code==404
+    assert c.post("/api/v1/work/tasks",headers=auth(),json={"journey_id":j,
+        "task_type":"SERVICE","title":"Synthetic work"}).status_code==409
+    assert c.post("/api/v1/journeys/"+j+"/advance",headers=auth(),
+        json={"state":"COMPLETED","next_action":"x"}).status_code==409
+    confirm(c,j)
+    foreign=c.post("/api/v1/networks",headers=auth("foreign","b"),
+        json={"name":"Foreign network","network_type":"FPO"}).json()["id"]
+    assert c.post("/api/v1/work/tasks",headers=auth(),json={"journey_id":j,
+        "network_id":foreign,"task_type":"SERVICE","title":"Synthetic work"}).status_code==404
+    t=make_task(c,j)
+    for h in (auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get("/api/v1/work/tasks/"+t,headers=h).status_code==404
+        assert c.post("/api/v1/work/tasks/"+t+"/state",headers=h,json={"state":"ACCEPTED"}).status_code==404
+    assert c.post("/api/v1/work/tasks/"+t+"/state",headers=auth(),json={"state":"COMPLETED"}).status_code==409
+    progress(c,t)
+    outcome="/api/v1/work/tasks/"+t+"/outcomes"
+    assert c.post(outcome,headers=auth(),json={"outcome_type":"SERVICE","evidence_id":"forged"}).status_code==409
+    res=c.post(outcome,headers=auth(),json={"outcome_type":"SERVICE"})
+    assert res.status_code==201,res.text
+    assert res.json()["state"]=="CLAIMED"
+    assert c.get("/api/v1/work/tasks/"+t,headers=auth()).json()["state"]=="EVIDENCE_PENDING"
+    assert c.post(outcome,headers=auth(),json={"outcome_type":"SERVICE"}).status_code==409
+
+def test_handover_and_settlement_hold(api):
+    c,sessions,engine=api
+    j=make_journey(c);confirm(c,j);t=make_task(c,j);progress(c,t)
+    path="/api/v1/transactions/tasks/"+t+"/handover"
+    for user,code in [("owner",409),("foreign",404),("inactive",404),("unknown",404)]:
+        assert c.post(path,headers=auth(),json={"to_party":user}).status_code==code
+    assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_id":"forged"}).status_code==409
+    result=c.post(path,headers=auth(),json={"to_party":"receiver"})
+    assert result.status_code==201,result.text
+    hid=result.json()["id"]
+    with sessions() as s:
+        binding=s.get(db.CommercialHandoverScope,hid)
+        assert (binding.task_id,binding.journey_id,binding.sender_id,binding.recipient_id)==(t,j,"owner","receiver")
+    assert c.post(path,headers=auth(),json={"to_party":"peer"}).status_code==409
+    accept="/api/v1/transactions/handovers/"+hid+"/accept"
+    for h in (auth(),auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.post(accept,headers=h,json={}).status_code==404
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET active=false WHERE id='owner'"))
+    assert c.post(accept,headers=auth("receiver"),json={}).status_code==404
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET active=true WHERE id='owner'"))
+    assert c.post(accept,headers=auth("receiver"),json={}).status_code==200
+    assert c.post(accept,headers=auth("receiver"),json={}).status_code==409
+    assert c.get("/api/v1/work/tasks/"+t,headers=auth()).json()["state"]=="EVIDENCE_PENDING"
+    proposal="/api/v1/transactions/tasks/"+t+"/settlements"
+    data={"payer":"receiver","payee":"owner","amount":100,"basis":"fixture"}
+    assert c.post(proposal,headers=auth(),json=data).status_code==409
+    assert c.post(proposal,headers=auth("receiver"),json=data).status_code==404
+    assert c.post("/api/v1/transactions/settlements/legacy/accept",headers=auth()).status_code==404
+    with sessions() as s:
+        assert s.query(db.SettlementRecord).count()==0
+
+def test_evidence_required_work_is_held(api):
+    c,_,_=api
+    j=make_journey(c);confirm(c,j);t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+    assert c.post("/api/v1/work/tasks/"+t+"/outcomes",headers=auth(),json={"outcome_type":"SERVICE"}).status_code==409
+    assert c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),json={"to_party":"receiver"}).status_code==409
