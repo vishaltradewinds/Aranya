@@ -5,6 +5,7 @@ business reads. The relying party is trusted to perform Python cryptographic
 verification before updating its result columns. This does not protect against
 a compromised relying-party service or privileged database administrator.
 """
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from secrets import token_hex
