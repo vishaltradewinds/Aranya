@@ -1,39 +1,20 @@
 # ARANYA Production Execution
 
-## Production vertical slice
+Version 2.0 | 5 December 2026 | Subordinate to [canonical architecture](ARCHITECTURE.md). No release authority.
 
-ARANYA is being built around one executable loop:
+## Single product, independent acceptance tracks
 
-**Ordinary phone → voice/text/photo → intent → journey → next question → network match → evidence → workflow → outcome**
+Departmental: observation → evidence → independently verified candidate → authorized simulated lifecycle → closure → recovery. At revision 25facff887a84a39e8993dcda66e308fd159cff3, [candidate job](https://github.com/vishaltradewinds/Aranya/actions/runs/47497891906/job/145605043478) passed extended departmental, restricted dossier (53 HTTP checks), gateway browser, TLS MQTT and strict candidate scans. [Original artifact workflow](https://github.com/vishaltradewinds/Aranya/actions/runs/47497891906) still failed; no production approval. TestClient-only probes are separate fixture evidence.
 
-### Production boundaries
+Economy: ordinary phone → voice/text/photo → intent → journey → next question → network match → evidence → workflow → legitimate outcome/value/settlement. Existing API and mobile entry foundations remain; commercial AI requires an active authorized account, sign-in/offline replay and complete tenant/object authorization remain unfinished.
 
-- AI interprets; it does not grant authority or certify claims.
-- Public intent interpretation is rate-limited and input-bounded.
-- Authenticated operations remain protected by RBAC.
-- Evidence is append-only; verification creates a new evidence state.
-- Regulatory gates remain explicit and attributable.
-- PostgreSQL is the production persistence target; SQLite is local development only.
-- No production secrets are committed to Git.
+## Consolidation gates
 
-### Current executable slice
+- Neutral product entry and clear domain contracts; no shared authorization by UI selection.
+- Reconcile legacy root migration and duplicate ORM declarations without rewriting historical revisions or deleting unreviewed data.
+- Domain-specific deployment profiles, current membership and object authorization, negative cross-domain tests for APIs/evidence/search/export/tasks/agent tools; no production dual-use trust boundary.
+- Authorized identity lifecycle, role and database privilege qualification, protected object storage, audit/retention, scientific and privacy/security/accessibility review.
+- Prove genuine authenticated offline synchronization and local-language workflows; distinguish browser intent capture from delivered work.
+- Separate institutional pilot discovery (MP reserve candidates) from economy pilot (Jabalpur); no live participant onboarding, official integration, purchase, deployment or release without approvals.
 
-1. Mobile/PWA entry experience.
-2. Browser voice capture where supported.
-3. Photo capture and offline task indication.
-4. Local-first AI gateway through Ollama/Gemma.
-5. Deterministic structured intent extraction before AI response.
-6. Journey identification from intent.
-7. Existing lot/evidence/regulatory workflow foundation.
-
-### Next build gates
-
-1. Persistent network registry + N2N matching.
-2. Journey state persistence and task queue.
-3. Real evidence file/object storage.
-4. Identity/onboarding and network membership workflows.
-5. Transaction/order/settlement records.
-6. Production AI runtime for public users or an explicitly provisioned on-prem/edge gateway.
-7. End-to-end Jabalpur pilot.
-
-Production means these gates are implemented and verified, not merely documented.
+Shared engineering may progress through synthetic evidence under SHAKTI. Production HOLD remains mandatory.
