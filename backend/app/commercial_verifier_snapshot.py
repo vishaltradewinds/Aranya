@@ -11,23 +11,27 @@ from .db_security_probe import identity,require
 def row(c,sql,**params):
     return dict(c.execute(text(sql),params).mappings().one())
 
-def snapshot(c,kind,subject):
+def snapshot(c,kind,subject,*,read_schema="public"):
+    require(read_schema=="public" or (read_schema=="aranya_probe_source_read" and kind=="handover"),
+            "Unsupported snapshot read scope")
+    def read(sql,**params):
+        return row(c,sql.replace("public.",read_schema+"."),**params)
     if kind=="outcome":
-        claim=row(c,"SELECT id,task_id,outcome_type,notes,evidence_id,state FROM public.work_outcomes WHERE id=:id",id=subject)
-        m=row(c,"SELECT manifest,manifest_digest FROM public.commercial_outcome_manifests WHERE outcome_id=:id AND task_id=:t",id=subject,t=claim["task_id"])
+        claim=read("SELECT id,task_id,outcome_type,notes,evidence_id,state FROM public.work_outcomes WHERE id=:id",id=subject)
+        m=read("SELECT manifest,manifest_digest FROM public.commercial_outcome_manifests WHERE outcome_id=:id AND task_id=:t",id=subject,t=claim["task_id"])
         manifest=m["manifest"];claim["manifest_digest"]=m["manifest_digest"]
-        receipt=row(c,"SELECT outcome_id,task_id,evidence_id,reviewer_id,reviewer_org_id,authority_ref,content_hash,outcome_digest,note FROM public.commercial_outcome_reviews WHERE outcome_id=:id",id=subject)
+        receipt=read("SELECT outcome_id,task_id,evidence_id,reviewer_id,reviewer_org_id,authority_ref,content_hash,outcome_digest,note FROM public.commercial_outcome_reviews WHERE outcome_id=:id",id=subject)
     elif kind=="handover":
-        claim=row(c,"""SELECT h.id,h.task_id,h.from_party AS sender_id,h.to_party AS recipient_id,
+        claim=read("""SELECT h.id,h.task_id,h.from_party AS sender_id,h.to_party AS recipient_id,
             s.organization_id,s.journey_id,h.evidence_id,h.quantity,h.unit,h.notes,h.state,h.accepted_by,
             p.packet,p.packet_digest FROM public.handovers h JOIN public.commercial_handover_scope s
             ON s.handover_id=h.id AND s.task_id=h.task_id AND s.sender_id=h.from_party AND s.recipient_id=h.to_party
             JOIN public.commercial_handover_packets p ON p.handover_id=h.id WHERE h.id=:id""",id=subject)
         manifest=claim["packet"]["evidence"]
-        receipt=row(c,"SELECT handover_id,recipient_id,packet_digest,note FROM public.commercial_handover_acknowledgements WHERE handover_id=:id",id=subject)
+        receipt=read("SELECT handover_id,recipient_id,packet_digest,note FROM public.commercial_handover_acknowledgements WHERE handover_id=:id",id=subject)
     else:
         raise ValueError("Unsupported snapshot kind")
-    task=row(c,"""SELECT t.id,t.journey_id,s.owner_id,s.organization_id,j.stakeholder_id,
+    task=read("""SELECT t.id,t.journey_id,s.owner_id,s.organization_id,j.stakeholder_id,
         t.evidence_required AS required_types,t.state FROM public.work_tasks t
         JOIN public.journeys j ON j.id=t.journey_id JOIN public.commercial_journey_scope s
         ON s.journey_id=j.id WHERE t.id=:id""",id=claim["task_id"])
@@ -36,12 +40,12 @@ def snapshot(c,kind,subject):
     require(1<=len(ids)<=8 and ids==sorted(set(ids)),"Invalid snapshot manifest")
     evidence=[]
     for eid in ids:
-        e=row(c,"""SELECT evidence_id AS id,task_id,owner_id,organization_id,evidence_type AS type,
+        e=read("""SELECT evidence_id AS id,task_id,owner_id,organization_id,evidence_type AS type,
             content_hash,payload FROM public.commercial_task_evidence WHERE evidence_id=:id AND task_id=:t""",id=eid,t=task["id"])
         payload=e.pop("payload")
         require(1<=len(payload)<=1048576,"Invalid snapshot payload")
         e["payload_b64"]=base64.b64encode(payload).decode("ascii")
-        e["registry"]=row(c,"SELECT id,entity_id,captured_by,evidence_type,content_hash,size_bytes,storage_status FROM public.evidence_objects WHERE id=:id",id=eid)
+        e["registry"]=read("SELECT id,entity_id,captured_by,evidence_type,content_hash,size_bytes,storage_status FROM public.evidence_objects WHERE id=:id",id=eid)
         evidence.append(e)
     return {"version":1,"synthetic":True,"kind":kind,"task":task,"manifest":manifest,
             "evidence":evidence,"claim":claim,"receipt":receipt}

@@ -52,20 +52,30 @@ def setup(owner,field,policy,event_id):
              "handover":packet["claim"]["id"],"criterion":json.dumps(criterion),
              "cd":field["expected_criteria_digest"],"pd":digest(policy),"mh":packet["evidence"][0]["content_hash"]})
 
-def consume(c,event_id,proof):
-    identity(c)
+def consume(c,event_id,proof,*,restricted=False):
+    if restricted:
+        from .schema_readiness import check_runtime_role
+        check_runtime_role(c)
+        require(tuple(c.execute(text("SELECT current_database(),session_user,current_user")).one())==
+            ("aranya_lab","aranya_probe_source_relying","aranya_probe_source_relying"),"Wrong relying-party identity")
+    else:
+        identity(c)
     e=c.execute(text(f"SELECT * FROM {EVENT} WHERE event_id=:e FOR UPDATE"),{"e":event_id}).mappings().one_or_none()
     if e is None or e["recorded_at"] is not None:
         raise ValueError("Source event unavailable")
-    p=c.execute(text(f"SELECT * FROM {POLICY} WHERE key_id=:k FOR SHARE"),{"k":e["key_id"]}).mappings().one()
+    if restricted:
+        c.execute(text("SELECT public.aranya_probe_lock_source_context(:e)"),{"e":event_id}).scalar_one()
+    lock="" if restricted else " FOR SHARE"
+    p=c.execute(text(f"SELECT * FROM {POLICY} WHERE key_id=:k"+lock),{"k":e["key_id"]}).mappings().one()
     if p["revoked"] or p["policy_digest"]!=e["policy_digest"]:
         raise ValueError("Source policy unavailable")
     # Lock mutable task, claim and registry records in the same transaction
     # before exporting. Immutable evidence, packet and receipt are read as-is.
-    require(c.execute(text("""SELECT t.id FROM public.work_tasks t JOIN public.handovers h ON h.task_id=t.id
-        WHERE h.id=:h FOR UPDATE OF t,h"""),{"h":e["handover_id"]}).scalar_one() is not None,"Missing task")
-    c.execute(text("SELECT id FROM public.evidence_objects WHERE id=:e FOR SHARE"),{"e":e["evidence_id"]}).scalar_one()
-    packet=snapshot(c,"handover",e["handover_id"])
+    if not restricted:
+        require(c.execute(text("""SELECT t.id FROM public.work_tasks t JOIN public.handovers h ON h.task_id=t.id
+            WHERE h.id=:h FOR UPDATE OF t,h"""),{"h":e["handover_id"]}).scalar_one() is not None,"Missing task")
+        c.execute(text("SELECT id FROM public.evidence_objects WHERE id=:e FOR SHARE"),{"e":e["evidence_id"]}).scalar_one()
+    packet=snapshot(c,"handover",e["handover_id"],read_schema="aranya_probe_source_read" if restricted else "public")
     if len(packet["evidence"])!=1 or packet["evidence"][0]["content_hash"]!=e["measurement_hash"]:
         raise ValueError("Source evidence changed")
     # Fixed synthetic clock: fixture observation at 150. Not a trusted real capture timestamp.
@@ -93,7 +103,7 @@ def reject(owner,event,proof):
         return
     raise RuntimeError("Forbidden source event acceptance")
 
-def run(owner):
+def prepare_fixture(owner):
     key=Ed25519PrivateKey.generate()
     event=token_hex(32);signed={}
     def source(raw):
@@ -108,6 +118,11 @@ def run(owner):
         "calibration_record_digest":digest({"synthetic":True,"ref":criterion["calibration_ref"]}),
         "key_valid_from":100,"key_valid_until":300,"calibration_valid_from":100,"calibration_valid_until":200,
         "range_min_kg":"0","range_max_kg":"5","max_uncertainty_kg":"0.020","revoked":False}
+    return field,policy,event,proof,signed["measurement_hash"]
+
+def run(owner):
+    field,policy,event,proof,measurement_hash=prepare_fixture(owner)
+    criterion=field["criterion"]
     setup(owner,field,policy,event)
     checks=1
     try:
@@ -134,7 +149,7 @@ def run(owner):
             with owner.begin() as c:
                 identity(c)
                 c.execute(text("UPDATE public.evidence_objects SET content_hash=:h WHERE id=:e"),
-                    {"h":signed["measurement_hash"],"e":criterion["measurement_id"]})
+                    {"h":measurement_hash,"e":criterion["measurement_id"]})
         with owner.connect() as c:
             tx=c.begin()
             try:
