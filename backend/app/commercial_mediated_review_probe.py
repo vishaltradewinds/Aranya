@@ -67,6 +67,7 @@ def run(owner):
                 require(scalar(c,"SELECT state FROM public.work_outcomes WHERE id=:id",{"id":packet["outcome_id"]})=="CLAIMED","Unexpected owner fallback state")
                 require(scalar(c,"SELECT count(*) FROM public.commercial_outcome_reviews WHERE outcome_id=:id",{"id":packet["outcome_id"]})==0,"Unexpected receipt")
                 checks+=2
+        check("reviewer",404,method="GET",route=path+"/receipt")
         inspected=check("reviewer",200,method="GET").json()
         require(inspected["expected_digest"]==packet["outcome_digest"],"Inspection digest mismatch")
         check("same",404,data=body)
@@ -124,6 +125,22 @@ def run(owner):
         receipt=next(r.json() for r in responses if r.status_code==201)
         require(receipt["outcome_digest"]==packet["outcome_digest"] and receipt["physical_outcome_verified"] is False and receipt["payable"] is False,"Review exceeded authority")
         check("reviewer",409,data=body)
+        recovered=check("reviewer",200,method="GET",route=path+"/receipt")
+        historical=recovered.json()
+        require(recovered.headers["cache-control"]=="no-store" and historical["receipt_state"]=="RECORDED"
+                and historical["outcome_digest"]==packet["outcome_digest"] and not historical["current_evidence_verified"]
+                and not historical["payable"],"Historical review receipt mismatch")
+        check("same",404,method="GET",route=path+"/receipt")
+        with owner.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE public.commercial_task_review_grants SET active=false WHERE task_id=:t AND reviewer_id='commercial-native-reviewer'"),{"t":packet["task_id"]})
+        try:
+            check("reviewer",404,method="GET",route=path+"/receipt")
+        finally:
+            with owner.begin() as c:
+                identity(c)
+                c.execute(text("UPDATE public.commercial_task_review_grants SET active=true WHERE task_id=:t AND reviewer_id='commercial-native-reviewer'"),{"t":packet["task_id"]})
+        require(check("reviewer",200,method="GET",route=path+"/receipt").json()==historical,"Historical receipt changed")
         with owner.connect() as c:
             identity(c)
             require(scalar(c,"SELECT count(*) FROM public.commercial_outcome_reviews WHERE outcome_id=:id AND outcome_digest=:d AND reviewer_id='commercial-native-reviewer'",{"id":packet["outcome_id"],"d":packet["outcome_digest"]})==1,"Receipt mismatch")

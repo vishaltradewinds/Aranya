@@ -64,6 +64,7 @@ def run(owner):
                 require(scalar(c,"SELECT count(*) FROM public.commercial_handover_acknowledgements WHERE handover_id=:id",{"id":packet["id"]})==0,"Unexpected receipt")
                 require(scalar(c,"SELECT state FROM public.work_tasks WHERE id=:id",{"id":packet["task"]})=="HANDOVER_PENDING","Unexpected task transition")
                 checks+=3
+        check("receiver",404,method="GET",route=prefix+"/receipt")
         inspected=check("receiver",200,method="GET",route=prefix+"/packet").json()
         require(inspected["packet_digest"]==packet["digest"],"Packet digest mismatch")
         check("foreign",404,data=body)
@@ -130,6 +131,22 @@ def run(owner):
         require(receipt["id"]==packet["id"] and receipt["state"]=="ACCEPTED"
                 and receipt["accepted_by"]=="commercial-native-receiver" and receipt["accepted_at"],"Receipt response mismatch")
         check("receiver",409,data=body)
+        recovered=check("receiver",200,method="GET",route=prefix+"/receipt")
+        historical=recovered.json()
+        require(recovered.headers["cache-control"]=="no-store" and historical["receipt_state"]=="RECORDED"
+                and historical["packet_digest"]==packet["digest"] and not historical["current_evidence_verified"]
+                and not historical["payable"],"Historical handover receipt mismatch")
+        check("owner",404,method="GET",route=prefix+"/receipt")
+        check("foreign",404,method="GET",route=prefix+"/receipt")
+        with owner.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE public.users SET active=false WHERE id='commercial-native-owner'"))
+        try:
+            require(check("receiver",200,method="GET",route=prefix+"/receipt").json()==historical,"Historical receipt unavailable after sender revocation")
+        finally:
+            with owner.begin() as c:
+                identity(c)
+                c.execute(text("UPDATE public.users SET active=true WHERE id='commercial-native-owner'"))
         with owner.connect() as c:
             identity(c)
             require(scalar(c,"SELECT count(*) FROM public.commercial_handover_acknowledgements WHERE handover_id=:id AND packet_digest=:d AND recipient_id='commercial-native-receiver' AND note='received'",{"id":packet["id"],"d":packet["digest"]})==1,"Receipt mismatch")
