@@ -8,8 +8,8 @@ from .auth import Principal
 from .commercial_identity import require_active_permission
 from .commercial_work_authority import scoped_journey, scoped_task
 from .network_api import scoped_network
-from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord, EvidenceObjectRecord, CommercialTaskEvidence, CommercialOutcomeReview
-from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_task, outcome_evidence, reviewer_task, claim_digest
+from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord, EvidenceObjectRecord, CommercialTaskEvidence, CommercialOutcomeReview, CommercialOutcomeManifest
+from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_task, outcome_evidence, reviewer_task, claim_digest, build_manifest, canonical_digest, load_review_manifest
 import hashlib
 
 router=APIRouter(prefix="/api/v1/work",tags=["work"])
@@ -28,6 +28,7 @@ class TaskStateIn(BaseModel):
 class OutcomeIn(BaseModel):
     outcome_type:str=Field(min_length=2,max_length=80)
     evidence_id:str|None=None
+    evidence_ids:list[str]|None=Field(default=None,max_length=8)
     notes:str|None=Field(default=None,max_length=1000)
 
 def task_view(t):
@@ -66,12 +67,22 @@ def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_active_pe
         t=scoped_task(db,task_id,principal,write=True)
         if t.state not in {"IN_PROGRESS","EVIDENCE_PENDING"}:
             raise HTTPException(409,"Work is not ready for outcome claim")
-        outcome_evidence(db,t,p.evidence_id,principal)
+        if p.evidence_ids is not None and p.evidence_id is not None:
+            raise HTTPException(422,"Use either evidence_id or evidence_ids")
+        ids=p.evidence_ids if p.evidence_ids is not None else ([p.evidence_id] if p.evidence_id else [])
+        if not ids and (t.evidence_required or p.evidence_ids is not None):
+            raise HTTPException(409,"Task evidence required")
+        manifest=build_manifest(db,t,ids,principal.user_id,principal.organization_id) if ids else None
+        anchor=manifest["items"][0]["id"] if manifest else None
         if db.query(WorkOutcomeRecord).filter_by(task_id=task_id).first() is not None:
             raise HTTPException(409,"Outcome already claimed")
-        o=WorkOutcomeRecord(id=f"ARO-{uuid4().hex[:12].upper()}",task_id=task_id,outcome_type=p.outcome_type,state="CLAIMED",evidence_id=p.evidence_id,notes=p.notes,created_at=datetime.now(timezone.utc))
-        db.add(o);t.state="EVIDENCE_PENDING";t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(o)
-        return {"id":o.id,"task_id":o.task_id,"outcome_type":o.outcome_type,"state":o.state,"evidence_id":o.evidence_id,"notes":o.notes,"created_at":o.created_at}
+        o=WorkOutcomeRecord(id=f"ARO-{uuid4().hex[:12].upper()}",task_id=task_id,outcome_type=p.outcome_type,state="CLAIMED",evidence_id=anchor,notes=p.notes,created_at=datetime.now(timezone.utc))
+        db.add(o);db.flush()
+        if manifest is not None:
+            db.add(CommercialOutcomeManifest(outcome_id=o.id,task_id=t.id,manifest=manifest,
+                manifest_digest=canonical_digest(manifest)))
+        t.state="EVIDENCE_PENDING";t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(o)
+        return {"id":o.id,"task_id":o.task_id,"outcome_type":o.outcome_type,"state":o.state,"evidence_id":o.evidence_id,"manifest_digest":canonical_digest(manifest) if manifest else None,"notes":o.notes,"created_at":o.created_at}
 
 
 class DocumentaryReviewIn(BaseModel):
@@ -132,10 +143,11 @@ def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=requir
         outcome=db.get(WorkOutcomeRecord,outcome_id)
         if outcome is None or outcome.task_id!=task.id or not outcome.evidence_id:
             raise HTTPException(404,"Outcome not found")
-        binding=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
+        binding,digest,manifest=load_review_manifest(db,task,outcome,scope)
         return {"outcome_id":outcome.id,"task_id":task.id,"state":outcome.state,
                 "outcome_type":outcome.outcome_type,"notes":outcome.notes,"evidence_id":binding.evidence_id,
-                "content_hash":binding.content_hash,"expected_digest":claim_digest(outcome,binding)}
+                "content_hash":binding.content_hash,"expected_digest":digest,
+                "manifest":manifest.manifest if manifest else None,"manifest_digest":manifest.manifest_digest if manifest else None}
 
 @router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
 def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
@@ -147,9 +159,8 @@ def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
             raise HTTPException(404,"Outcome not found")
         if task.state!="EVIDENCE_PENDING" or outcome.state!="CLAIMED" or db.get(CommercialOutcomeReview,outcome_id):
             raise HTTPException(409,"Outcome not reviewable")
-        binding=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
-        digest=claim_digest(outcome,binding)
-        if digest!=p.expected_digest or not p.note.strip() or set(task.evidence_required or [])-{binding.evidence_type}:
+        binding,digest,manifest=load_review_manifest(db,task,outcome,scope)
+        if digest!=p.expected_digest or not p.note.strip():
             raise HTTPException(409,"Review evidence or claim changed")
         db.add(CommercialOutcomeReview(outcome_id=outcome_id,task_id=task.id,
             evidence_id=binding.evidence_id,reviewer_id=principal.user_id,

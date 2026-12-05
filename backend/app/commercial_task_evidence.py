@@ -8,7 +8,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import select
 from .db import (CommercialTaskEvidence, CommercialTaskReviewGrant,
-                 CommercialJourneyScope, EvidenceObjectRecord, JourneyRecord, WorkTaskRecord)
+                 CommercialJourneyScope, EvidenceObjectRecord, JourneyRecord, WorkTaskRecord, CommercialOutcomeManifest)
 from .commercial_identity import assert_current_commercial_identity
 from .commercial_work_authority import lock_query
 
@@ -70,3 +70,43 @@ def claim_digest(outcome,binding):
          "evidence_id":binding.evidence_id,"evidence_type":binding.evidence_type,
          "content_hash":binding.content_hash}
     return hashlib.sha256(json.dumps(doc,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def canonical_digest(doc):
+    return hashlib.sha256(json.dumps(doc,sort_keys=True,separators=(",",":"),
+        ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
+
+def build_manifest(db,task,ids,owner_id,organization_id):
+    if not 1<=len(ids)<=8 or len(set(ids))!=len(ids):
+        raise HTTPException(409,"Evidence manifest requires one to eight distinct objects")
+    bindings=[evidence_for_task(db,task,eid,owner_id,organization_id) for eid in sorted(ids)]
+    if set(task.evidence_required or [])-{b.evidence_type for b in bindings}:
+        raise HTTPException(409,"Evidence manifest does not cover required types")
+    return {"version":2,"task_id":task.id,"organization_id":organization_id,"owner_id":owner_id,
+        "required_types":sorted(set(task.evidence_required or [])),
+        "items":[{"id":b.evidence_id,"type":b.evidence_type,
+                  "sha256":b.content_hash,"bytes":len(b.payload)} for b in bindings]}
+
+def load_review_manifest(db,task,outcome,scope):
+    row=db.get(CommercialOutcomeManifest,outcome.id)
+    if row is None:
+        # Preserve v1 reviews and permit only their existing exact single-object contract.
+        binding=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
+        if set(task.evidence_required or [])-{binding.evidence_type}:
+            raise HTTPException(409,"Legacy evidence does not cover required types")
+        return binding,claim_digest(outcome,binding),None
+    if row.task_id!=task.id or not isinstance(row.manifest,dict):
+        raise HTTPException(409,"Outcome manifest mismatch")
+    try:
+        ids=[item["id"] for item in row.manifest["items"]]
+        if not all(isinstance(eid,str) for eid in ids):
+            raise ValueError("Invalid manifest item")
+    except (KeyError,TypeError,ValueError):
+        raise HTTPException(409,"Outcome manifest invalid") from None
+    rebuilt=build_manifest(db,task,ids,scope.owner_id,scope.organization_id)
+    if rebuilt!=row.manifest or canonical_digest(rebuilt)!=row.manifest_digest or outcome.evidence_id!=rebuilt["items"][0]["id"]:
+        raise HTTPException(409,"Outcome manifest changed")
+    anchor=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
+    digest=canonical_digest({"version":2,"outcome_id":outcome.id,"task_id":task.id,
+        "outcome_type":outcome.outcome_type,"notes":outcome.notes,"manifest_digest":row.manifest_digest})
+    return anchor,digest,row

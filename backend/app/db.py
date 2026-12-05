@@ -243,6 +243,14 @@ class CommercialOutcomeReview(Base):
     note:Mapped[str]=mapped_column(String(1000),nullable=False)
     recorded_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
 
+class CommercialOutcomeManifest(Base):
+    __tablename__="commercial_outcome_manifests"
+    __table_args__=(CheckConstraint("length(manifest_digest)=64",name="ck_outcome_manifest_digest"),)
+    outcome_id:Mapped[str]=mapped_column(ForeignKey("work_outcomes.id"),primary_key=True)
+    task_id:Mapped[str]=mapped_column(ForeignKey("work_tasks.id"),nullable=False)
+    manifest:Mapped[dict]=mapped_column(JSON,nullable=False)
+    manifest_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
     if RUNTIME.requires_migrations:
