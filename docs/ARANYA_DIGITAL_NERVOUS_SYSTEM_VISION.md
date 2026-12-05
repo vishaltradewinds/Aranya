@@ -1,5 +1,7 @@
 # ARANYA — Digital nervous system of the Forest Department
 
+Consolidation note (5 December 2026): this is the institutional-domain vision within [ARANYA's unified product definition](ARCHITECTURE.md), not a replacement of the nature-based economy domain. Preserve departmental and commercial trust boundaries.
+
 Status: founder-stated ultimate product vision, recorded 3 December 2026 IST. Architectural direction, not a claim of implemented capability, government endorsement, procurement award or operational readiness.
 
 > ARANYA should ultimately become the digital nervous system of the Forest Department.

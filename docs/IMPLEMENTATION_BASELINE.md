@@ -1,5 +1,7 @@
 # ARANYA Implementation Baseline
 
+Historical first economy implementation baseline, retained for traceability. Current product definition and delivery gates: [ARCHITECTURE.md](ARCHITECTURE.md) and [ARANYA_PRODUCTION_EXECUTION.md](ARANYA_PRODUCTION_EXECUTION.md). Do not interpret the original scope as the complete platform.
+
 This repository now contains the first executable hardening slice.
 
 ## Working path

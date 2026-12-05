@@ -1,5 +1,7 @@
 # Forest conservation integration: reconciliation gate
 
+Historical reconciliation proposal; scope precedence now belongs to [ARCHITECTURE.md v2.0](ARCHITECTURE.md). Both domains are preserved as complementary application domains; neither can confer the other's authority.
+
 Status: proposed, documentation only. Production HOLD.
 
 ## Scope

@@ -1,5 +1,7 @@
 # ADR — Forest Department product boundary
 
+Consolidation note (5 December 2026): this remains the departmental isolation contract within the unified product defined in [ARCHITECTURE.md](ARCHITECTURE.md). A neutral common entry does not grant cross-domain access; department-only deployments must expose only approved departmental capabilities.
+
 Status: founder-approved product direction, recorded for implementation in draft PR #2. Not government approval, certification, or a release decision.
 
 ## Mission and scope
