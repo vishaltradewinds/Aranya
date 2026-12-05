@@ -2,13 +2,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Any
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, File, UploadFile, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
 from .commercial_identity import require_active_permission
 from .commercial_work_authority import scoped_journey, scoped_task
 from .network_api import scoped_network
-from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord
+from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord, EvidenceObjectRecord, CommercialTaskEvidence, CommercialOutcomeReview
+from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_task, outcome_evidence, reviewer_task, claim_digest
+import hashlib
 
 router=APIRouter(prefix="/api/v1/work",tags=["work"])
 class TaskIn(BaseModel):
@@ -64,10 +66,97 @@ def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_active_pe
         t=scoped_task(db,task_id,principal,write=True)
         if t.state not in {"IN_PROGRESS","EVIDENCE_PENDING"}:
             raise HTTPException(409,"Work is not ready for outcome claim")
-        if t.evidence_required or p.evidence_id is not None:
-            raise HTTPException(409,"Task evidence binding not yet qualified")
+        outcome_evidence(db,t,p.evidence_id,principal)
         if db.query(WorkOutcomeRecord).filter_by(task_id=task_id).first() is not None:
             raise HTTPException(409,"Outcome already claimed")
         o=WorkOutcomeRecord(id=f"ARO-{uuid4().hex[:12].upper()}",task_id=task_id,outcome_type=p.outcome_type,state="CLAIMED",evidence_id=p.evidence_id,notes=p.notes,created_at=datetime.now(timezone.utc))
         db.add(o);t.state="EVIDENCE_PENDING";t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(o)
         return {"id":o.id,"task_id":o.task_id,"outcome_type":o.outcome_type,"state":o.state,"evidence_id":o.evidence_id,"notes":o.notes,"created_at":o.created_at}
+
+
+class DocumentaryReviewIn(BaseModel):
+    note:str=Field(min_length=1,max_length=1000)
+    expected_digest:str=Field(pattern=r"^[0-9a-f]{64}$")
+
+@router.post("/tasks/{task_id}/evidence",status_code=201)
+async def capture_task_evidence(task_id:str,evidence_type:str,file:UploadFile=File(...),
+                                principal:Principal=require_active_permission("work:outcome")):
+    if evidence_type not in EVIDENCE_TYPES:
+        raise HTTPException(422,"Unsupported evidence type")
+    payload=await file.read(MAX_BYTES+1)
+    if not payload:
+        raise HTTPException(422,"Empty evidence")
+    if len(payload)>MAX_BYTES:
+        raise HTTPException(413,"Task evidence exceeds 1 MiB")
+    digest=hashlib.sha256(payload).hexdigest()
+    with SessionLocal() as db:
+        task=scoped_task(db,task_id,principal,write=True)
+        if task.state not in {"IN_PROGRESS","EVIDENCE_PENDING"}:
+            raise HTTPException(409,"Task not ready for evidence")
+        # Bound per-task storage; independent storage quota and lifecycle review remain pending.
+        if db.query(CommercialTaskEvidence).filter_by(task_id=task_id).count()>=8:
+            raise HTTPException(409,"Task evidence limit reached")
+        eid=f"AREO-{uuid4().hex[:12].upper()}"
+        now=datetime.now(timezone.utc)
+        db.add(EvidenceObjectRecord(id=eid,entity_id=task_id,evidence_type=evidence_type,
+            object_uri=f"evidence-db://{eid}",content_hash=digest,mime_type="application/octet-stream",
+            size_bytes=len(payload),captured_by=principal.user_id,captured_at=now,storage_status="DB_STORED"))
+        db.flush()
+        db.add(CommercialTaskEvidence(evidence_id=eid,task_id=task_id,
+            organization_id=principal.organization_id,owner_id=principal.user_id,
+            evidence_type=evidence_type,content_hash=digest,payload=payload))
+        db.commit()
+        return {"id":eid,"task_id":task_id,"content_hash":digest,"size_bytes":len(payload),
+                "evidence_type":evidence_type,"storage_status":"DB_STORED"}
+
+@router.get("/tasks/{task_id}/evidence/{evidence_id}")
+def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_active_permission("work:read")):
+    with SessionLocal() as db:
+        try:
+            task=scoped_task(db,task_id,principal)
+            owner,org=principal.user_id,principal.organization_id
+        except HTTPException as exc:
+            if exc.status_code!=404:
+                raise
+            task,scope,_=reviewer_task(db,task_id,principal)
+            owner,org=scope.owner_id,scope.organization_id
+        binding=evidence_for_task(db,task,evidence_id,owner,org)
+        return Response(content=binding.payload,media_type="application/octet-stream",headers={
+            "Content-Disposition":'attachment; filename="task-evidence.bin"',
+            "X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
+
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review")
+def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=require_active_permission("evidence:review")):
+    with SessionLocal() as db:
+        task,scope,_=reviewer_task(db,task_id,principal)
+        outcome=db.get(WorkOutcomeRecord,outcome_id)
+        if outcome is None or outcome.task_id!=task.id or not outcome.evidence_id:
+            raise HTTPException(404,"Outcome not found")
+        binding=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
+        return {"outcome_id":outcome.id,"task_id":task.id,"state":outcome.state,
+                "outcome_type":outcome.outcome_type,"notes":outcome.notes,"evidence_id":binding.evidence_id,
+                "content_hash":binding.content_hash,"expected_digest":claim_digest(outcome,binding)}
+
+@router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
+def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
+                   principal:Principal=require_active_permission("evidence:review")):
+    with SessionLocal() as db:
+        task,scope,grant=reviewer_task(db,task_id,principal,write=True)
+        outcome=db.get(WorkOutcomeRecord,outcome_id)
+        if outcome is None or outcome.task_id!=task.id or not outcome.evidence_id:
+            raise HTTPException(404,"Outcome not found")
+        if task.state!="EVIDENCE_PENDING" or outcome.state!="CLAIMED" or db.get(CommercialOutcomeReview,outcome_id):
+            raise HTTPException(409,"Outcome not reviewable")
+        binding=evidence_for_task(db,task,outcome.evidence_id,scope.owner_id,scope.organization_id)
+        digest=claim_digest(outcome,binding)
+        if digest!=p.expected_digest or not p.note.strip() or set(task.evidence_required or [])-{binding.evidence_type}:
+            raise HTTPException(409,"Review evidence or claim changed")
+        db.add(CommercialOutcomeReview(outcome_id=outcome_id,task_id=task.id,
+            evidence_id=binding.evidence_id,reviewer_id=principal.user_id,
+            reviewer_org_id=principal.organization_id,authority_ref=grant.authority_ref,
+            content_hash=binding.content_hash,outcome_digest=digest,note=p.note.strip(),
+            recorded_at=datetime.now(timezone.utc)))
+        outcome.state="DOCUMENTED"
+        db.commit()
+        return {"outcome_id":outcome_id,"state":"DOCUMENTED","outcome_digest":digest,
+                "physical_outcome_verified":False,"payable":False}

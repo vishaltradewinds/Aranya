@@ -7,6 +7,7 @@ from .auth import Principal
 from .commercial_identity import require_active_permission
 from .db import SessionLocal, HandoverRecord, SettlementRecord, CommercialHandoverScope
 from .commercial_work_authority import scoped_task, active_party, recipient_handover
+from .commercial_task_evidence import outcome_evidence
 
 router=APIRouter(prefix="/api/v1/transactions",tags=["transactions"])
 class HandoverIn(BaseModel):
@@ -34,8 +35,7 @@ def create_handover(task_id:str,p:HandoverIn,principal:Principal=require_active_
         if p.to_party==principal.user_id:
             raise HTTPException(409,"Independent counterparty required")
         active_party(db,p.to_party,principal.organization_id,"transaction:accept")
-        if t.evidence_required or p.evidence_id is not None:
-            raise HTTPException(409,"Task evidence binding not yet qualified")
+        outcome_evidence(db,t,p.evidence_id,principal)
         if db.query(CommercialHandoverScope).filter_by(task_id=task_id).first() is not None:
             raise HTTPException(409,"Handover already exists")
         h=HandoverRecord(id=f"ARH-{uuid4().hex[:12].upper()}",task_id=task_id,from_party=principal.user_id,to_party=p.to_party,quantity=p.quantity,unit=p.unit,evidence_id=p.evidence_id,state="PENDING_ACCEPTANCE",accepted_by=None,accepted_at=None,notes=p.notes,created_at=datetime.now(timezone.utc))
