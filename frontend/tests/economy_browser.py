@@ -30,6 +30,7 @@ import json
 from app.auth import Principal,Role,issue_token
 actors={'owner':('commercial-native-owner','commercial-native-a',Role.PRODUCER),
         'foreign':('commercial-native-foreign','commercial-native-b',Role.PRODUCER),
+        'receiver':('commercial-native-receiver','commercial-native-a',Role.PRODUCER),
         'reviewer':('commercial-native-reviewer','commercial-native-b',Role.COMPLIANCE),
         'same':('commercial-native-same','commercial-native-a',Role.COMPLIANCE)}
 with engine.connect() as c:
@@ -40,7 +41,7 @@ with engine.connect() as c:
 print(json.dumps({name:issue_token(Principal(user,org,role),expires_minutes=10) for name,(user,org,role) in actors.items()}))
 """)
     result=json.loads(result)
-    require(set(result)=={"owner","foreign","reviewer","same"},"Wrong fixture tokens")
+    require(set(result)=={"owner","foreign","receiver","reviewer","same"},"Wrong fixture tokens")
     return result
 
 def require(ok,message):
@@ -142,6 +143,59 @@ def fill_review(page):
     page.get_by_role("checkbox",name="I examined every submitted evidence object",exact=False).check()
     expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_be_enabled()
 
+def committed_handover(task,handover,evidence,digest):
+    result=lab_python(GUARD+"""
+import sys,json
+from app.commercial_task_evidence import canonical_digest
+t,h,e,d=sys.argv[1:]
+with engine.connect() as c:
+    identity(c)
+    r=c.execute(text('''SELECT h.state,h.accepted_by,h.accepted_at,h.quantity,h.unit,h.notes,
+        t.state AS task_state,s.sender_id,s.recipient_id,s.organization_id,s.task_id,
+        p.packet,p.packet_digest,a.packet_digest AS acknowledgement_digest,a.note,a.recipient_id AS acknowledged_by
+        FROM handovers h JOIN work_tasks t ON t.id=h.task_id
+        JOIN commercial_handover_scope s ON s.handover_id=h.id
+        JOIN commercial_handover_packets p ON p.handover_id=h.id
+        JOIN commercial_handover_acknowledgements a ON a.handover_id=h.id WHERE h.id=:h'''),{'h':h}).mappings().one()
+    result=(r['task_id']==t and r['sender_id']=='commercial-native-owner'
+        and r['recipient_id']==r['accepted_by']==r['acknowledged_by']=='commercial-native-receiver'
+        and r['organization_id']=='commercial-native-a' and r['state']=='ACCEPTED' and r['accepted_at'] is not None
+        and r['task_state']=='EVIDENCE_PENDING' and r['quantity']==2 and r['unit']=='kg'
+        and r['notes']=='Synthetic browser proposal' and r['note']=='Synthetic browser acknowledgement'
+        and canonical_digest(r['packet'])==r['packet_digest']==r['acknowledgement_digest']==d
+        and len(r['packet']['evidence']['items'])==1 and r['packet']['evidence']['items'][0]['id']==e
+        and c.execute(text("SELECT count(*) FROM settlements WHERE task_id=:t"),{'t':t}).scalar_one()==0)
+    print(json.dumps(result))
+""",task,handover,evidence,digest)
+    require(json.loads(result) is True,"Committed handover mismatch")
+
+def inspect_handover(page,handover):
+    path=API+"/api/v1/transactions/handovers/"+handover+"/packet"
+    with page.expect_response(lambda r:r.url==path and r.request.method=="GET") as response:
+        page.get_by_role("button",name="Inspect handover packet",exact=True).click()
+    require(response.value.status==200,"Handover inspection denied")
+    packet=response.value.json()
+    expect(page.get_by_text("Exact packet digest: "+packet["packet_digest"],exact=True)).to_be_visible()
+    return packet
+
+def download_handover(page,evidence):
+    with page.expect_download() as event:
+        page.get_by_role("button",name="Verify and download handover evidence",exact=True).click()
+    download=event.value
+    require(download.suggested_filename==evidence+".bin" and download.path().read_bytes()==PHOTO,"Handover bytes changed")
+    download.delete()
+    expect(page.get_by_role("button",name="Download handover evidence again",exact=True)).to_be_visible()
+
+def confirm_handover(page):
+    page.get_by_label("Handover acknowledgement note").fill("Synthetic browser acknowledgement")
+    page.get_by_role("checkbox",name="I examined the exact terms",exact=False).check()
+    expect(page.get_by_role("button",name="Acknowledge exact handover",exact=True)).to_be_enabled()
+
+def recipient_mode(page,token,handover):
+    connect(page,token)
+    page.get_by_role("button",name="Receive handover",exact=True).click()
+    page.get_by_label("Handover identifier").fill(handover)
+
 def connect(page,token):
     page.get_by_label("Commercial access token").fill(token)
     page.get_by_role("button",name="Connect",exact=True).click()
@@ -154,6 +208,8 @@ def disconnected(page):
     expect(page.get_by_label("Task photo")).to_have_count(0)
     expect(page.get_by_label("Review task identifier")).to_have_count(0)
     expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0)
+    expect(page.get_by_label("Handover identifier")).to_have_count(0)
+    expect(page.get_by_text("Handover receipt recorded",exact=True)).to_have_count(0)
 
 def main():
     auth=tokens()
@@ -315,6 +371,79 @@ def main():
             expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible()
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page);checks+=2
+            stage="handover proposal on separate task"
+            connect(page,auth["owner"])
+            page.get_by_label("Existing journey identifier").fill(journey)
+            page.get_by_role("button",name="Open journey",exact=True).click()
+            page.get_by_label("Task title").fill("Synthetic browser handover task")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks" and r.request.method=="POST") as response:
+                page.get_by_role("button",name="Create photo-evidence task").click()
+            require(response.value.status==201,"Handover task creation failed")
+            ht=response.value.json()["id"]
+            page.get_by_role("button",name="Accept work",exact=True).click()
+            page.get_by_role("button",name="Start work",exact=True).click()
+            page.get_by_label("Task photo",exact=True).set_input_files({"name":"synthetic.png","mimeType":"image/png","buffer":PHOTO})
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+ht+"/evidence?evidence_type=PHOTO") as response:
+                page.get_by_role("button",name="Upload to this task",exact=True).click()
+            require(response.value.status==201,"Handover photo upload failed")
+            he=response.value.json()["id"]
+            page.get_by_label("Handover recipient identifier").fill("commercial-native-owner")
+            page.get_by_label("Handover quantity").fill("2")
+            page.get_by_label("Handover unit").fill("kg")
+            page.get_by_label("Handover proposal note").fill("Synthetic browser proposal")
+            expect(page.get_by_role("button",name="Submit handover proposal",exact=True)).to_be_disabled();checks+=1
+            page.get_by_label("Handover recipient identifier").fill("commercial-native-receiver")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/transactions/tasks/"+ht+"/handover" and r.request.method=="POST") as response:
+                page.get_by_role("button",name="Submit handover proposal",exact=True).click()
+            require(response.value.status==201,"Handover proposal failed")
+            proposal=response.value.json();hid=proposal["id"];hd=proposal["packet_digest"]
+            require(proposal["state"]=="PENDING_ACCEPTANCE" and proposal["task_id"]==ht and re.fullmatch(r"[a-f0-9]{64}",hd),"Unexpected proposal")
+            expect(page.get_by_text("Handover proposed: "+hid,exact=True)).to_be_visible();checks+=2
+            stage="sender and foreign recipient denial"
+            page.get_by_role("button",name="Receive handover",exact=True).click()
+            page.get_by_label("Handover identifier").fill(hid)
+            page.get_by_role("button",name="Inspect handover packet",exact=True).click()
+            expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page);checks+=1
+            recipient_mode(page,auth["foreign"],hid)
+            page.get_by_role("button",name="Inspect handover packet",exact=True).click()
+            expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Disconnect and clear workspace").click();checks+=1
+            stage="authorized handover inspection"
+            recipient_mode(page,auth["receiver"],hid)
+            packet=inspect_handover(page,hid)
+            require(packet["packet_digest"]==hd and packet["packet"]["quantity"]==2 and packet["packet"]["unit"]=="kg"
+                and packet["packet"]["evidence"]["items"]==[{"id":he,"type":"PHOTO","sha256":sha,"bytes":len(PHOTO)}],"Handover packet mismatch")
+            expect(page.get_by_role("button",name="Acknowledge exact handover",exact=True)).to_be_disabled()
+            expect(page.get_by_role("checkbox")).to_be_disabled();checks+=2
+            download_handover(page,he);confirm_handover(page);checks+=2
+            stage="sender revoked after inspection"
+            set_owner_active(False)
+            try:
+                page.get_by_role("button",name="Acknowledge exact handover",exact=True).click()
+                expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
+                expect(page.get_by_role("button",name="Acknowledge exact handover",exact=True)).to_have_count(0)
+                expect(page.get_by_text("Handover receipt recorded",exact=True)).to_have_count(0);checks+=2
+            finally:set_owner_active(True)
+            stage="exact handover acknowledgement"
+            inspect_handover(page,hid);download_handover(page,he);confirm_handover(page)
+            with page.expect_response(lambda r:r.url==API+"/api/v1/transactions/handovers/"+hid+"/accept" and r.request.method=="POST") as response:
+                page.get_by_role("button",name="Acknowledge exact handover",exact=True).click()
+            require(response.value.status==200 and response.value.json()["state"]=="ACCEPTED","Handover acknowledgement failed")
+            expect(page.get_by_text("Handover receipt recorded",exact=True)).to_be_visible()
+            expect(page.get_by_text("Historical acknowledgement only · Not payable",exact=True)).to_be_visible()
+            committed_handover(ht,hid,he,hd);checks+=3
+            stage="historical receipt with sender revoked"
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            recipient_mode(page,auth["receiver"],hid)
+            set_owner_active(False)
+            try:
+                page.get_by_role("button",name="Recover handover receipt",exact=True).click()
+                expect(page.get_by_text("Handover receipt recorded",exact=True)).to_be_visible();checks+=1
+            finally:set_owner_active(True)
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page);checks+=1
         except Exception:
             # Do not propagate Playwright diagnostics that may include form values.
             raise RuntimeError("Economy browser qualification failed at "+stage) from None
@@ -323,6 +452,7 @@ def main():
     print(json.dumps({"commercial_browser_checks":checks,"mobile_viewport":True,
         "committed_task_evidence":True,"current_identity_revocation":True,
         "independent_documentary_review":True,"review_grant_revocation":True,"historical_receipt_recovery":True,
+        "handover_browser_receipt":True,"handover_sender_revocation":True,
         "production_sign_in":False,"production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
