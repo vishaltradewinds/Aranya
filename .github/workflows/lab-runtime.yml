@@ -157,6 +157,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
       - name: Restricted relying-party and source revocation authority
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
+      - name: Independently attested restricted source receipt execution
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web

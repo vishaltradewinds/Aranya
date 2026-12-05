@@ -22,15 +22,15 @@ FN="public.aranya_probe_lock_source_context"
 
 # Each view exposes only the one registered event's exact canonical records.
 VIEWS={
-    "handovers":f"SELECT h.* FROM public.handovers h JOIN {EVENT} e ON e.handover_id=h.id",
-    "commercial_handover_scope":f"SELECT s.* FROM public.commercial_handover_scope s JOIN {EVENT} e ON e.handover_id=s.handover_id",
-    "commercial_handover_packets":f"SELECT p.* FROM public.commercial_handover_packets p JOIN {EVENT} e ON e.handover_id=p.handover_id",
-    "commercial_handover_acknowledgements":f"SELECT a.* FROM public.commercial_handover_acknowledgements a JOIN {EVENT} e ON e.handover_id=a.handover_id",
-    "work_tasks":f"SELECT t.* FROM public.work_tasks t JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
-    "journeys":f"SELECT j.* FROM public.journeys j JOIN public.work_tasks t ON t.journey_id=j.id JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
-    "commercial_journey_scope":f"SELECT s.* FROM public.commercial_journey_scope s JOIN public.work_tasks t ON t.journey_id=s.journey_id JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
-    "commercial_task_evidence":f"SELECT v.* FROM public.commercial_task_evidence v JOIN {EVENT} e ON e.evidence_id=v.evidence_id",
-    "evidence_objects":f"SELECT v.* FROM public.evidence_objects v JOIN {EVENT} e ON e.evidence_id=v.id",
+    "handovers":f"SELECT h.id,h.task_id,h.from_party,h.to_party,h.quantity,h.unit,h.notes,h.evidence_id,h.state,h.accepted_by FROM public.handovers h JOIN {EVENT} e ON e.handover_id=h.id",
+    "commercial_handover_scope":f"SELECT s.handover_id,s.task_id,s.organization_id,s.journey_id,s.sender_id,s.recipient_id FROM public.commercial_handover_scope s JOIN {EVENT} e ON e.handover_id=s.handover_id",
+    "commercial_handover_packets":f"SELECT p.handover_id,p.packet,p.packet_digest FROM public.commercial_handover_packets p JOIN {EVENT} e ON e.handover_id=p.handover_id",
+    "commercial_handover_acknowledgements":f"SELECT a.handover_id,a.recipient_id,a.packet_digest,a.note FROM public.commercial_handover_acknowledgements a JOIN {EVENT} e ON e.handover_id=a.handover_id",
+    "work_tasks":f"SELECT t.id,t.journey_id,t.evidence_required,t.state FROM public.work_tasks t JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
+    "journeys":f"SELECT j.id,j.stakeholder_id FROM public.journeys j JOIN public.work_tasks t ON t.journey_id=j.id JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
+    "commercial_journey_scope":f"SELECT s.journey_id,s.owner_id,s.organization_id FROM public.commercial_journey_scope s JOIN public.work_tasks t ON t.journey_id=s.journey_id JOIN public.handovers h ON h.task_id=t.id JOIN {EVENT} e ON e.handover_id=h.id",
+    "commercial_task_evidence":f"SELECT v.evidence_id,v.task_id,v.owner_id,v.organization_id,v.evidence_type,v.content_hash,v.payload FROM public.commercial_task_evidence v JOIN {EVENT} e ON e.evidence_id=v.evidence_id",
+    "evidence_objects":f"SELECT v.id,v.entity_id,v.captured_by,v.evidence_type,v.content_hash,v.size_bytes,v.storage_status FROM public.evidence_objects v JOIN {EVENT} e ON e.evidence_id=v.id",
 }
 
 def roles(owner,passwords):
