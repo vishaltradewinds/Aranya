@@ -18,6 +18,9 @@ type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
 type ReviewItem = {id:string;type:string;sha256:string;bytes:number}
 type Review = {outcome_id:string;task_id:string;state:string;outcome_type:string;notes:string|null;expected_digest:string;manifest_digest:string;manifest:{version:number;task_id:string;items:ReviewItem[];required_types:string[]}|null}
 type Receipt = {kind:string;receipt_state:string;outcome_id:string;task_id:string;reviewer_id:string;reviewer_org_id:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean;note:string;recorded_at:string}
+type HandoverProposal = {id:string;task_id:string;from_party:string;to_party:string;quantity:number|null;unit:string|null;state:string;packet_digest:string}
+type HandoverPacket = {state:string;packet_digest:string;packet:{version:number;handover_id:string;task_id:string;journey_id:string;organization_id:string;sender_id:string;recipient_id:string;quantity:number|null;unit:string|null;notes:string|null;evidence:{version:number;task_id:string;organization_id:string;owner_id:string;items:ReviewItem[];required_types:string[]}}}
+type HandoverReceipt = {kind:string;receipt_state:string;handover_id:string;task_id:string;recipient_id:string;packet_digest:string;note:string|null;recorded_at:string;current_evidence_verified:boolean;physical_outcome_verified:boolean;payable:boolean}
 type Advisory = {advisory_only:boolean;ai:{reply?:string;available?:boolean};journey:{key:string;next_action:string;questions:string[]}}
 class RequestError extends Error {
   constructor(readonly status:number){super("Request denied or unavailable (HTTP "+status+")")}
@@ -52,6 +55,101 @@ function validReview(r:Review,t:string,o:string){
       ["PHOTO","DOCUMENT","NOTE","MEASUREMENT"].includes(i.type)&&isDigest(i.sha256)&&Number.isInteger(i.bytes)&&i.bytes>0&&i.bytes<=1048576)&&
     Array.isArray(m.required_types)&&m.required_types.every(t=>m.items.some(i=>i.type===t))
 }
+async function verifyAndDownload(token:string,path:string,item:ReviewItem,signal:AbortSignal){
+  const response=await request(token,path,signal)
+  const bytes=await response.arrayBuffer()
+  if(bytes.byteLength!==item.bytes||bytes.byteLength>1048576)throw new Error("Evidence length mismatch")
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("")
+  if(hash!==item.sha256||signal.aborted)throw new Error("Evidence hash mismatch")
+  const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}))
+  try{const a=document.createElement("a");a.href=url;a.download=item.id+".bin";a.click()}finally{URL.revokeObjectURL(url)}
+}
+function validHandover(r:HandoverPacket,id:string,identity:Identity){
+  const p=r.packet,m=p?.evidence
+  return ["PENDING_ACCEPTANCE","ACCEPTED"].includes(r.state)&&isDigest(r.packet_digest)&&
+    p?.version===1&&p.handover_id===id&&validId(p.task_id,"ART")&&validId(p.journey_id,"ARJ")&&
+    p.organization_id===identity.organization_id&&p.recipient_id===identity.user_id&&
+    typeof p.sender_id==="string"&&p.sender_id!==identity.user_id&&p.sender_id.length>0&&
+    (p.quantity===null||typeof p.quantity==="number"&&Number.isFinite(p.quantity)&&p.quantity>0)&&
+    (p.unit===null||typeof p.unit==="string")&&(p.notes===null||typeof p.notes==="string")&&
+    m?.version===2&&m.task_id===p.task_id&&m.organization_id===p.organization_id&&m.owner_id===p.sender_id&&
+    Array.isArray(m.items)&&m.items.length>=1&&m.items.length<=8&&new Set(m.items.map(i=>i.id)).size===m.items.length&&
+    m.items.every(i=>validId(i.id,"AREO")&&["PHOTO","DOCUMENT","NOTE","MEASUREMENT"].includes(i.type)&&
+      isDigest(i.sha256)&&Number.isInteger(i.bytes)&&i.bytes>0&&i.bytes<=1048576)&&
+    Array.isArray(m.required_types)&&m.required_types.every(t=>m.items.some(i=>i.type===t))
+}
+function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
+  const [id,setId]=useState("")
+  const [packet,setPacket]=useState<HandoverPacket|null>(null)
+  const [verified,setVerified]=useState<string[]>([])
+  const [note,setNote]=useState("")
+  const [confirmed,setConfirmed]=useState(false)
+  const [receipt,setReceipt]=useState<HandoverReceipt|null>(null)
+  const [message,setMessage]=useState("")
+  const [busy,setBusy]=useState(false)
+  const pending=useRef<AbortController|null>(null)
+  useEffect(()=>()=>pending.current?.abort(),[])
+  function clear(){setPacket(null);setVerified([]);setNote("");setConfirmed(false);setReceipt(null)}
+  async function perform(fn:(signal:AbortSignal)=>Promise<void>,mutation=false){
+    if(pending.current)return
+    const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
+    try{await fn(controller.signal)}
+    catch(error){
+      if(controller.signal.aborted)return
+      if(error instanceof RequestError&&(error.status===401||error.status===403)){disconnect();return}
+      clear()
+      setMessage(error instanceof RequestError&&error.status<500?error.message:
+        mutation?"Acknowledgement not confirmed. Recover the historical receipt before another submission.":"Handover unavailable. Reload the exact packet.")
+    }finally{if(!controller.signal.aborted){pending.current=null;setBusy(false)}}
+  }
+  const base="/api/v1/transactions/handovers/"+idPath(id)
+  async function recover(signal:AbortSignal,expected?:string){
+    const r=await call<HandoverReceipt>(session.token,base+"/receipt",signal)
+    if(r.kind!=="handover_acknowledgement"||r.receipt_state!=="RECORDED"||r.handover_id!==id||
+      r.recipient_id!==session.identity.user_id||!validId(r.task_id,"ART")||!isDigest(r.packet_digest)||
+      (expected!==undefined&&expected!==r.packet_digest)||r.current_evidence_verified!==false||
+      r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected receipt")
+    setReceipt(r)
+  }
+  return <div className="walk-panel" aria-label="Handover recipient workspace">
+    <div className="walk-label">EVIDENCE-BOUND HANDOVER RECIPIENT</div>
+    <p>{session.identity.user_id} · {session.identity.organization_id} · {session.identity.role}</p>
+    <button className="economy-action" onClick={disconnect}>Disconnect and clear workspace</button>
+    <p>Only the exact authorized recipient may inspect and acknowledge a proposal. No payment, physical certification or cross-organization transfer is authorized here.</p>
+    <div className="ask-row"><input aria-label="Handover identifier" value={id} disabled={busy} onChange={e=>{clear();setId(e.target.value.trim())}}/>
+      <button disabled={busy||!validId(id,"ARH")} onClick={()=>void perform(async signal=>{
+        clear();const r=await call<HandoverPacket>(session.token,base+"/packet",signal)
+        if(!validHandover(r,id,session.identity))throw new Error("Invalid packet")
+        setPacket(r)
+      })}>Inspect handover packet</button></div>
+    <button className="economy-action" disabled={busy||!validId(id,"ARH")} onClick={()=>void perform(async signal=>{clear();await recover(signal)})}>Recover handover receipt</button>
+    {packet&&<div className="journey-card">
+      <b>{packet.state} · {packet.packet.handover_id}</b><span>Task: {packet.packet.task_id}</span>
+      <span>Sender: {packet.packet.sender_id}</span><span>Recipient: {packet.packet.recipient_id}</span>
+      <span>Quantity: {packet.packet.quantity??"Not specified"} {packet.packet.unit??""}</span>
+      <span>Proposal notes: {packet.packet.notes??"None"}</span><span>Exact packet digest: {packet.packet_digest}</span>
+      {packet.packet.evidence.items.map(item=><div key={item.id}>
+        <span>{item.type} · {item.id} · {item.bytes} bytes · SHA-256 {item.sha256}</span>
+        <button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{
+          await verifyAndDownload(session.token,base+"/packet/evidence/"+idPath(item.id),item,signal)
+          setVerified(previous=>Array.from(new Set([...previous,item.id])))
+        })}>{verified.includes(item.id)?"Download handover evidence again":"Verify and download handover evidence"}</button>
+      </div>)}
+      {packet.state==="PENDING_ACCEPTANCE"&&<>
+        <label>Handover acknowledgement note<textarea aria-label="Handover acknowledgement note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
+        <label><input type="checkbox" checked={confirmed} disabled={busy||verified.length!==packet.packet.evidence.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined the exact terms and all evidence objects. I acknowledge the handover only.</label>
+        <button className="economy-action" disabled={busy||!confirmed||!note.trim()||verified.length!==packet.packet.evidence.items.length} onClick={()=>void perform(async signal=>{
+          const r=await call<{id:string;state:string;accepted_by:string;accepted_at:string}>(session.token,base+"/accept",signal,{expected_digest:packet.packet_digest,notes:note.trim()})
+          if(r.id!==id||r.state!=="ACCEPTED"||r.accepted_by!==session.identity.user_id||!r.accepted_at)throw new Error("Unexpected acknowledgement")
+          const digest=packet.packet_digest;clear();await recover(signal,digest)
+        },true)}>Acknowledge exact handover</button>
+      </>}
+    </div>}
+    {receipt&&<div className="journey-card"><b>Handover receipt recorded</b><span>{receipt.handover_id} · {receipt.recorded_at}</span><span>{receipt.note}</span><span>Digest: {receipt.packet_digest}</span><strong>Historical acknowledgement only · Not payable</strong></div>}
+    <p role="status">{busy?"Request in progress":message}</p>
+  </div>
+}
+
 function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
   const [task,setTask]=useState("")
   const [outcome,setOutcome]=useState("")
@@ -105,13 +203,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
       {packet.manifest!.items.map(item=><div key={item.id}>
         <span>{item.type} · {item.id} · {item.bytes} bytes · SHA-256 {item.sha256}</span>
         <button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{
-          const response=await request(session.token,"/api/v1/work/tasks/"+idPath(task)+"/evidence/"+idPath(item.id),signal)
-          const bytes=await response.arrayBuffer()
-          if(bytes.byteLength!==item.bytes)throw new Error("Evidence length mismatch")
-          const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("")
-          if(hash!==item.sha256||signal.aborted)throw new Error("Evidence hash mismatch")
-          const url=URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}))
-          const a=document.createElement("a");a.href=url;a.download=item.id+".bin";a.click();URL.revokeObjectURL(url)
+          await verifyAndDownload(session.token,"/api/v1/work/tasks/"+idPath(task)+"/evidence/"+idPath(item.id),item,signal)
           setVerified(previous=>Array.from(new Set([...previous,item.id])))
         })}>{verified.includes(item.id)?"Download again":"Verify bytes and download"}</button>
       </div>)}
@@ -143,6 +235,12 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [file,setFile]=useState<File|null>(null)
   const [claim,setClaim]=useState<Claim|null>(null)
   const [claimNote,setClaimNote]=useState("")
+  const [recipient,setRecipient]=useState("")
+  const [quantity,setQuantity]=useState("")
+  const [unit,setUnit]=useState("")
+  const [handoverNote,setHandoverNote]=useState("")
+  const [proposal,setProposal]=useState<HandoverProposal|null>(null)
+  function clearProposal(){setRecipient("");setQuantity("");setUnit("");setHandoverNote("");setProposal(null)}
   const [message,setMessage]=useState("")
   const [busy,setBusy]=useState(false)
   const [listening,setListening]=useState(false)
@@ -163,11 +261,11 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   function setJourneyRecord(j:Journey){
     if(!validId(j.id,"ARJ")||j.stakeholder_id!==undefined&&j.stakeholder_id!==session.identity.user_id)throw new Error("Unexpected journey")
-    setJourney(j);setJourneyId(j.id);setTask(null);setTaskId("");setEvidence(null);setFile(null);setClaim(null);setClaimNote("")
+    setJourney(j);setJourneyId(j.id);setTask(null);setTaskId("");setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
   }
   function setTaskRecord(t:Task){
     if(!journey||!validId(t.id,"ART")||t.journey_id!==journey.id)throw new Error("Unexpected task")
-    setTask(t);setTaskId(t.id);setEvidence(null);setFile(null);setClaim(null);setClaimNote("")
+    setTask(t);setTaskId(t.id);setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
   }
   function speak(){
     const Speech=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition
@@ -228,7 +326,26 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
           },true)}>Submit outcome claim</button>
         </>}
         {claim&&<div className="journey-card"><b>Outcome claimed: {claim.id}</b><span>Manifest digest: {claim.manifest_digest}</span><span>Provide the task and outcome identifiers through an authorized independent review assignment. No payment or physical verification.</span></div>}
+        {evidence&&task.evidence_required.length===1&&task.evidence_required[0]==="PHOTO"&&<div className="journey-card">
+          <b>Propose evidence-bound handover</b>
+          <p>Only an eligible active counterparty within your organization can receive the proposal.</p>
+          <label>Recipient identifier<input aria-label="Handover recipient identifier" maxLength={100} value={recipient} disabled={busy} onChange={e=>setRecipient(e.target.value)}/></label>
+          <label>Quantity (optional)<input aria-label="Handover quantity" type="number" min="0" step="any" value={quantity} disabled={busy} onChange={e=>setQuantity(e.target.value)}/></label>
+          <label>Unit (optional)<input aria-label="Handover unit" maxLength={40} value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}/></label>
+          <label>Proposal note<textarea aria-label="Handover proposal note" maxLength={1000} value={handoverNote} disabled={busy} onChange={e=>setHandoverNote(e.target.value)}/></label>
+          <button className="economy-action" disabled={busy||!recipient.trim()||recipient.trim()===session.identity.user_id||!handoverNote.trim()||
+            (quantity!==""&&(!Number.isFinite(Number(quantity))||Number(quantity)<=0||!unit.trim()))||
+            (quantity===""&&!!unit.trim())} onClick={()=>void perform(async signal=>{
+              const to=recipient.trim(),qty=quantity===""?null:Number(quantity),u=unit.trim()||null
+              const h=await call<HandoverProposal>(session.token,"/api/v1/transactions/tasks/"+idPath(task.id)+"/handover",signal,
+                {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:[evidence.id]})
+              if(!validId(h.id,"ARH")||h.task_id!==task.id||h.from_party!==session.identity.user_id||h.to_party!==to||
+                h.quantity!==qty||h.unit!==u||h.state!=="PENDING_ACCEPTANCE"||!isDigest(h.packet_digest))throw new Error("Unexpected proposal")
+              setProposal(h);setTask({...task,state:"HANDOVER_PENDING"});setFile(null)
+            },true)}>Submit handover proposal</button>
+        </div>}
         </>}
+        {proposal&&<div className="journey-card"><b>Handover proposed: {proposal.id}</b><span>Recipient: {proposal.to_party}</span><span>Packet digest: {proposal.packet_digest}</span><span>Share the identifier with the authorized recipient. Acknowledgement is pending; no settlement.</span></div>}
       </div>}
     </div>}
     <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}</div>
@@ -238,11 +355,12 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
 export default function EconomyHome(){
   const [token,setToken]=useState("")
   const [session,setSession]=useState<Session|null>(null)
+  const [mode,setMode]=useState<"work"|"handover">("work")
   const [message,setMessage]=useState("")
   const [busy,setBusy]=useState(false)
   const pending=useRef<AbortController|null>(null)
   useEffect(()=>()=>pending.current?.abort(),[])
-  function disconnect(){pending.current?.abort();pending.current=null;setSession(null);setToken("");setBusy(false);setMessage("Disconnected. Workspace data cleared.")}
+  function disconnect(){pending.current?.abort();pending.current=null;setSession(null);setMode("work");setToken("");setBusy(false);setMessage("Disconnected. Workspace data cleared.")}
   async function connect(){
     if(pending.current||!token.trim())return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
@@ -256,7 +374,13 @@ export default function EconomyHome(){
   return <main className="aranya-shell" data-economy-session={session?"connected":"disconnected"}><section className="aranya-world">
     <div className="topline"><span>ARANYA</span><span className="status">Pilot workspace · production HOLD</span></div>
     <div className="welcome"><p className="kicker">ARANYA / NATURE-BASED ECONOMY</p><a className="domain-back" href="/">All ARANYA workspaces</a><h1>Jungle se baat karo.</h1><p>Apni baat apne tareeke se batao. Real work, evidence and authorized decisions.</p></div>
-    {session?(session.identity.role==="COMPLIANCE"?<DocumentaryWorkspace session={session} disconnect={disconnect}/>:<EconomyWorkspace session={session} disconnect={disconnect}/>):<form className="walk-panel" onSubmit={e=>{e.preventDefault();void connect()}}>
+    {session?<>{session.identity.role==="COMPLIANCE"?<DocumentaryWorkspace session={session} disconnect={disconnect}/>:<>
+      <div className="walk-panel" aria-label="Commercial workspace selection">
+        <div className="walk-actions"><button aria-pressed={mode==="work"} onClick={()=>setMode("work")}>Work and proposals</button><button aria-pressed={mode==="handover"} onClick={()=>setMode("handover")}>Receive handover</button></div>
+        <p>Changing workspace clears unsaved inputs. Recorded identifiers remain in the authoritative database.</p>
+      </div>
+      {mode==="work"?<EconomyWorkspace session={session} disconnect={disconnect}/>:<HandoverWorkspace session={session} disconnect={disconnect}/>}
+    </>}</>:<form className="walk-panel" onSubmit={e=>{e.preventDefault();void connect()}}>
       <div className="walk-label">AUTHORIZED ACCESS</div><p>Use a token provided by an authorized operator. Tokens remain in page memory only.</p>
       <div className="ask-row"><input aria-label="Commercial access token" type="password" autoComplete="off" maxLength={8192} value={token} disabled={busy} onChange={e=>setToken(e.target.value)}/><button disabled={busy||!token.trim()}>Connect</button></div>
       <p role="status">{message}</p><p>Offline synchronization is not qualified. Existing local drafts are not opened or transmitted.</p>
