@@ -649,6 +649,78 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-image.txt
           echo 'WOLFI_NATIVE_TARGETED_ACCEPTANCE_PASSED (synthetic; no release authority)'
+      - name: Exact scanned Wolfi API with separate TLS MQTT client and broker harness
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-qualification/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          export COMPOSE_PROJECT_NAME=aranya-wolfi-mqtt-ci
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-mqtt.XXXXXX")
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          # Test-only client/broker image, never the API server or a release candidate.
+          # Reuse the existing locked Debian build and MQTT acceptance dependencies.
+          docker build -t aranya-wolfi-mqtt-client-fixture .
+          docker build -t aranya-wolfi-mqtt-broker-fixture -f - . <<'DOCKERFILE'
+          FROM aranya-wolfi-mqtt-client-fixture
+          USER 0
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          echo "::add-mask::$DATABASE_URL"
+          # The harness shares only the disposable network namespace so existing
+          # loopback MQTT and HTTP tests can be reused without modifying the API image.
+          # No mounted API filesystem, daemon socket or production credentials.
+          docker run --rm --network "container:$cid" --user 0 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python aranya-wolfi-mqtt-broker-fixture -m app.lab_demo --mqtt \
+            | tee wolfi-qualification/native-mqtt.txt
+          grep -Fq 'Native TLS MQTT authentication and write ACL probes: 4/4 passed' wolfi-qualification/native-mqtt.txt
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
+          echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
       - name: Bind and retain diagnostic evidence
         if: always()
         run: |
