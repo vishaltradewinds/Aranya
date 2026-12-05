@@ -147,6 +147,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_review_probe
       - name: Restricted handover receipt execution and dedicated definer
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_write_probe
+      - name: Actual restricted handover acknowledgement HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_handover_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
