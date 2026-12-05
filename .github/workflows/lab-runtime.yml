@@ -141,6 +141,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
       - name: Real HTTP actor-bound commercial task write mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
+      - name: Restricted documentary review receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_review_write_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
