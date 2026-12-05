@@ -8,10 +8,9 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 
-from .auth import Principal, current_principal
+from .auth import Principal
+from .commercial_identity import active_commercial_principal
 from .ai_gateway import interpret
 from .intent import understand
 
@@ -34,24 +33,6 @@ class UnderstandRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=4000)
     context: IntentContext = Field(default_factory=IntentContext)
-
-
-def active_commercial_principal(principal: Principal = Depends(current_principal)) -> Principal:
-    # Use the current authoritative identity record, not only the JWT claims.
-    from .db import engine
-    try:
-        with engine.connect() as connection:
-            row = connection.execute(text("""
-                SELECT 1 FROM users u JOIN organizations o ON o.id=u.organization_id
-                WHERE u.id=:user AND u.organization_id=:org AND u.role=:role
-                  AND u.active=true AND o.org_type <> 'FOREST_DEPARTMENT'
-            """), {"user": principal.user_id, "org": principal.organization_id,
-                   "role": principal.role.value}).first()
-    except SQLAlchemyError:
-        raise HTTPException(503, "Identity validation unavailable") from None
-    if row is None:
-        raise HTTPException(403, "Current commercial identity required")
-    return principal
 
 
 def _rate_limit(principal: Principal) -> None:

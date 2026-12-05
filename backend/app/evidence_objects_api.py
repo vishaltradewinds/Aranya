@@ -5,7 +5,8 @@ import boto3
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, File, HTTPException, UploadFile, Query
-from .auth import Principal, require_permission
+from .auth import Principal
+from .commercial_identity import require_active_permission
 from .db import SessionLocal, EvidenceObjectRecord, EvidenceRecord
 
 router=APIRouter(prefix="/api/v1/evidence-objects",tags=["evidence-objects"])
@@ -24,7 +25,7 @@ def store_object(key:str,data:bytes,content_type:str|None):
     return f"s3://{S3_BUCKET}/{key}", "STORED"
 
 @router.post("",status_code=201)
-async def upload_evidence(entity_id:str,evidence_type:str,file:UploadFile=File(...),principal:Principal=require_permission("evidence:create")):
+async def upload_evidence(entity_id:str,evidence_type:str,file:UploadFile=File(...),principal:Principal=require_active_permission("evidence:create")):
     data=await file.read(MAX_BYTES+1)
     if len(data)>MAX_BYTES: raise HTTPException(413,"Evidence object exceeds 10MB limit")
     digest=hashlib.sha256(data).hexdigest()
@@ -40,7 +41,7 @@ async def upload_evidence(entity_id:str,evidence_type:str,file:UploadFile=File(.
         return {"id":object_id,"entity_id":entity_id,"evidence_type":evidence_type,"object_uri":object_uri,"content_hash":digest,"mime_type":file.content_type,"size_bytes":len(data),"storage_status":storage_status}
 
 @router.get("/{object_id}")
-def get_evidence_object(object_id:str,principal:Principal=require_permission("lot:read")):
+def get_evidence_object(object_id:str,principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
         o=db.get(EvidenceObjectRecord,object_id)
         if not o: raise HTTPException(404,"Evidence object not found")

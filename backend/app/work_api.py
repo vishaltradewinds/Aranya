@@ -4,7 +4,8 @@ from uuid import uuid4
 from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from .auth import Principal, require_permission
+from .auth import Principal
+from .commercial_identity import require_active_permission
 from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord
 
 router=APIRouter(prefix="/api/v1/work",tags=["work"])
@@ -29,7 +30,7 @@ def task_view(t):
     return {"id":t.id,"journey_id":t.journey_id,"network_id":t.network_id,"assigned_to":t.assigned_to,"task_type":t.task_type,"title":t.title,"state":t.state,"quantity":t.quantity,"unit":t.unit,"location":t.location,"due_at":t.due_at,"evidence_required":t.evidence_required or [],"created_at":t.created_at,"updated_at":t.updated_at}
 
 @router.post("/tasks",status_code=201)
-def create_task(p:TaskIn,principal:Principal=require_permission("work:create")):
+def create_task(p:TaskIn,principal:Principal=require_active_permission("work:create")):
     with SessionLocal() as db:
         j=db.get(JourneyRecord,p.journey_id)
         if not j: raise HTTPException(404,"Journey not found")
@@ -40,7 +41,7 @@ def create_task(p:TaskIn,principal:Principal=require_permission("work:create")):
         db.add(t);db.commit();db.refresh(t);return task_view(t)
 
 @router.get("/tasks/{task_id}")
-def get_task(task_id:str,principal:Principal=require_permission("work:read")):
+def get_task(task_id:str,principal:Principal=require_active_permission("work:read")):
     with SessionLocal() as db:
         t=db.get(WorkTaskRecord,task_id)
         if not t: raise HTTPException(404,"Task not found")
@@ -49,7 +50,7 @@ def get_task(task_id:str,principal:Principal=require_permission("work:read")):
         return task_view(t)
 
 @router.post("/tasks/{task_id}/state")
-def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_permission("work:update")):
+def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_permission("work:update")):
     allowed={"OPEN","ACCEPTED","IN_PROGRESS","EVIDENCE_PENDING","HANDOVER_PENDING","COMPLETED","CANCELLED"}
     if p.state not in allowed: raise HTTPException(400,"Invalid work state")
     with SessionLocal() as db:
@@ -60,7 +61,7 @@ def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_permiss
         t.state=p.state;t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(t);return task_view(t)
 
 @router.post("/tasks/{task_id}/outcomes",status_code=201)
-def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_permission("work:outcome")):
+def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_active_permission("work:outcome")):
     with SessionLocal() as db:
         t=db.get(WorkTaskRecord,task_id)
         if not t: raise HTTPException(404,"Task not found")

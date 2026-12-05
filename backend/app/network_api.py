@@ -5,7 +5,8 @@ from uuid import uuid4
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from .auth import Principal, require_permission
+from .auth import Principal
+from .commercial_identity import require_active_permission, assert_current_commercial_identity
 from .db import SessionLocal, NetworkRecord, NetworkLinkRecord
 
 router = APIRouter(prefix="/api/v1/networks", tags=["networks"])
@@ -24,21 +25,35 @@ class LinkIn(BaseModel):
     relation: str = Field(min_length=2, max_length=80)
     evidence_id: str | None = None
 
+def scoped_network(db, network_id, principal):
+    row = db.query(NetworkRecord).filter(
+        NetworkRecord.id == network_id,
+        NetworkRecord.organization_id == principal.organization_id,
+        NetworkRecord.active.is_(True),
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Network not found")
+    return row
+
+
 def view(n: NetworkRecord) -> dict[str, Any]:
     return {"id":n.id,"name":n.name,"network_type":n.network_type,"description":n.description,"capabilities":n.capabilities or [],"needs":n.needs or [],"jurisdiction":n.jurisdiction,"organization_id":n.organization_id,"active":n.active,"created_at":n.created_at}
 
 @router.post("", status_code=201)
-def create_network(payload: NetworkIn, principal: Principal = require_permission("network:create")):
+def create_network(payload: NetworkIn, principal: Principal = require_active_permission("network:create")):
     with SessionLocal() as db:
+        assert_current_commercial_identity(db.connection(), principal, lock=True)
+        if payload.organization_id is not None and payload.organization_id != principal.organization_id:
+            raise HTTPException(403, "Network organization mismatch")
         network_id=f"ARN-{uuid4().hex[:12].upper()}"
-        n=NetworkRecord(id=network_id,organization_id=payload.organization_id or principal.organization_id,name=payload.name,network_type=payload.network_type,description=payload.description,capabilities=payload.capabilities,needs=payload.needs,jurisdiction=payload.jurisdiction,active=True,created_at=datetime.now(timezone.utc))
+        n=NetworkRecord(id=network_id,organization_id=principal.organization_id,name=payload.name,network_type=payload.network_type,description=payload.description,capabilities=payload.capabilities,needs=payload.needs,jurisdiction=payload.jurisdiction,active=True,created_at=datetime.now(timezone.utc))
         db.add(n); db.commit(); db.refresh(n)
         return view(n)
 
 @router.get("")
-def list_networks(network_type: str | None = None, capability: str | None = None, need: str | None = None, principal: Principal = require_permission("network:read")):
+def list_networks(network_type: str | None = None, capability: str | None = None, need: str | None = None, principal: Principal = require_active_permission("network:read")):
     with SessionLocal() as db:
-        rows=db.query(NetworkRecord).filter(NetworkRecord.active==True).all()
+        rows=db.query(NetworkRecord).filter(NetworkRecord.active.is_(True), NetworkRecord.organization_id==principal.organization_id).all()
         result=[]
         for n in rows:
             if network_type and n.network_type.lower()!=network_type.lower(): continue
@@ -50,29 +65,32 @@ def list_networks(network_type: str | None = None, capability: str | None = None
         return result
 
 @router.get("/{network_id}")
-def get_network(network_id: str, principal: Principal = require_permission("network:read")):
+def get_network(network_id: str, principal: Principal = require_active_permission("network:read")):
     with SessionLocal() as db:
-        n=db.get(NetworkRecord,network_id)
-        if not n or not n.active: raise HTTPException(404,"Network not found")
+        n=scoped_network(db,network_id,principal)
         return view(n)
 
 @router.post("/{network_id}/links", status_code=201)
-def link_network(network_id: str, payload: LinkIn, principal: Principal = require_permission("network:link")):
+def link_network(network_id: str, payload: LinkIn, principal: Principal = require_active_permission("network:link")):
     with SessionLocal() as db:
-        source=db.get(NetworkRecord,network_id); target=db.get(NetworkRecord,payload.target_network_id)
-        if not source or not target or not source.active or not target.active: raise HTTPException(404,"Network not found")
+        assert_current_commercial_identity(db.connection(), principal, lock=True)
+        source=scoped_network(db,network_id,principal)
+        target=scoped_network(db,payload.target_network_id,principal)
+        if source.id==target.id:
+            raise HTTPException(409,"Self link not permitted")
+        if payload.evidence_id is not None:
+            raise HTTPException(409,"Network evidence binding not yet qualified")
         link=NetworkLinkRecord(id=f"ARLNK-{uuid4().hex[:12].upper()}",source_network_id=source.id,target_network_id=target.id,relation=payload.relation,status="PROPOSED",evidence_id=payload.evidence_id,created_at=datetime.now(timezone.utc))
         db.add(link); db.commit()
         return {"id":link.id,"source_network_id":source.id,"target_network_id":target.id,"relation":link.relation,"status":link.status}
 
 @router.get("/{network_id}/matches")
-def matches(network_id: str, capability: str | None = None, need: str | None = None, principal: Principal = require_permission("network:read")):
+def matches(network_id: str, capability: str | None = None, need: str | None = None, principal: Principal = require_active_permission("network:read")):
     with SessionLocal() as db:
-        source=db.get(NetworkRecord,network_id)
-        if not source or not source.active: raise HTTPException(404,"Network not found")
+        source=scoped_network(db,network_id,principal)
         wanted_capability=(capability or (source.needs[0] if source.needs else "")).lower()
         wanted_need=(need or (source.capabilities[0] if source.capabilities else "")).lower()
-        rows=db.query(NetworkRecord).filter(NetworkRecord.active==True,NetworkRecord.id!=network_id).all()
+        rows=db.query(NetworkRecord).filter(NetworkRecord.active.is_(True),NetworkRecord.id!=network_id,NetworkRecord.organization_id==principal.organization_id).all()
         scored=[]
         for n in rows:
             caps={str(x).lower() for x in (n.capabilities or [])}; needs={str(x).lower() for x in (n.needs or [])}

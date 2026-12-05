@@ -4,7 +4,8 @@ from uuid import uuid4
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from .auth import Principal, require_permission
+from .auth import Principal
+from .commercial_identity import require_active_permission
 from .db import SessionLocal, JourneyRecord
 from .intent import understand
 
@@ -22,7 +23,7 @@ def view(j:JourneyRecord)->dict[str,Any]:
     return {"id":j.id,"stakeholder_id":j.stakeholder_id,"intent_type":j.intent_type,"journey_key":j.journey_key,"state":j.state,"intent":j.intent_payload,"next_action":j.next_action,"created_at":j.created_at,"updated_at":j.updated_at}
 
 @router.post("",status_code=201)
-def start_journey(payload:JourneyStartIn,principal:Principal=require_permission("journey:create")):
+def start_journey(payload:JourneyStartIn,principal:Principal=require_active_permission("journey:create")):
     parsed=understand(payload.message,payload.context)
     now=datetime.now(timezone.utc)
     with SessionLocal() as db:
@@ -30,7 +31,7 @@ def start_journey(payload:JourneyStartIn,principal:Principal=require_permission(
         db.add(j);db.commit();db.refresh(j);return view(j)
 
 @router.get("/{journey_id}")
-def get_journey(journey_id:str,principal:Principal=require_permission("journey:read")):
+def get_journey(journey_id:str,principal:Principal=require_active_permission("journey:read")):
     with SessionLocal() as db:
         j=db.get(JourneyRecord,journey_id)
         if not j: raise HTTPException(404,"Journey not found")
@@ -38,7 +39,7 @@ def get_journey(journey_id:str,principal:Principal=require_permission("journey:r
         return view(j)
 
 @router.post("/{journey_id}/advance")
-def advance_journey(journey_id:str,payload:JourneyAdvanceIn,principal:Principal=require_permission("journey:advance")):
+def advance_journey(journey_id:str,payload:JourneyAdvanceIn,principal:Principal=require_active_permission("journey:advance")):
     with SessionLocal() as db:
         j=db.get(JourneyRecord,journey_id)
         if not j: raise HTTPException(404,"Journey not found")
