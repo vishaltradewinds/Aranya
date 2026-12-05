@@ -225,3 +225,54 @@ def test_multi_type_requirement_and_exact_handover(api):
     path="/api/v1/transactions/tasks/"+t2+"/handover"
     assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_id":eid}).status_code==409
     assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_id":bound.json()["id"]}).status_code==201
+
+
+def test_multi_object_manifest_and_exact_documentary_review(api):
+    from app.commercial_task_evidence import canonical_digest
+    c,sessions,_=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["PHOTO","DOCUMENT"]);progress(c,t)
+    t2=make_task(c,j);progress(c,t2)
+    photo=capture(c,t,"PHOTO",b"photo fixture").json()["id"]
+    document=capture(c,t,"DOCUMENT",b"document fixture").json()["id"]
+    other=capture(c,t2,"DOCUMENT",b"foreign task").json()["id"]
+    path="/api/v1/work/tasks/"+t+"/outcomes"
+    for ids in ([photo],[photo,photo],[photo,other],[]):
+        assert c.post(path,headers=auth(),json={"outcome_type":"SERVICE","evidence_ids":ids}).status_code==409
+    assert c.post(path,headers=auth(),json={"outcome_type":"SERVICE","evidence_ids":[photo,document],"evidence_id":photo}).status_code==422
+    result=c.post(path,headers=auth(),json={"outcome_type":"SERVICE","evidence_ids":[document,photo]})
+    assert result.status_code==201,result.text
+    oid=result.json()["id"]
+    with sessions() as s:
+        manifest=s.get(db.CommercialOutcomeManifest,oid)
+        assert manifest.manifest["version"]==2
+        assert manifest.manifest["required_types"]==["DOCUMENT","PHOTO"]
+        assert [item["id"] for item in manifest.manifest["items"]]==sorted([photo,document])
+        assert canonical_digest(manifest.manifest)==manifest.manifest_digest==result.json()["manifest_digest"]
+        s.add(db.CommercialTaskReviewGrant(task_id=t,reviewer_id="reviewer",reviewer_org_id="b",
+            active=True,authority_ref="synthetic independent review"))
+        s.commit()
+    reviewer=auth("reviewer","b",Role.COMPLIANCE)
+    review=path+"/"+oid+"/review"
+    inspection=c.get(review,headers=reviewer)
+    assert inspection.status_code==200,inspection.text
+    packet=inspection.json()
+    assert len(packet["manifest"]["items"])==2
+    # A changed registry record must invalidate the entire manifest, even when
+    # it is not the first (legacy anchor) evidence item.
+    other_id=sorted([photo,document])[1]
+    with sessions() as s:
+        obj=s.get(db.EvidenceObjectRecord,other_id)
+        original_hash=obj.content_hash
+        obj.content_hash="0"*64
+        s.commit()
+    assert c.post(review,headers=reviewer,json={"note":"fixture","expected_digest":packet["expected_digest"]}).status_code==409
+    with sessions() as s:
+        s.get(db.EvidenceObjectRecord,other_id).content_hash=original_hash
+        s.commit()
+    result=c.post(review,headers=reviewer,json={"note":"both items checked","expected_digest":packet["expected_digest"]})
+    assert result.status_code==201,result.text
+    assert result.json()["physical_outcome_verified"] is False and result.json()["payable"] is False
+    with sessions() as s:
+        assert s.get(db.CommercialOutcomeReview,oid).outcome_digest==packet["expected_digest"]
+    assert c.post(review,headers=reviewer,json={"note":"replay","expected_digest":packet["expected_digest"]}).status_code==409
