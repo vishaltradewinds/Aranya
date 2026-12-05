@@ -149,3 +149,86 @@ def test_attestation_key_rotation_requires_current_external_policy():
     assert verify_attestation(fresh,policy=next_policy,expected=expected,now=250)["key_id"]=="key-2"
     with pytest.raises(ValueError):
         verify_attestation(old,policy=next_policy,expected=expected,now=250)
+
+
+# Field qualification is not a documentary or signing authority escalation.
+from app.commercial_field_criteria import evaluate_mass,CONTRACT,MEASUREMENT
+
+def mass_fixture(changes=None,policy_changes=None):
+    import json
+    p=packet("handover")
+    m={"contract":MEASUREMENT,"synthetic":True,"task_id":"t","organization_id":"a",
+       "observer_id":"observer","observer_org_id":"independent-fixture","instrument_id":"scale-1",
+       "calibration_ref":"SYNTHETIC-cal-1","observed_at":150,"unit":"kg","quality":"SIMULATED_OK",
+       "gross_kg":"3.000","tare_kg":"1.000","gross_uncertainty_kg":"0.010","tare_uncertainty_kg":"0.010"}
+    m.update(changes or {})
+    raw=json.dumps(m).encode()
+    h=hashlib.sha256(raw).hexdigest()
+    row=p["evidence"][0]
+    row.update(type="MEASUREMENT",content_hash=h,payload_b64=base64.b64encode(raw).decode())
+    row["registry"].update(evidence_type="MEASUREMENT",content_hash=h,size_bytes=len(raw))
+    p["task"]["required_types"]=["MEASUREMENT"]
+    p["manifest"]["required_types"]=["MEASUREMENT"]
+    p["manifest"]["items"]=[{"id":"e","type":"MEASUREMENT","sha256":h,"bytes":len(raw)}]
+    p["claim"]["packet"]["evidence"]=p["manifest"]
+    d=digest(p["claim"]["packet"])
+    p["claim"]["packet_digest"]=p["receipt"]["packet_digest"]=d
+    c={"contract":CONTRACT,"synthetic":True,"criterion_id":"fixture-mass","version":1,
+       "reference":"SYNTHETIC-fixture-criteria","subject_id":"h","task_id":"t","organization_id":"a",
+       "binding_digest":d,"snapshot_digest":digest(p),"measurement_id":"e","observer_id":"observer",
+       "observer_org_id":"independent-fixture","instrument_id":"scale-1","calibration_ref":"SYNTHETIC-cal-1",
+       "window_start":100,"window_end":200,"minimum_kg":"1.950","maximum_kg":"2.050",
+       "max_uncertainty_kg":"0.030"}
+    c.update(policy_changes or {})
+    return p,c
+
+def test_synthetic_mass_match_never_asserts_physical_authority():
+    p,c=mass_fixture()
+    r=evaluate_mass(p,c,expected_criteria_digest=digest(c))
+    assert r["state"]=="SYNTHETIC_CRITERIA_MATCH" and r["reason_codes"]==[]
+    assert (r["net_kg"],r["uncertainty_kg"],r["interval_low_kg"],r["interval_high_kg"])==("2.000","0.020","1.980","2.020")
+    assert not any(r[k] for k in ("source_provenance_verified","observer_authority_verified",
+        "instrument_calibration_verified","physical_outcome_verified","statutory_authorized","payable","production_authorized"))
+
+@pytest.mark.parametrize("changes,reason",[
+    ({"gross_kg":"3.100"},"DECLARED_MASS_NOT_RECONCILED"),
+    ({"gross_uncertainty_kg":"0.050"},"UNCERTAINTY_EXCEEDS_CRITERION"),
+    ({"quality":"SUSPECT"},"MEASUREMENT_QUALITY_NOT_ACCEPTABLE"),
+    ({"quality":"INVALID"},"MEASUREMENT_QUALITY_NOT_ACCEPTABLE"),
+    ({"observed_at":201},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"observer_id":"owner"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"instrument_id":"unbound"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"calibration_ref":"unbound"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"gross_kg":"NaN"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"gross_kg":"1e3"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"gross_kg":3.0},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"gross_kg":"0.500"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"unit":"g"},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+    ({"synthetic":False},"MEASUREMENT_SCHEMA_OR_BINDING_INVALID"),
+])
+def test_synthetic_mass_invalid_input_held(changes,reason):
+    p,c=mass_fixture(changes)
+    r=evaluate_mass(p,c,expected_criteria_digest=digest(c))
+    assert r["state"]=="HOLD" and reason in r["reason_codes"] and not r["payable"]
+
+@pytest.mark.parametrize("changes",[
+    {"observer_id":"receiver"},{"observer_org_id":"a"},{"subject_id":"other"},
+    {"binding_digest":"0"*64},{"snapshot_digest":"0"*64},{"synthetic":False},
+    {"minimum_kg":"3"},{"max_uncertainty_kg":"-1"},{"window_start":201},
+])
+def test_mass_criterion_rejects_wrong_scope_or_invalid_policy(changes):
+    p,c=mass_fixture(policy_changes=changes)
+    with pytest.raises(ValueError):
+        evaluate_mass(p,c,expected_criteria_digest=digest(c))
+
+def test_mass_criterion_cannot_substitute_thresholds():
+    p,c=mass_fixture()
+    pinned=digest(c)
+    c["maximum_kg"]="3"
+    with pytest.raises(ValueError):
+        evaluate_mass(p,c,expected_criteria_digest=pinned)
+
+def test_mass_missing_bound_measurement_is_held():
+    p,c=mass_fixture(policy_changes={"measurement_id":"absent"})
+    r=evaluate_mass(p,c,expected_criteria_digest=digest(c))
+    assert r["state"]=="HOLD" and r["reason_codes"]==["BOUND_MEASUREMENT_UNAVAILABLE"]
