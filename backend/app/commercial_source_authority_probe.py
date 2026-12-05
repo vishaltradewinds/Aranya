@@ -122,9 +122,15 @@ def run(owner):
                 if role==RELY:
                     for stmt in (f"UPDATE {POLICY} SET revoked=true WHERE false",
                         f"UPDATE {EVENT} SET measurement_hash='forged' WHERE false",
-                        f"INSERT INTO {EVENT} SELECT * FROM {EVENT} WHERE false",
-                        f"UPDATE {SCHEMA}.handovers SET state='ACCEPTED' WHERE false"):
+                        f"INSERT INTO {EVENT} SELECT * FROM {EVENT} WHERE false"):
                         expect_sqlstate(c,stmt,"42501");checks+=1
+                    # PostgreSQL rejects this join view at rewrite time (55000),
+                    # before its ACL check. Independently require no UPDATE
+                    # privileges at table or column level.
+                    for view in VIEWS:
+                        require(not scalar(c,"SELECT has_table_privilege(current_user,:v,'UPDATE') OR has_any_column_privilege(current_user,:v,'UPDATE')",
+                            {"v":SCHEMA+"."+view}),"Unexpected view mutation privilege");checks+=1
+                    expect_sqlstate(c,f"UPDATE {SCHEMA}.handovers SET state='ACCEPTED' WHERE false","55000");checks+=1
                     require(scalar(c,f"SELECT count(*) FROM {SCHEMA}.handovers")==1,"Unexpected handover scope")
                     require(scalar(c,f"SELECT count(*) FROM {SCHEMA}.commercial_task_evidence")==1,"Unexpected evidence scope");checks+=2
                 else:
