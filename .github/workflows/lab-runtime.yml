@@ -151,6 +151,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_handover_probe
       - name: Networkless commercial documentary integrity verifier
         run: python3 infra/qualification/commercial_verifier.py
+      - name: Transactional documentary attestation challenge consumption
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
