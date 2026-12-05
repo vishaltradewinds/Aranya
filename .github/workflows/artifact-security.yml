@@ -460,7 +460,10 @@ jobs:
           FROM os
           WORKDIR /app
           COPY --from=build /opt/aranya /opt/aranya
-          COPY --from=build /app /app
+          # Copy only runtime inputs, never setuptools-generated egg-info or build trees.
+          COPY --from=build /app/app /app/app
+          COPY --from=build /app/alembic /app/alembic
+          COPY --from=build /app/alembic.ini /app/constraints-qualified.txt /app/requirements-qualified-linux-x86_64.txt /app/pyproject.toml /app/builder-runtime.txt /app/
           ENV PATH=/opt/aranya/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
           USER 10001:10001
           EXPOSE 8000
@@ -498,10 +501,14 @@ jobs:
           assert sys.prefix == '/opt/aranya' and sys.prefix != sys.base_prefix
           assert not os.access('/app/app', os.W_OK)
           assert not os.access('/opt/aranya', os.W_OK)
+          assert not list(Path('/app').glob('*.egg-info')), 'build metadata leaked into runtime'
+          assert not list(Path('/app').glob('*.dist-info')), 'unexpected source distribution metadata'
+          assert not Path('/app/build').exists(), 'build output leaked into runtime'
           actual = {}
           for dist in m.distributions():
               name = re.sub(r'[-_.]+','-',dist.metadata['Name']).lower()
               assert name not in actual, 'duplicate distribution '+name
+              assert Path(dist.locate_file('')).resolve().is_relative_to(Path('/opt/aranya')), 'distribution outside qualified venv: '+name
               actual[name] = dist.version
           expected = {}
           for line in Path('/app/constraints-qualified.txt').read_text().splitlines():
