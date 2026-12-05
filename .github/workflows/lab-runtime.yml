@@ -143,6 +143,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
       - name: Restricted documentary review receipt write mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_review_write_probe
+      - name: Actual restricted documentary review HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_review_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
