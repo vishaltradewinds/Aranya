@@ -30,7 +30,19 @@ print(json.dumps({u:issue_token(Principal(u,ORG,r),expires_minutes=10) for u,r i
 def run(page, tokens):
     stage = 'initial page'
     try:
-        page.goto(WEB,wait_until='networkidle')
+        stage = 'neutral product entry and domain selection'
+        page.goto(WEB.removesuffix('/forest'),wait_until='networkidle')
+        expect(page.get_by_role('heading',name='One living ecosystem.')).to_be_visible()
+        expect(page.locator('nav a[href="/forest"]')).to_be_visible()
+        expect(page.locator('nav a[href="/economy"]')).to_be_visible()
+        expect(page.get_by_text('Qualification in progress',exact=True)).to_be_visible()
+        expect(page.get_by_label('Lab access token')).to_have_count(0)
+        page.locator('nav a[href="/economy"]').click()
+        expect(page.get_by_role('heading',name='Jungle se baat karo.')).to_be_visible()
+        expect(page.get_by_text('Prototype · onboarding HOLD',exact=True)).to_be_visible()
+        page.get_by_role('link',name='All ARANYA workspaces').click()
+        expect(page.get_by_role('heading',name='One living ecosystem.')).to_be_visible()
+        page.locator('nav a[href="/forest"]').click()
         expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
         stage = 'jurisdiction denial'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
