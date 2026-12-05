@@ -59,3 +59,93 @@ def test_worker_rejects_substitution(kind,mutation):
 def test_worker_rejects_duplicate_json_keys():
     with pytest.raises(ValueError):
         unique_pairs([("kind","outcome"),("kind","handover")])
+
+
+# Signed documentary attestation uses the same canonical outcome/handover fixtures.
+from dataclasses import replace
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
+from app.commercial_attestation import (TrustPolicy,ExpectedBinding,sign_documentary,
+    verify_attestation,DOMAIN,canonical)
+
+def attestation_fixture(kind):
+    p=packet(kind)
+    key=Ed25519PrivateKey.generate()
+    report=verify(p)
+    policy=TrustPolicy("verifier-1","key-1",key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex(),
+                      "a",(kind,),100,500)
+    expected=ExpectedBinding(kind,report["subject_id"],"a",report["binding_digest"],
+                            report["snapshot_digest"],"a"*64)
+    env=sign_documentary(p,verifier_id=policy.verifier_id,key_id=policy.key_id,
+        challenge=expected.challenge,issued_at=200,expires_at=300,private_key=key)
+    return p,key,policy,expected,env
+
+@pytest.mark.parametrize("kind",["outcome","handover"])
+def test_signed_attestation_limits_authority(kind):
+    _,_,policy,expected,env=attestation_fixture(kind)
+    result=verify_attestation(env,policy=policy,expected=expected,now=250)
+    assert result["state"]=="SIGNED_DOCUMENTARY_INTEGRITY_MATCH"
+    assert result["signature_verified"] and result["supplied_trust_policy_checked"]
+    assert not any(result[k] for k in ("nonce_consumed","independent_administration_verified",
+        "provenance_verified","historical_authority_verified","physical_outcome_verified","payable","production_authorized"))
+
+@pytest.mark.parametrize("changes",[
+    {"revoked":True},{"valid_from":201},{"valid_until":299},{"verifier_id":"other"},
+    {"key_id":"other"},{"organization_id":"foreign"},{"kinds":("handover",)},
+    {"public_key_hex":"00"*32},
+])
+def test_attestation_rejects_untrusted_policy(changes):
+    _,_,policy,expected,env=attestation_fixture("outcome")
+    with pytest.raises(ValueError):
+        verify_attestation(env,policy=replace(policy,**changes),expected=expected,now=250)
+
+@pytest.mark.parametrize("changes",[
+    {"challenge":"b"*64},{"subject_id":"other"},{"binding_digest":"0"*64},
+    {"snapshot_digest":"0"*64},{"organization_id":"foreign"},{"kind":"handover"},
+])
+def test_attestation_rejects_wrong_expected_binding(changes):
+    _,_,policy,expected,env=attestation_fixture("outcome")
+    with pytest.raises(ValueError):
+        verify_attestation(env,policy=policy,expected=replace(expected,**changes),now=250)
+
+@pytest.mark.parametrize("now",[199,300,500,True])
+def test_attestation_rejects_invalid_time(now):
+    _,_,policy,expected,env=attestation_fixture("outcome")
+    with pytest.raises(ValueError):
+        verify_attestation(env,policy=policy,expected=expected,now=now)
+
+def test_attestation_rejects_tampered_signature_and_domain():
+    _,key,policy,expected,env=attestation_fixture("outcome")
+    raw=bytes.fromhex(env["payload_hex"])
+    for sig in ("00"*64,key.sign(b"another-domain"+raw).hex()):
+        with pytest.raises(ValueError):
+            verify_attestation({**env,"signature_hex":sig},policy=policy,expected=expected,now=250)
+
+@pytest.mark.parametrize("flag",["physical_outcome_verified","payable","production_authorized",
+                               "provenance_verified","historical_authority_verified"])
+def test_even_valid_signature_cannot_expand_authority(flag):
+    import json
+    _,key,policy,expected,env=attestation_fixture("outcome")
+    body=json.loads(bytes.fromhex(env["payload_hex"]))
+    body["report"][flag]=True
+    raw=canonical(body)
+    with pytest.raises(ValueError):
+        verify_attestation({"payload_hex":raw.hex(),"signature_hex":key.sign(DOMAIN+raw).hex()},
+                           policy=policy,expected=expected,now=250)
+
+def test_signer_rechecks_packet_not_supplied_report():
+    p,key,policy,expected,_=attestation_fixture("outcome")
+    p["evidence"][0]["payload_b64"]="Zm9yZ2Vk"
+    with pytest.raises(ValueError):
+        sign_documentary(p,verifier_id=policy.verifier_id,key_id=policy.key_id,
+            challenge=expected.challenge,issued_at=200,expires_at=300,private_key=key)
+
+def test_attestation_key_rotation_requires_current_external_policy():
+    p,key,policy,expected,old=attestation_fixture("outcome")
+    new=Ed25519PrivateKey.generate()
+    next_policy=replace(policy,key_id="key-2",public_key_hex=new.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex())
+    fresh=sign_documentary(p,verifier_id=policy.verifier_id,key_id="key-2",
+        challenge=expected.challenge,issued_at=200,expires_at=300,private_key=new)
+    assert verify_attestation(fresh,policy=next_policy,expected=expected,now=250)["key_id"]=="key-2"
+    with pytest.raises(ValueError):
+        verify_attestation(old,policy=next_policy,expected=expected,now=250)
