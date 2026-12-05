@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
+from .commercial_receipt_read import handover_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_handover
 from .db import RUNTIME
 from .commercial_identity import require_active_permission
@@ -129,3 +130,9 @@ def accept_settlement(settlement_id:str,principal:Principal=require_active_permi
     # No historical proposal has a qualified immutable party/value binding.
     # Do not disclose existence, change records, or initiate a payment.
     raise HTTPException(404,"Settlement not found")
+
+
+@router.get("/handovers/{handover_id}/receipt")
+def get_handover_receipt(handover_id:str,principal:Principal=require_active_permission("transaction:accept")):
+    with SessionLocal() as db:
+        return receipt_response(handover_receipt(db,handover_id,principal))

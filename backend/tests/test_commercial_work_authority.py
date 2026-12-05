@@ -325,3 +325,75 @@ def test_multi_evidence_handover_acknowledgement(api):
         assert receipt.packet_digest==digest and receipt.recipient_id=="receiver" and receipt.note=="received"
         assert s.get(db.HandoverRecord,hid).notes=="original terms"
     assert c.get("/api/v1/work/tasks/"+t,headers=auth()).json()["state"]=="EVIDENCE_PENDING"
+
+
+def test_review_receipt_recovery_is_actor_bound(api):
+    c,sessions,_=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["DOCUMENT"]);progress(c,t)
+    eid=capture(c,t,"DOCUMENT",b"document").json()["id"]
+    base="/api/v1/work/tasks/"+t+"/outcomes"
+    claim=c.post(base,headers=auth(),json={"outcome_type":"SERVICE","evidence_id":eid})
+    assert claim.status_code==201,claim.text
+    oid=claim.json()["id"]
+    review=base+"/"+oid+"/review"
+    receipt=review+"/receipt"
+    reviewer=auth("reviewer","b",Role.COMPLIANCE)
+    with sessions() as s:
+        s.add(db.CommercialTaskReviewGrant(task_id=t,reviewer_id="reviewer",reviewer_org_id="b",
+            active=True,authority_ref="synthetic review"))
+        s.commit()
+    assert c.get(receipt,headers=reviewer).status_code==404
+    digest=c.get(review,headers=reviewer).json()["expected_digest"]
+    assert c.post(review,headers=reviewer,json={"note":"checked","expected_digest":digest}).status_code==201
+    recovered=c.get(receipt,headers=reviewer)
+    assert recovered.status_code==200,recovered.text
+    body=recovered.json()
+    assert recovered.headers["cache-control"]=="no-store"
+    assert body["receipt_state"]=="RECORDED" and body["outcome_digest"]==digest
+    assert body["manifest_version"]==2 and body["note"]=="checked"
+    assert not any(body[k] for k in ("current_evidence_verified","historical_authority_verified","physical_outcome_verified","payable"))
+    assert c.get(receipt,headers=auth("same-reviewer","a",Role.COMPLIANCE)).status_code==404
+    assert c.get(receipt.replace(oid,"missing"),headers=reviewer).status_code==404
+    assert c.post(review,headers=reviewer,json={"note":"replay","expected_digest":digest}).status_code==409
+    with sessions() as s:
+        s.get(db.EvidenceObjectRecord,eid).content_hash="0"*64;s.commit()
+    # Historic receipt recovery is not current evidence verification.
+    assert c.get(receipt,headers=reviewer).json()==body
+    with sessions() as s:
+        s.get(db.WorkOutcomeRecord,oid).notes="changed";s.commit()
+    assert c.get(receipt,headers=reviewer).status_code==409
+    with sessions() as s:
+        s.get(db.CommercialTaskReviewGrant,(t,"reviewer")).active=False;s.commit()
+    assert c.get(receipt,headers=reviewer).status_code==404
+
+def test_handover_receipt_recovery_after_sender_revocation(api):
+    c,sessions,_=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+    eid=capture(c,t).json()["id"]
+    h=c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),
+             json={"to_party":"receiver","evidence_id":eid,"notes":"original terms"})
+    assert h.status_code==201,h.text
+    hid=h.json()["id"];digest=h.json()["packet_digest"]
+    base="/api/v1/transactions/handovers/"+hid
+    receiver=auth("receiver")
+    assert c.get(base+"/receipt",headers=receiver).status_code==404
+    assert c.post(base+"/accept",headers=receiver,json={"notes":"received","expected_digest":digest}).status_code==200
+    recovered=c.get(base+"/receipt",headers=receiver)
+    assert recovered.status_code==200,recovered.text
+    body=recovered.json()
+    assert recovered.headers["cache-control"]=="no-store"
+    assert body["receipt_state"]=="RECORDED" and body["packet_digest"]==digest and body["note"]=="received"
+    assert not body["payable"] and not body["current_evidence_verified"]
+    for actor in (auth(),auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get(base+"/receipt",headers=actor).status_code==404
+    assert c.post(base+"/accept",headers=receiver,json={"expected_digest":digest}).status_code==409
+    with sessions() as s:
+        s.get(db.UserRecord,"owner").active=False
+        s.get(db.EvidenceObjectRecord,eid).content_hash="0"*64
+        s.commit()
+    assert c.get(base+"/receipt",headers=receiver).json()==body
+    with sessions() as s:
+        s.get(db.UserRecord,"receiver").active=False;s.commit()
+    assert c.get(base+"/receipt",headers=receiver).status_code==403

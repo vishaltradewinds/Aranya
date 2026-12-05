@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
+from .commercial_receipt_read import review_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_transition, execute_review
 from .db import RUNTIME
 from .commercial_identity import require_active_permission
@@ -197,3 +198,10 @@ def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
         db.commit()
         return {"outcome_id":outcome_id,"state":"DOCUMENTED","outcome_digest":digest,
                 "physical_outcome_verified":False,"payable":False}
+
+
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt")
+def get_documentary_receipt(task_id:str,outcome_id:str,
+                            principal:Principal=require_active_permission("evidence:review")):
+    with SessionLocal() as db:
+        return receipt_response(review_receipt(db,task_id,outcome_id,principal))
