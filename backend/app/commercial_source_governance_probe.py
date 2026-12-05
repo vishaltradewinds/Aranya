@@ -22,6 +22,9 @@ from .schema_readiness import check_runtime_role
 ENROLL="aranya_probe_source_enrollment"
 CALIBRATE="aranya_probe_calibration_review"
 APPROVAL="public.aranya_probe_source_policy_approval"
+ACTIVATOR="aranya_probe_source_activation_writer"
+ATTEST="public.aranya_probe_source_activation_attestation"
+CONTEXT="public.aranya_probe_source_activation_context"
 ACTIVATE="public.aranya_probe_activate_source_policy"
 REVOKE="public.aranya_probe_revoke_source_policy"
 LOCK="public.aranya_probe_lock_governed_source"
@@ -76,13 +79,19 @@ def install(owner,passwords,authorities):
             c.exec_driver_sql(f"GRANT INSERT ON {APPROVAL} TO {login}")
             c.exec_driver_sql(f"""CREATE POLICY source_approval_{login} ON {APPROVAL} FOR INSERT TO {login}
                 WITH CHECK(key_id='fixture-source' AND role='{role}')""")
+        c.exec_driver_sql(f"""CREATE TABLE {ATTEST} (
+          event_id text PRIMARY KEY REFERENCES {EVENT}(event_id),
+          context_digest text NOT NULL CHECK(length(context_digest)=64),
+          assessment_digest text NOT NULL CHECK(length(assessment_digest)=64))""")
+        c.exec_driver_sql(f"REVOKE ALL ON {ATTEST} FROM PUBLIC")
+        c.exec_driver_sql(f"GRANT INSERT ON {ATTEST} TO {RELY}")
         # Common lock order: exact event, policy, then business context.
         # Owner-side definer is fixture-only; no caller receives direct writes.
         c.exec_driver_sql(f"""CREATE FUNCTION {LOCK}(p_event text) RETURNS text
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           DECLARE e record; p record;
           BEGIN
-            IF session_user<>'{RELY}' THEN RAISE EXCEPTION 'Verifier required' USING ERRCODE='42501'; END IF;
+            IF session_user NOT IN ('{RELY}','{ACTIVATOR}') THEN RAISE EXCEPTION 'Governance authority required' USING ERRCODE='42501'; END IF;
             SELECT * INTO e FROM {EVENT} WHERE event_id=p_event AND recorded_at IS NULL FOR UPDATE;
             IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='42501'; END IF;
             SELECT * INTO p FROM {POLICY} WHERE key_id=e.key_id FOR UPDATE;
@@ -98,16 +107,53 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Evidence unavailable' USING ERRCODE='42501'; END IF;
             RETURN p.lifecycle_state;
           END $$""")
-        c.exec_driver_sql(f"""CREATE FUNCTION {ACTIVATE}(p_event text,p_digest text) RETURNS text
+        # Reuse the exact scoped context projection from attested receipt
+        # qualification; include the pending policy and both approval envelopes.
+        c.exec_driver_sql(f"""CREATE FUNCTION {CONTEXT}(p_event text) RETURNS text
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-          DECLARE e record;
+          DECLARE e record; p record; ctx jsonb; approvals jsonb;
           BEGIN
-            IF session_user<>'{RELY}' THEN RAISE EXCEPTION 'Verifier required' USING ERRCODE='42501'; END IF;
             IF {LOCK}(p_event)<>'PENDING' THEN RAISE EXCEPTION 'Policy not pending' USING ERRCODE='23514'; END IF;
             SELECT * INTO e FROM {EVENT} WHERE event_id=p_event;
-            IF p_digest IS NULL OR p_digest !~ '^[0-9a-f]{{64}}$' OR
-              (SELECT count(*) FROM {APPROVAL} WHERE key_id=e.key_id AND policy_digest=e.policy_digest)<>2
-            THEN RAISE EXCEPTION 'Two exact approvals required' USING ERRCODE='23514'; END IF;
+            SELECT * INTO p FROM {POLICY} WHERE key_id=e.key_id;
+            SELECT jsonb_agg(to_jsonb(a) ORDER BY role) INTO approvals FROM {APPROVAL} a
+              WHERE key_id=e.key_id AND policy_digest=e.policy_digest;
+            IF approvals IS NULL OR jsonb_array_length(approvals)<>2 THEN
+              RAISE EXCEPTION 'Two exact approvals required' USING ERRCODE='23514'; END IF;
+            SELECT jsonb_build_array(to_jsonb(e),to_jsonb(p),approvals,
+              jsonb_build_array(t.id,t.journey_id,t.evidence_required,t.state),
+              jsonb_build_array(h.id,h.task_id,h.from_party,h.to_party,h.quantity,h.unit,h.notes,h.evidence_id,h.state,h.accepted_by),
+              jsonb_build_array(j.id,j.stakeholder_id),
+              jsonb_build_array(s.handover_id,s.task_id,s.organization_id,s.journey_id,s.sender_id,s.recipient_id),
+              jsonb_build_array(js.journey_id,js.owner_id,js.organization_id),
+              jsonb_build_array(hp.handover_id,hp.packet,hp.packet_digest),
+              jsonb_build_array(a.handover_id,a.recipient_id,a.packet_digest,a.note),
+              jsonb_build_array(v.evidence_id,v.task_id,v.owner_id,v.organization_id,v.evidence_type,v.content_hash,v.payload),
+              jsonb_build_array(r.id,r.entity_id,r.captured_by,r.evidence_type,r.content_hash,r.size_bytes,r.storage_status))
+              INTO ctx FROM public.handovers h JOIN public.work_tasks t ON t.id=h.task_id
+              JOIN public.journeys j ON j.id=t.journey_id
+              JOIN public.commercial_handover_scope s ON s.handover_id=h.id
+              JOIN public.commercial_journey_scope js ON js.journey_id=j.id
+              JOIN public.commercial_handover_packets hp ON hp.handover_id=h.id
+              JOIN public.commercial_handover_acknowledgements a ON a.handover_id=h.id
+              JOIN public.commercial_task_evidence v ON v.task_id=t.id AND v.evidence_id=e.evidence_id
+              JOIN public.evidence_objects r ON r.id=v.evidence_id
+              WHERE h.id=e.handover_id AND v.content_hash=e.measurement_hash
+                AND r.content_hash=v.content_hash AND encode(sha256(v.payload),'hex')=v.content_hash
+                AND t.state='EVIDENCE_PENDING' AND h.state='ACCEPTED';
+            IF NOT FOUND THEN RAISE EXCEPTION 'Source context changed' USING ERRCODE='23514'; END IF;
+            RETURN encode(sha256(convert_to(ctx::text,'UTF8')),'hex');
+          END $$""")
+        c.exec_driver_sql(f"""CREATE FUNCTION {ACTIVATE}(p_event text,p_digest text) RETURNS text
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+          DECLARE e record; a record; ctx text;
+          BEGIN
+            IF session_user<>'{ACTIVATOR}' THEN RAISE EXCEPTION 'Activation writer required' USING ERRCODE='42501'; END IF;
+            ctx:={CONTEXT}(p_event);
+            SELECT * INTO e FROM {EVENT} WHERE event_id=p_event;
+            SELECT * INTO a FROM {ATTEST} WHERE event_id=p_event;
+            IF NOT FOUND OR a.context_digest IS DISTINCT FROM ctx OR a.assessment_digest IS DISTINCT FROM p_digest
+            THEN RAISE EXCEPTION 'Exact current activation attestation required' USING ERRCODE='23514'; END IF;
             UPDATE {POLICY} SET lifecycle_state='ACTIVE',revoked=false,
               activation_digest=p_digest,activated_at=clock_timestamp()
               WHERE key_id=e.key_id AND lifecycle_state='PENDING';
@@ -123,7 +169,7 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Policy unavailable' USING ERRCODE='23514'; END IF;
             RETURN 'REVOKED';
           END $$""")
-        for fn,signature,login in ((LOCK,"text",RELY),(ACTIVATE,"text,text",RELY),(REVOKE,"text",ADMIN)):
+        for fn,signature,login in ((LOCK,"text",RELY),(CONTEXT,"text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(REVOKE,"text",ADMIN)):
             c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({signature}) FROM PUBLIC")
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {login}")
 
@@ -149,7 +195,9 @@ def verify_current(c,event,proof,*,activate=False,now=175):
     if result["state"]!="SYNTHETIC_SIGNED_CRITERIA_MATCH":
         raise ValueError("Governed measurement not qualified")
     if activate:
-        require(scalar(c,f"SELECT {ACTIVATE}(:e,:d)",{"e":event,"d":digest(result)})=="ACTIVE","Activation failed")
+        ctx=scalar(c,f"SELECT {CONTEXT}(:e)",{"e":event})
+        c.execute(text(f"INSERT INTO {ATTEST}(event_id,context_digest,assessment_digest) VALUES (:e,:c,:d)"),
+            {"e":event,"c":ctx,"d":digest(result)})
     return result
 
 def state(owner):
@@ -169,7 +217,7 @@ def run(owner):
     field,policy,event,proof,mh=prepare_fixture(owner)
     authorities,approvals=authorities_for(policy)
     setup(owner,field,policy,event)
-    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE)}
+    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR)}
     engines={}
     installed=False
     checks=0
@@ -184,17 +232,24 @@ def run(owner):
                     f"UPDATE {POLICY} SET lifecycle_state='ACTIVE' WHERE false",
                     f"UPDATE {EVENT} SET proof=NULL WHERE false",
                     f"UPDATE {APPROVAL} SET envelope=envelope WHERE false",
-                    f"DELETE FROM {APPROVAL} WHERE false","SET ROLE aranya_lab"):
+                    f"DELETE FROM {APPROVAL} WHERE false",f"UPDATE {ATTEST} SET assessment_digest='forged' WHERE false",
+                    f"DELETE FROM {ATTEST} WHERE false","SET ROLE aranya_lab"):
                     expect_sqlstate(c,stmt,"42501");checks+=1
-                if role!=RELY:
+                if role!=ACTIVATOR:
                     expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","42501");checks+=1
+                if role!=RELY:
+                    expect_sqlstate(c,f"INSERT INTO {ATTEST} SELECT * FROM {ATTEST} WHERE false","42501");checks+=1
+                if role==ACTIVATOR:
+                    for stmt in (f"SELECT * FROM {ATTEST}",f"SELECT * FROM {EVENT}",f"SELECT * FROM {POLICY}",
+                        f"SELECT * FROM {APPROVAL}",f"SELECT * FROM {SCHEMA}.handovers","SET ROLE "+RELY):
+                        expect_sqlstate(c,stmt,"42501");checks+=1
                 if role!=ADMIN:
                     expect_sqlstate(c,f"SELECT {REVOKE}('fixture-source')","42501");checks+=1
-        rely,admin,enroll,calibrate=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE))
+        rely,admin,enroll,calibrate,writer=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR))
         require(tuple(state(owner))==("PENDING",True,None,None,None),"Policy not initially inactive");checks+=1
         reject_verify(rely,event,proof);checks+=1
         reject_verify(rely,event,proof,activate=True);checks+=1
-        with rely.begin() as c:
+        with writer.begin() as c:
             expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","23514");checks+=1
         # A distinct approver cannot submit another role, even a valid envelope.
         from sqlalchemy.exc import DBAPIError
@@ -213,6 +268,8 @@ def run(owner):
         # Cryptographic verification must reject a correctly scoped but forged approval.
         with calibrate.begin() as c:submit(c,{**approvals[1],"signature_hex":"0"*128})
         reject_verify(rely,event,proof,activate=True);checks+=1
+        with writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","23514");checks+=1
         # Owner correction is only fixture setup, never an ordinary approver permission.
         with owner.begin() as c:
             identity(c)
@@ -222,9 +279,36 @@ def run(owner):
             tx=c.begin()
             try:tentative=verify_current(c,event,proof,activate=True)
             finally:tx.rollback()
-        require(state(owner).lifecycle_state=="PENDING","Activation rollback failed");checks+=1
+        require(state(owner).lifecycle_state=="PENDING","Attestation rollback failed");checks+=1
+        with owner.connect() as c:
+            identity(c)
+            require(scalar(c,f"SELECT count(*) FROM {ATTEST}")==0,"Rolled-back attestation persisted");checks+=1
         with rely.begin() as c:result=verify_current(c,event,proof,activate=True)
-        require(result==tentative and state(owner).activation_digest==digest(result),"Activation binding mismatch");checks+=1
+        require(result==tentative and state(owner).lifecycle_state=="PENDING","Attestation activated policy");checks+=1
+        with writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","23514");checks+=1
+        eid=field["criterion"]["measurement_id"]
+        with owner.begin() as c:
+            identity(c)
+            c.execute(text("UPDATE public.evidence_objects SET content_hash=:h WHERE id=:e"),{"h":"0"*64,"e":eid})
+        try:
+            with writer.begin() as c:
+                expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{digest(result)}')","23514");checks+=1
+        finally:
+            with owner.begin() as c:
+                identity(c)
+                c.execute(text("UPDATE public.evidence_objects SET content_hash=:h WHERE id=:e"),{"h":mh,"e":eid})
+        with writer.connect() as c:
+            tx=c.begin()
+            try:
+                require(scalar(c,f"SELECT {ACTIVATE}(:e,:d)",{"e":event,"d":digest(result)})=="ACTIVE","Activation failed")
+            finally:tx.rollback()
+        require(state(owner).lifecycle_state=="PENDING","Activation rollback failed");checks+=1
+        with writer.begin() as c:
+            require(scalar(c,f"SELECT {ACTIVATE}(:e,:d)",{"e":event,"d":digest(result)})=="ACTIVE","Activation failed")
+        require(state(owner).activation_digest==digest(result),"Activation binding mismatch");checks+=1
+        with writer.begin() as c:
+            expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{digest(result)}')","23514");checks+=1
         with rely.begin() as c:
             require(verify_current(c,event,proof)==result,"Active policy assessment mismatch");checks+=1
         reject_verify(rely,event,proof,activate=True);checks+=1
@@ -233,6 +317,7 @@ def run(owner):
             require(scalar(c,f"SELECT {REVOKE}('fixture-source')")=="REVOKED","Revocation failed");checks+=1
         with rely.begin() as c:
             expect_sqlstate(c,f"SELECT {LOCK}('{event}')","42501");checks+=1
+        with writer.begin() as c:
             expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{digest(result)}')","42501");checks+=1
         require(state(owner).revoked and state(owner).revoked_at is not None and
             state(owner).activation_digest==digest(result),"Revocation lost history");checks+=1
@@ -240,17 +325,18 @@ def run(owner):
             identity(c)
             require(scalar(c,f"SELECT count(*) FROM {EVENT} WHERE recorded_at IS NOT NULL")==0,"Unexpected event receipt")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:t",{"t":field["criterion"]["task_id"]})==0,"Unexpected settlement");checks+=2
-        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":4,
+        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":5,
             "two_exact_signed_approvals_verified":True,"activation_rollback":True,
-            "revocation_terminal":True,"trusted_activation_service":True,
+            "revocation_terminal":True,"trusted_activation_attester":True,"writer_requires_exact_attestation":True,
             "independent_administration":False,"production_authorized":False}
     finally:
         for engine in engines.values():engine.dispose()
         with owner.begin() as c:
             identity(c)
             if installed:
-                for fn,sig in ((ACTIVATE,"text,text"),(REVOKE,"text"),(LOCK,"text")):
+                for fn,sig in ((ACTIVATE,"text,text"),(REVOKE,"text"),(CONTEXT,"text"),(LOCK,"text")):
                     c.exec_driver_sql(f"DROP FUNCTION {fn}({sig})")
+                c.exec_driver_sql(f"DROP TABLE {ATTEST}")
                 c.exec_driver_sql(f"DROP TABLE {APPROVAL}")
             c.exec_driver_sql(f"DROP FUNCTION IF EXISTS {FN}(text)")
             c.exec_driver_sql(f"DROP TRIGGER IF EXISTS source_event_freeze ON {EVENT}")
