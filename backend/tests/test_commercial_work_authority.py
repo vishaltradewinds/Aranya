@@ -276,3 +276,52 @@ def test_multi_object_manifest_and_exact_documentary_review(api):
     with sessions() as s:
         assert s.get(db.CommercialOutcomeReview,oid).outcome_digest==packet["expected_digest"]
     assert c.post(review,headers=reviewer,json={"note":"replay","expected_digest":packet["expected_digest"]}).status_code==409
+
+
+def test_multi_evidence_handover_acknowledgement(api):
+    from app.commercial_task_evidence import canonical_digest
+    c,sessions,_=api
+    j=make_journey(c);confirm(c,j)
+    t=make_task(c,j,evidence_required=["PHOTO","DOCUMENT"]);progress(c,t)
+    photo=capture(c,t,"PHOTO",b"photo").json()["id"]
+    doc=capture(c,t,"DOCUMENT",b"document").json()["id"]
+    unused=capture(c,t,"NOTE",b"not shared").json()["id"]
+    path="/api/v1/transactions/tasks/"+t+"/handover"
+    for ids in ([photo],[photo,photo],[]):
+        assert c.post(path,headers=auth(),json={"to_party":"receiver","evidence_ids":ids}).status_code==409
+    result=c.post(path,headers=auth(),json={"to_party":"receiver","evidence_ids":[doc,photo],"notes":"original terms","quantity":2,"unit":"kg"})
+    assert result.status_code==201,result.text
+    hid=result.json()["id"]
+    packet="/api/v1/transactions/handovers/"+hid+"/packet"
+    accept="/api/v1/transactions/handovers/"+hid+"/accept"
+    receiver=auth("receiver")
+    for h in (auth(),auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get(packet,headers=h).status_code==404
+    inspected=c.get(packet,headers=receiver)
+    assert inspected.status_code==200,inspected.text
+    body=inspected.json()
+    digest=body["packet_digest"]
+    assert digest==canonical_digest(body["packet"])==result.json()["packet_digest"]
+    assert body["packet"]["notes"]=="original terms"
+    assert [i["id"] for i in body["packet"]["evidence"]["items"]]==sorted([photo,doc])
+    assert c.get(packet+"/evidence/"+doc,headers=receiver).content==b"document"
+    assert c.get(packet+"/evidence/"+unused,headers=receiver).status_code==404
+    assert c.post(accept,headers=receiver,json={}).status_code==409
+    assert c.post(accept,headers=receiver,json={"expected_digest":"0"*64}).status_code==409
+    with sessions() as s:
+        obj=s.get(db.EvidenceObjectRecord,doc);original=obj.content_hash
+        obj.content_hash="0"*64;s.commit()
+    assert c.post(accept,headers=receiver,json={"expected_digest":digest}).status_code==409
+    with sessions() as s:
+        s.get(db.EvidenceObjectRecord,doc).content_hash=original
+        s.get(db.HandoverRecord,hid).quantity=3;s.commit()
+    assert c.post(accept,headers=receiver,json={"expected_digest":digest}).status_code==409
+    with sessions() as s:
+        s.get(db.HandoverRecord,hid).quantity=2;s.commit()
+    assert c.post(accept,headers=receiver,json={"expected_digest":digest,"notes":"received"}).status_code==200
+    assert c.post(accept,headers=receiver,json={"expected_digest":digest}).status_code==409
+    with sessions() as s:
+        receipt=s.get(db.CommercialHandoverAcknowledgement,hid)
+        assert receipt.packet_digest==digest and receipt.recipient_id=="receiver" and receipt.note=="received"
+        assert s.get(db.HandoverRecord,hid).notes=="original terms"
+    assert c.get("/api/v1/work/tasks/"+t,headers=auth()).json()["state"]=="EVIDENCE_PENDING"
