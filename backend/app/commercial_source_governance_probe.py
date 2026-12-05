@@ -1,9 +1,9 @@
 """Disposable native dual-authority policy lifecycle qualification.
 
 Reuses the existing signed measured-handover, source policy, event and scoped
-snapshot views. Approval identities are separate DB logins, but fixture keys
-and trusted activation verifier are controlled by the lab. No production
-enrollment, permanent authority registry or event-receipt mutation.
+snapshot views and event receipt columns. Separate database identities,
+but fixture keys and attester are controlled by the lab. No production
+enrollment or permanent authority registry.
 """
 import json
 from secrets import token_hex
@@ -32,6 +32,8 @@ RECEIPT="public.aranya_probe_record_governed_source"
 RECEIPT_WRITER="aranya_probe_governed_receipt_writer"
 ACTIVATE="public.aranya_probe_activate_source_policy"
 REVOKE="public.aranya_probe_revoke_source_policy"
+AUTH_ADMIN="aranya_probe_approval_revocation"
+AUTH_REVOKE="public.aranya_probe_revoke_approval_authority"
 LOCK="public.aranya_probe_lock_governed_source"
 LOGIN_BY_ROLE=dict(zip(ROLES,(ENROLL,CALIBRATE)))
 
@@ -60,7 +62,8 @@ def install(owner,passwords,authorities):
           ADD COLUMN authority_digest text,
           ADD COLUMN activation_digest text,
           ADD COLUMN activated_at timestamptz,
-          ADD COLUMN revoked_at timestamptz""")
+          ADD COLUMN revoked_at timestamptz,
+          ADD COLUMN authority_revocations jsonb NOT NULL DEFAULT '{{}}'::jsonb""")
         c.execute(text(f"""UPDATE {POLICY} SET revoked=true,authorities=CAST(:a AS jsonb),authority_digest=:d"""),
             {"a":json.dumps(authorities),"d":digest(authorities)})
         c.exec_driver_sql(f"""ALTER TABLE {POLICY} ADD CHECK (
@@ -104,7 +107,8 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='42501'; END IF;
             IF e.recorded_at IS NOT NULL THEN RAISE EXCEPTION 'Event consumed' USING ERRCODE='23514'; END IF;
             SELECT * INTO p FROM {POLICY} WHERE key_id=e.key_id FOR UPDATE;
-            IF NOT FOUND OR p.lifecycle_state='REVOKED' OR p.policy_digest IS DISTINCT FROM e.policy_digest THEN
+            IF NOT FOUND OR p.lifecycle_state='REVOKED' OR p.policy_digest IS DISTINCT FROM e.policy_digest
+                OR p.authority_revocations <> '{{}}'::jsonb THEN
               RAISE EXCEPTION 'Policy unavailable' USING ERRCODE='42501'; END IF;
             PERFORM 1 FROM public.work_tasks t JOIN public.handovers h ON h.task_id=t.id
               WHERE h.id=e.handover_id FOR UPDATE OF t,h;
@@ -193,7 +197,20 @@ def install(owner,passwords,authorities):
             IF NOT FOUND THEN RAISE EXCEPTION 'Policy unavailable' USING ERRCODE='23514'; END IF;
             RETURN 'REVOKED';
           END $$""")
-        for fn,signature,login in ((LOCK,"text",RELY),(CONTEXT,"text,text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(RECEIPT,"text,text",RECEIPT_WRITER),(REVOKE,"text",ADMIN)):
+        # Revocation and receipt serialize on the same policy row. Preserve
+        # original authority pins rather than replacing trust after approval.
+        c.exec_driver_sql(f"""CREATE FUNCTION {AUTH_REVOKE}(p_key text,p_authority_key text) RETURNS text
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+          BEGIN
+            IF session_user<>'{AUTH_ADMIN}' THEN RAISE EXCEPTION 'Approval revocation authority required' USING ERRCODE='42501'; END IF;
+            UPDATE {POLICY} p SET authority_revocations=p.authority_revocations ||
+              jsonb_build_object(p_authority_key,clock_timestamp())
+              WHERE p.key_id=p_key AND NOT (p.authority_revocations ? p_authority_key)
+              AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.authorities) a WHERE a->>'key_id'=p_authority_key);
+            IF NOT FOUND THEN RAISE EXCEPTION 'Approval credential unavailable' USING ERRCODE='23514'; END IF;
+            RETURN 'REVOKED';
+          END $""")
+        for fn,signature,login in ((AUTH_REVOKE,"text,text",AUTH_ADMIN),(LOCK,"text",RELY),(CONTEXT,"text,text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(RECEIPT,"text,text",RECEIPT_WRITER),(REVOKE,"text",ADMIN)):
             c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({signature}) FROM PUBLIC")
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {login}")
 
@@ -240,11 +257,12 @@ def reject_verify(engine,event,proof,**kw):
         return
     raise RuntimeError("Unapproved policy accepted")
 
-def run(owner,*,revoke_before_receipt=False):
+def run(owner,*,revoke_before_receipt=False,revoke_approver=False):
+    require(not (revoke_before_receipt and revoke_approver),"Separate revocation scenarios required")
     field,policy,event,proof,mh=prepare_fixture(owner)
     authorities,approvals=authorities_for(policy)
     setup(owner,field,policy,event)
-    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER)}
+    passwords={r:token_hex(32) for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER,AUTH_ADMIN)}
     engines={}
     installed=False
     checks=0
@@ -257,6 +275,7 @@ def run(owner,*,revoke_before_receipt=False):
                 require(scalar(c,"SELECT session_user")==role,"Wrong governance login");checks+=1
                 for stmt in (f"UPDATE {POLICY} SET revoked=false WHERE false",
                     f"UPDATE {POLICY} SET lifecycle_state='ACTIVE' WHERE false",
+                    f"UPDATE {POLICY} SET authority_revocations='{{}}'::jsonb WHERE false",
                     f"UPDATE {EVENT} SET proof=NULL WHERE false",
                     f"UPDATE {APPROVAL} SET envelope=envelope WHERE false",
                     f"DELETE FROM {APPROVAL} WHERE false",f"UPDATE {ATTEST} SET assessment_digest='forged' WHERE false",
@@ -272,9 +291,15 @@ def run(owner,*,revoke_before_receipt=False):
                     for stmt in (f"SELECT * FROM {ATTEST}",f"SELECT * FROM {EVENT}",f"SELECT * FROM {POLICY}",
                         f"SELECT * FROM {APPROVAL}",f"SELECT * FROM {SCHEMA}.handovers","SET ROLE "+RELY):
                         expect_sqlstate(c,stmt,"42501");checks+=1
+                if role!=AUTH_ADMIN:
+                    expect_sqlstate(c,f"SELECT {AUTH_REVOKE}('fixture-source','fixture-approval-key-0')","42501");checks+=1
+                else:
+                    for stmt in (f"SELECT * FROM {POLICY}",f"SELECT * FROM {APPROVAL}",f"SELECT * FROM {EVENT}",
+                        f"SELECT * FROM {ATTEST}","SET ROLE "+RELY):
+                        expect_sqlstate(c,stmt,"42501");checks+=1
                 if role!=ADMIN:
                     expect_sqlstate(c,f"SELECT {REVOKE}('fixture-source')","42501");checks+=1
-        rely,admin,enroll,calibrate,writer,receipt_writer=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER))
+        rely,admin,enroll,calibrate,writer,receipt_writer,auth_admin=(engines[r] for r in (RELY,ADMIN,ENROLL,CALIBRATE,ACTIVATOR,RECEIPT_WRITER,AUTH_ADMIN))
         require(tuple(state(owner))==("PENDING",True,None,None,None),"Policy not initially inactive");checks+=1
         reject_verify(rely,event,proof);checks+=1
         with receipt_writer.begin() as c:
@@ -350,7 +375,27 @@ def run(owner,*,revoke_before_receipt=False):
             require(verify_current(c,event,proof,receipt=True)==result,"Governed receipt assessment mismatch");checks+=1
         with receipt_writer.begin() as c:
             expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{'0'*64}')","23514");checks+=1
-        if not revoke_before_receipt:
+        if revoke_approver:
+            with auth_admin.begin() as c:
+                expect_sqlstate(c,f"SELECT {AUTH_REVOKE}('fixture-source','unknown')","23514");checks+=1
+            with auth_admin.connect() as c:
+                tx=c.begin()
+                try:
+                    require(scalar(c,f"SELECT {AUTH_REVOKE}('fixture-source','fixture-approval-key-0')")=="REVOKED","Approval revocation failed")
+                finally:tx.rollback()
+            with rely.begin() as c:
+                require(verify_current(c,event,proof)==result,"Rolled-back revocation blocked active policy");checks+=1
+            with auth_admin.begin() as c:
+                require(scalar(c,f"SELECT {AUTH_REVOKE}('fixture-source','fixture-approval-key-0')")=="REVOKED","Approval revocation failed");checks+=1
+                expect_sqlstate(c,f"SELECT {AUTH_REVOKE}('fixture-source','fixture-approval-key-0')","23514");checks+=1
+            with rely.begin() as c:
+                expect_sqlstate(c,f"SELECT {LOCK}('{event}')","42501");checks+=1
+            with receipt_writer.begin() as c:
+                expect_sqlstate(c,f"SELECT {RECEIPT}('{event}','{digest(result)}')","42501");checks+=1
+            with owner.connect() as c:
+                identity(c)
+                require(scalar(c,f"SELECT lifecycle_state='ACTIVE' AND NOT revoked AND authority_revocations ? 'fixture-approval-key-0' FROM {POLICY}"),"Approval revocation changed source history");checks+=1
+        if not (revoke_before_receipt or revoke_approver):
             with receipt_writer.connect() as c:
                 tx=c.begin()
                 try:
@@ -375,7 +420,7 @@ def run(owner,*,revoke_before_receipt=False):
             require(outcomes==["23514","committed"],"Governed receipt replay succeeded");checks+=2
         with admin.begin() as c:
             require(scalar(c,f"SELECT {REVOKE}('fixture-source')")=="REVOKED","Revocation failed");checks+=1
-        denied_code="42501" if revoke_before_receipt else "23514"
+        denied_code="42501" if (revoke_before_receipt or revoke_approver) else "23514"
         with rely.begin() as c:
             expect_sqlstate(c,f"SELECT {LOCK}('{event}')",denied_code);checks+=1
         with writer.begin() as c:
@@ -387,12 +432,13 @@ def run(owner,*,revoke_before_receipt=False):
         with owner.connect() as c:
             identity(c)
             e=c.execute(text(f"SELECT proof,assessment_digest,recorded_at FROM {EVENT}")).one()
-            if revoke_before_receipt:
+            if revoke_before_receipt or revoke_approver:
                 require(tuple(e)==(None,None,None),"Revoked policy receipt recorded")
             else:
                 require(e.proof==proof and e.assessment_digest==digest(result) and e.recorded_at is not None,"Governed receipt binding lost")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:t",{"t":field["criterion"]["task_id"]})==0,"Unexpected settlement");checks+=2
-        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":6,"governed_receipt_committed":not revoke_before_receipt,
+        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":7,"governed_receipt_committed":not (revoke_before_receipt or revoke_approver),
+            "approver_revocation_before_receipt_denied":revoke_approver,
             "revocation_before_receipt_denied":revoke_before_receipt,
             "two_exact_signed_approvals_verified":True,"activation_rollback":True,
             "revocation_terminal":True,"trusted_activation_attester":True,"writer_requires_exact_attestation":True,
@@ -402,7 +448,7 @@ def run(owner,*,revoke_before_receipt=False):
         with owner.begin() as c:
             identity(c)
             if installed:
-                for fn,sig in ((RECEIPT,"text,text"),(ACTIVATE,"text,text"),(REVOKE,"text"),(CONTEXT,"text,text"),(LOCK,"text")):
+                for fn,sig in ((AUTH_REVOKE,"text,text"),(RECEIPT,"text,text"),(ACTIVATE,"text,text"),(REVOKE,"text"),(CONTEXT,"text,text"),(LOCK,"text")):
                     c.exec_driver_sql(f"DROP FUNCTION {fn}({sig})")
                 c.exec_driver_sql(f"DROP TABLE {ATTEST}")
                 c.exec_driver_sql(f"DROP TABLE {APPROVAL}")
@@ -424,6 +470,7 @@ def main():
     check_database(engine,managed=True)
     print(json.dumps(run(engine),sort_keys=True))
     print(json.dumps(run(engine,revoke_before_receipt=True),sort_keys=True))
+    print(json.dumps(run(engine,revoke_approver=True),sort_keys=True))
 
 if __name__=="__main__":
     main()
