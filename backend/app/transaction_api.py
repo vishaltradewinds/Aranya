@@ -4,6 +4,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 from .auth import Principal
+from .commercial_transition_runtime import execute_handover
+from .db import RUNTIME
 from .commercial_identity import require_active_permission
 from .db import SessionLocal, HandoverRecord, SettlementRecord, CommercialHandoverScope, CommercialHandoverPacket, CommercialHandoverAcknowledgement
 from .commercial_work_authority import scoped_task, active_party, recipient_handover
@@ -81,6 +83,20 @@ def read_handover_evidence(handover_id:str,evidence_id:str,principal:Principal=r
 
 @router.post("/handovers/{handover_id}/accept")
 def accept_handover(handover_id:str,p:AcceptIn,principal:Principal=require_active_permission("transaction:accept")):
+    if RUNTIME.commercial_handover_passwords is not None:
+        # The restricted routine checks exact binding, both current actors,
+        # evidence, terms, digest and state. No owner locks or owner mutation
+        # before this transaction, and never fall back to the legacy path.
+        state=execute_handover(RUNTIME,principal,handover_id,p.expected_digest,p.notes)
+        # Preserve existing response contract. This is a scoped read after
+        # commit; a later read failure cannot roll back the recorded receipt.
+        with SessionLocal() as db:
+            h,_=recipient_handover(db,handover_id,principal)
+            if h.state!=state or h.accepted_by!=principal.user_id or h.accepted_at is None:
+                raise HTTPException(503,"Handover receipt response unavailable")
+            return {"id":h.id,"state":h.state,"accepted_by":h.accepted_by,"accepted_at":h.accepted_at}
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted handover execution not qualified for managed runtime")
     with SessionLocal() as db:
         h,t=recipient_handover(db,handover_id,principal)
         if h.state!="PENDING_ACCEPTANCE" or t.state!="HANDOVER_PENDING":

@@ -18,6 +18,7 @@ class RuntimeConfig:
     application_domain: str = 'combined_lab'
     commercial_writer_passwords: tuple[str,str] | None = field(default=None, repr=False)
     commercial_review_passwords: tuple[str,str] | None = field(default=None, repr=False)
+    commercial_handover_passwords: tuple[str,str] | None = field(default=None, repr=False)
 
     @property
     def forest_enabled(self) -> bool:
@@ -120,8 +121,21 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Writer and reviewer credentials must be distinct")
     elif any(review_passwords):
         raise RuntimeError("Unexpected review mediation credentials")
+    handover_mediated=flag(env,"ARANYA_LAB_HANDOVER_MEDIATION",False)
+    handover_passwords=(env.get("ARANYA_LAB_HANDOVER_RECIPIENT",""),env.get("ARANYA_LAB_HANDOVER_FOREIGN",""))
+    if handover_mediated:
+        if not (lab and mode=="test" and simulation and domain=="combined_lab"):
+            raise RuntimeError("Handover mediation requires isolated synthetic lab")
+        if any(not re.fullmatch(r"[0-9a-f]{64}",v) for v in handover_passwords) or len(set(handover_passwords))!=2:
+            raise RuntimeError("Distinct restricted handover credentials required")
+        existing=(set(passwords) if mediated else set()) | (set(review_passwords) if review_mediated else set())
+        if existing & set(handover_passwords):
+            raise RuntimeError("Handover credentials must be separate")
+    elif any(handover_passwords):
+        raise RuntimeError("Unexpected handover mediation credentials")
     return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None,
-                         review_passwords if review_mediated else None)
+                         review_passwords if review_mediated else None,
+                         handover_passwords if handover_mediated else None)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:

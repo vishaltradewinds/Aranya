@@ -31,6 +31,16 @@ def execute_review(runtime,principal,outcome_id,digest,note):
     return _execute(runtime,principal,runtime.commercial_review_passwords,REVIEW_BINDINGS,REVIEW_CALL,
                     {'outcome':outcome_id,'digest':digest,'note':note},'DOCUMENTED')
 
+HANDOVER_BINDINGS={
+    ('commercial-native-receiver','commercial-native-a','PRODUCER'):('aranya_probe_handover_recipient',0),
+    ('commercial-native-foreign','commercial-native-b','PRODUCER'):('aranya_probe_handover_foreign',1),
+}
+HANDOVER_CALL=text('SELECT public.aranya_probe_handover_ack(:handover,:digest,:note)')
+
+def execute_handover(runtime,principal,handover_id,digest,note):
+    return _execute(runtime,principal,runtime.commercial_handover_passwords,HANDOVER_BINDINGS,HANDOVER_CALL,
+                    {'handover':handover_id,'digest':digest,'note':note},'ACCEPTED')
+
 def _execute(runtime,principal,passwords,bindings,statement,params,expected):
     if not (runtime.integrated_lab and runtime.environment=="test" and runtime.simulation and passwords):
         raise HTTPException(503,"Restricted transition execution unavailable")

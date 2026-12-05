@@ -175,3 +175,26 @@ def test_review_mediation_configuration():
     with pytest.raises(RuntimeError):
         load_runtime(managed() | {"ARANYA_LAB_REVIEW_MEDIATION":"true",
             "ARANYA_LAB_REVIEW_WRITER_B":"c"*64,"ARANYA_LAB_REVIEW_WRITER_A":"d"*64})
+
+
+def test_handover_mediation_configuration():
+    env=lab_mediation_env() | {
+        "ARANYA_LAB_REVIEW_MEDIATION":"true","ARANYA_LAB_REVIEW_WRITER_B":"c"*64,
+        "ARANYA_LAB_REVIEW_WRITER_A":"d"*64,"ARANYA_LAB_HANDOVER_MEDIATION":"true",
+        "ARANYA_LAB_HANDOVER_RECIPIENT":"e"*64,"ARANYA_LAB_HANDOVER_FOREIGN":"f"*64}
+    cfg=load_runtime(env)
+    assert cfg.commercial_handover_passwords==("e"*64,"f"*64)
+    assert "e"*64 not in repr(cfg) and "f"*64 not in repr(cfg)
+    for change in (
+        {"ARANYA_LAB_HANDOVER_FOREIGN":"e"*64},
+        {"ARANYA_LAB_HANDOVER_FOREIGN":"a"*64},
+        {"ARANYA_LAB_HANDOVER_FOREIGN":"c"*64},
+        {"ARANYA_LAB_HANDOVER_MEDIATION":"false"},
+        {"ARANYA_LAB_HANDOVER_RECIPIENT":""},
+        {"ARANYA_LAB_HANDOVER_FOREIGN":"invalid"},
+    ):
+        with pytest.raises(RuntimeError):
+            load_runtime(env | change)
+    with pytest.raises(RuntimeError):
+        load_runtime(managed() | {"ARANYA_LAB_HANDOVER_MEDIATION":"true",
+            "ARANYA_LAB_HANDOVER_RECIPIENT":"e"*64,"ARANYA_LAB_HANDOVER_FOREIGN":"f"*64})
