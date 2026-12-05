@@ -159,6 +159,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
       - name: Independently attested restricted source receipt execution
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
+      - name: Governed dual-authority source policy lifecycle
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
