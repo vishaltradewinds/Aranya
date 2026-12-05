@@ -175,7 +175,7 @@ def install(owner,passwords,authorities):
             RETURN 'ACTIVE';
           END $$""")
         c.exec_driver_sql(f"""CREATE FUNCTION {RECEIPT}(p_event text,p_digest text) RETURNS text
-          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           DECLARE a record; ctx text;
           BEGIN
             IF session_user<>'{RECEIPT_WRITER}' THEN RAISE EXCEPTION 'Receipt writer required' USING ERRCODE='42501'; END IF;
@@ -187,7 +187,7 @@ def install(owner,passwords,authorities):
               WHERE event_id=p_event AND recorded_at IS NULL;
             IF NOT FOUND THEN RAISE EXCEPTION 'Event consumed' USING ERRCODE='23514'; END IF;
             RETURN a.assessment_digest;
-          END $""")
+          END $$""")
         c.exec_driver_sql(f"""CREATE FUNCTION {REVOKE}(p_key text) RETURNS text
           LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           BEGIN
@@ -200,7 +200,7 @@ def install(owner,passwords,authorities):
         # Revocation and receipt serialize on the same policy row. Preserve
         # original authority pins rather than replacing trust after approval.
         c.exec_driver_sql(f"""CREATE FUNCTION {AUTH_REVOKE}(p_key text,p_authority_key text) RETURNS text
-          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
           BEGIN
             IF session_user<>'{AUTH_ADMIN}' THEN RAISE EXCEPTION 'Approval revocation authority required' USING ERRCODE='42501'; END IF;
             UPDATE {POLICY} p SET authority_revocations=p.authority_revocations ||
@@ -209,7 +209,7 @@ def install(owner,passwords,authorities):
               AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.authorities) a WHERE a->>'key_id'=p_authority_key);
             IF NOT FOUND THEN RAISE EXCEPTION 'Approval credential unavailable' USING ERRCODE='23514'; END IF;
             RETURN 'REVOKED';
-          END $""")
+          END $$""")
         for fn,signature,login in ((AUTH_REVOKE,"text,text",AUTH_ADMIN),(LOCK,"text",RELY),(CONTEXT,"text,text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(RECEIPT,"text,text",RECEIPT_WRITER),(REVOKE,"text",ADMIN)):
             c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({signature}) FROM PUBLIC")
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {login}")
