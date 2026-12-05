@@ -117,33 +117,7 @@ jobs:
       - name: Evaluate reduced frontend runtime candidate (not release)
         if: always() && steps.inventory.outcome == 'success'
         run: |
-          base=gcr.io/distroless/nodejs22-debian13:nonroot@sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
-          docker pull "$base"
-          pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
-          printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
-          docker build --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
-          ARG BASE
-          FROM aranya-web-qualification AS source
-          FROM $BASE
-          WORKDIR /app
-          ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-          COPY --from=source --chown=65532:65532 /app /app
-          USER 65532:65532
-          EXPOSE 3000
-          ENTRYPOINT ["/nodejs/bin/node"]
-          CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
-          DOCKERFILE
-          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-candidate > qualification/web-candidate-image.txt
-          docker run --rm aranya-web-candidate -e 'if(process.getuid()!==65532)process.exit(1); console.log(process.version)' > qualification/web-candidate-node.txt
-          cid=$(docker run -d --network none aranya-web-candidate)
-          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
-          ready=0
-          for i in $(seq 1 30); do
-            if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
-            sleep 1
-          done
-          test "$ready" = 1
-          printf 'Synthetic frontend smoke passed; not integrated or release approved\n' > qualification/web-candidate-smoke.txt
+          bash infra/qualification/build_reduced_web.sh
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker save aranya-web-candidate -o "$RUNNER_TEMP/aranya-web-candidate.tar"
           docker run --rm -v "$RUNNER_TEMP/aranya-web-candidate.tar:/image.tar:ro" \
@@ -408,7 +382,7 @@ jobs:
         if: always() && steps.inventory.outcome == 'success'
         run: |
           cd qualification
-          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Retain qualification evidence
         if: always()
@@ -422,7 +396,7 @@ jobs:
   wolfi-api-qualification:
     # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -721,6 +695,46 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
           echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
+      - name: Build and strictly qualify patched frontend in the Wolfi runner
+        run: |
+          set -euo pipefail
+          test ! -e qualification
+          mkdir -p wolfi-qualification/paired-web "$RUNNER_TEMP/aranya-trivy-cache"
+          ln -s "$PWD/wolfi-qualification/paired-web" qualification
+          # Reuse the Debian build already made for the MQTT client fixture
+          # only as the authenticated package extraction tool, never as API.
+          docker tag aranya-wolfi-mqtt-client-fixture aranya-api-qualification
+          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
+          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
+          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
+          cmp frontend/package-lock.json qualification/npm-resolved-lock.json
+          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
+          for image in aranya-web-build-qualification aranya-web-qualification; do
+            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
+          done
+          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
+          bash infra/qualification/build_reduced_web.sh
+          bash infra/qualification/web_openssl_candidate.sh
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path('qualification/web-openssl-audit.json').read_text())
+          results=doc.get('Results',[])
+          assert any(r.get('Class')=='os-pkgs' and r.get('Type')=='debian' for r in results), 'missing recognized Debian scan'
+          assert not any(r.get('Vulnerabilities') for r in results), 'strict frontend scan failed'
+          PY
+          docker run --rm --network none aranya-web-openssl-diagnostic -e 'process.stdout.write(require("fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
+          read -r web_id web_user < qualification/web-openssl-image.txt
+          test "$web_user" = 65532:65532
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$web_id"
+          archive="$RUNNER_TEMP/aranya-paired-web.tar"
+          trap 'rm -f "$archive"' EXIT
+          docker save "$web_id" -o "$archive"
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-openssl-sbom.cdx.json
+          python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
+      - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
+        run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
       - name: Bind and retain diagnostic evidence
         if: always()
         run: |
