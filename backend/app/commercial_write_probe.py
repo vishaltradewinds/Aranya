@@ -156,7 +156,7 @@ def inspect_definer(owner):
         check(not scalar(c,"SELECT has_schema_privilege(:r,'public','CREATE') OR has_database_privilege(:r,current_database(),'CREATE')",{"r":DEFINER}),"Definer retains CREATE")
         check(scalar(c,"SELECT count(*) FROM pg_proc WHERE proowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":DEFINER})==1,"Unexpected owned routines")
         check(scalar(c,"SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=:r) AND p.proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc p WHERE p.oid=to_regprocedure(:f)",{"r":DEFINER,"f":"public."+FUNCTION+"(text,text)"}),"Function ownership/config mismatch")
-        check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE'",{"f":"public."+FUNCTION+"(text,text)"}),"Public execution granted")
+        check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE')",{"f":"public."+FUNCTION+"(text,text)"}),"Public execution granted")
         # The definer cannot log in or be assumed by writers. The disposable
         # owner temporarily assumes it solely to verify its effective denials.
         c.exec_driver_sql(f"SET LOCAL ROLE {DEFINER}")
