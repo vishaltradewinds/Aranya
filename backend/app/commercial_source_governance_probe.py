@@ -36,6 +36,18 @@ AUTH_ADMIN="aranya_probe_approval_revocation"
 AUTH_REVOKE="public.aranya_probe_revoke_approval_authority"
 LOCK="public.aranya_probe_lock_governed_source"
 LOGIN_BY_ROLE=dict(zip(ROLES,(ENROLL,CALIBRATE)))
+CONTEXT_OWNER="aranya_probe_governance_context_definer"
+ACTIVATION_OWNER="aranya_probe_governance_activate_definer"
+RECEIPT_OWNER="aranya_probe_governance_receipt_definer"
+REVOCATION_OWNER="aranya_probe_governance_revoke_definer"
+AUTH_REVOCATION_OWNER="aranya_probe_governance_approval_definer"
+EXECUTION_ROLES={
+    CONTEXT_OWNER:(LOCK+"(text)",CONTEXT+"(text,text)"),
+    ACTIVATION_OWNER:(ACTIVATE+"(text,text)",),
+    RECEIPT_OWNER:(RECEIPT+"(text,text)",),
+    REVOCATION_OWNER:(REVOKE+"(text)",),
+    AUTH_REVOCATION_OWNER:(AUTH_REVOKE+"(text,text)",),
+}
 
 def authorities_for(policy):
     authorities=[];approvals=[]
@@ -164,7 +176,7 @@ def install(owner,passwords,authorities):
           BEGIN
             IF session_user<>'{ACTIVATOR}' THEN RAISE EXCEPTION 'Activation writer required' USING ERRCODE='42501'; END IF;
             ctx:={CONTEXT}(p_event,'PENDING');
-            SELECT * INTO e FROM {EVENT} WHERE event_id=p_event;
+            SELECT key_id INTO e FROM {EVENT} WHERE event_id=p_event;
             SELECT * INTO a FROM {ATTEST} WHERE event_id=p_event AND phase='ACTIVATION';
             IF NOT FOUND OR a.context_digest IS DISTINCT FROM ctx OR a.assessment_digest IS DISTINCT FROM p_digest
             THEN RAISE EXCEPTION 'Exact current activation attestation required' USING ERRCODE='23514'; END IF;
@@ -213,6 +225,96 @@ def install(owner,passwords,authorities):
         for fn,signature,login in ((AUTH_REVOKE,"text,text",AUTH_ADMIN),(LOCK,"text",RELY),(CONTEXT,"text,text",RELY),(ACTIVATE,"text,text",ACTIVATOR),(RECEIPT,"text,text",RECEIPT_WRITER),(REVOKE,"text",ADMIN)):
             c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({signature}) FROM PUBLIC")
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {login}")
+        install_execution_roles(c)
+
+def install_execution_roles(c):
+    for role in EXECUTION_ROLES:
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Governance execution role exists")
+        c.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {role}")
+    for table in (EVENT,POLICY):
+        c.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN lab_lock_pad boolean NOT NULL DEFAULT false CHECK(NOT lab_lock_pad)")
+    for grant in (
+        f"SELECT, UPDATE (lab_lock_pad) ON {EVENT}",
+        f"SELECT, UPDATE (lab_lock_pad) ON {POLICY}",
+        f"SELECT ON {APPROVAL}",
+        "SELECT (id,journey_id,evidence_required,state), UPDATE (updated_at) ON public.work_tasks",
+        "SELECT (id,task_id,from_party,to_party,quantity,unit,notes,evidence_id,state,accepted_by), UPDATE (created_at) ON public.handovers",
+        "SELECT (id,stakeholder_id), UPDATE (updated_at) ON public.journeys",
+        "SELECT (handover_id,task_id,organization_id,journey_id,sender_id,recipient_id) ON public.commercial_handover_scope",
+        "SELECT (journey_id,owner_id,organization_id) ON public.commercial_journey_scope",
+        "SELECT (handover_id,packet,packet_digest) ON public.commercial_handover_packets",
+        "SELECT (handover_id,recipient_id,packet_digest,note) ON public.commercial_handover_acknowledgements",
+        "SELECT (evidence_id,task_id,owner_id,organization_id,evidence_type,content_hash,payload) ON public.commercial_task_evidence",
+        "SELECT (id,entity_id,captured_by,evidence_type,content_hash,size_bytes,storage_status), UPDATE (mime_type) ON public.evidence_objects",
+    ):
+        c.exec_driver_sql(f"GRANT {grant} TO {CONTEXT_OWNER}")
+    c.exec_driver_sql(f"CREATE POLICY source_approval_context ON {APPROVAL} FOR SELECT TO {CONTEXT_OWNER} USING (key_id='fixture-source')")
+    for role in (ACTIVATION_OWNER,RECEIPT_OWNER):
+        c.exec_driver_sql(f"GRANT SELECT ON {ATTEST} TO {role}")
+        c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {CONTEXT}(text,text) TO {role}")
+    # Activation reads the event's key only; replace SELECT * in its routine
+    # with the exact event key projection before ownership transfer.
+    c.exec_driver_sql(f"GRANT SELECT (event_id,key_id) ON {EVENT} TO {ACTIVATION_OWNER}")
+    c.exec_driver_sql(f"GRANT SELECT (key_id,lifecycle_state), UPDATE (lifecycle_state,revoked,activation_digest,activated_at) ON {POLICY} TO {ACTIVATION_OWNER}")
+    c.exec_driver_sql(f"GRANT SELECT (event_id,recorded_at), UPDATE (proof,assessment_digest,recorded_at) ON {EVENT} TO {RECEIPT_OWNER}")
+    c.exec_driver_sql(f"GRANT SELECT (key_id,lifecycle_state), UPDATE (lifecycle_state,revoked,revoked_at) ON {POLICY} TO {REVOCATION_OWNER}")
+    c.exec_driver_sql(f"GRANT SELECT (key_id,authorities,authority_revocations), UPDATE (authority_revocations) ON {POLICY} TO {AUTH_REVOCATION_OWNER}")
+    for role,routines in EXECUTION_ROLES.items():
+        c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {role}")
+        for fn in routines:
+            c.exec_driver_sql(f"ALTER FUNCTION {fn} OWNER TO {role}")
+        c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {role}")
+
+def inspect_execution_roles(owner):
+    checks=0
+    with owner.begin() as c:
+        identity(c)
+        for role,routines in EXECUTION_ROLES.items():
+            def check(ok):
+                nonlocal checks
+                require(ok,"Governance execution role assurance failed")
+                checks+=1
+            check(scalar(c,"SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit) FROM pg_roles WHERE rolname=:r",{"r":role}))
+            check(scalar(c,"SELECT count(*) FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=:r) OR roleid=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==0)
+            check(scalar(c,"SELECT count(*) FROM pg_class WHERE relowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==0)
+            check(not scalar(c,"SELECT has_schema_privilege(:r,'public','CREATE') OR has_database_privilege(:r,current_database(),'CREATE')",{"r":role}))
+            check(scalar(c,"SELECT count(*) FROM pg_proc WHERE proowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==len(routines))
+            for fn in routines:
+                check(scalar(c,"SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=:r) AND p.proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc p WHERE p.oid=to_regprocedure(:f)",{"r":role,"f":fn}))
+                check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE')",{"f":fn}))
+            c.exec_driver_sql(f"SET LOCAL ROLE {role}")
+            try:
+                statements=[
+                    f"INSERT INTO {APPROVAL} SELECT * FROM {APPROVAL} WHERE false",
+                    f"UPDATE {APPROVAL} SET envelope=envelope WHERE false",
+                    f"DELETE FROM {ATTEST} WHERE false",
+                    f"UPDATE {ATTEST} SET assessment_digest='forged' WHERE false",
+                    f"UPDATE {POLICY} SET authority_digest='forged' WHERE false",
+                    f"UPDATE {EVENT} SET measurement_hash='forged' WHERE false",
+                    "UPDATE public.work_tasks SET state='COMPLETED' WHERE false",
+                    "UPDATE public.handovers SET quantity=3 WHERE false",
+                    "UPDATE public.evidence_objects SET content_hash='forged' WHERE false",
+                    "SELECT * FROM public.forest_units","SELECT * FROM public.settlements",
+                    "CREATE TABLE public.governance_definer_forbidden(id integer)",
+                ]
+                if role!=RECEIPT_OWNER:
+                    statements.append(f"UPDATE {EVENT} SET proof=NULL WHERE false")
+                if role!=AUTH_REVOCATION_OWNER:
+                    statements.append(f"UPDATE {POLICY} SET authority_revocations=authority_revocations WHERE false")
+                if role not in (ACTIVATION_OWNER,REVOCATION_OWNER):
+                    statements.append(f"UPDATE {POLICY} SET revoked=true WHERE false")
+                if role!=ACTIVATION_OWNER:
+                    statements.append(f"UPDATE {POLICY} SET activation_digest='forged' WHERE false")
+                if role!=REVOCATION_OWNER:
+                    statements.append(f"UPDATE {POLICY} SET revoked_at=clock_timestamp() WHERE false")
+                if role!=CONTEXT_OWNER:
+                    statements.append("SELECT * FROM public.commercial_task_evidence")
+                for stmt in statements:
+                    expect_sqlstate(c,stmt,"42501");checks+=1
+            finally:
+                c.exec_driver_sql("RESET ROLE")
+    return checks
 
 def submit(c,approval):
     role=approval["body"]["role"]
@@ -268,6 +370,7 @@ def run(owner,*,revoke_before_receipt=False,revoke_approver=False):
     checks=0
     try:
         install(owner,passwords,authorities);installed=True
+        definer_checks=inspect_execution_roles(owner)
         for role,pw in passwords.items():
             engines[role]=create_engine(owner.url.set(username=role,password=pw),poolclass=NullPool,hide_parameters=True)
             with engines[role].begin() as c:
@@ -279,7 +382,8 @@ def run(owner,*,revoke_before_receipt=False,revoke_approver=False):
                     f"UPDATE {EVENT} SET proof=NULL WHERE false",
                     f"UPDATE {APPROVAL} SET envelope=envelope WHERE false",
                     f"DELETE FROM {APPROVAL} WHERE false",f"UPDATE {ATTEST} SET assessment_digest='forged' WHERE false",
-                    f"DELETE FROM {ATTEST} WHERE false","SET ROLE aranya_lab"):
+                    f"DELETE FROM {ATTEST} WHERE false","SET ROLE aranya_lab",
+                    *("SET ROLE "+execution_role for execution_role in EXECUTION_ROLES)):
                     expect_sqlstate(c,stmt,"42501");checks+=1
                 if role!=ACTIVATOR:
                     expect_sqlstate(c,f"SELECT {ACTIVATE}('{event}','{'0'*64}')","42501");checks+=1
@@ -437,7 +541,8 @@ def run(owner,*,revoke_before_receipt=False,revoke_approver=False):
             else:
                 require(e.proof==proof and e.assessment_digest==digest(result) and e.recorded_at is not None,"Governed receipt binding lost")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:t",{"t":field["criterion"]["task_id"]})==0,"Unexpected settlement");checks+=2
-        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":7,"governed_receipt_committed":not (revoke_before_receipt or revoke_approver),
+        return {"governed_source_lifecycle_checks":checks,"direct_login_roles":7,"dedicated_nologin_definers":len(EXECUTION_ROLES),
+            "definer_catalog_and_denial_checks":definer_checks,"governed_receipt_committed":not (revoke_before_receipt or revoke_approver),
             "approver_revocation_before_receipt_denied":revoke_approver,
             "revocation_before_receipt_denied":revoke_before_receipt,
             "two_exact_signed_approvals_verified":True,"activation_rollback":True,
@@ -457,7 +562,7 @@ def run(owner,*,revoke_before_receipt=False,revoke_approver=False):
             c.exec_driver_sql(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
             c.exec_driver_sql(f"DROP TABLE {EVENT}")
             c.exec_driver_sql(f"DROP TABLE {POLICY}")
-            for role in passwords:
+            for role in (*passwords,*EXECUTION_ROLES):
                 if scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role}):
                     c.exec_driver_sql(f"DROP OWNED BY {role}")
                     c.exec_driver_sql(f"DROP ROLE {role}")
