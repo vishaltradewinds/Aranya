@@ -1,8 +1,8 @@
 """Separate attestation and receipt execution on a disposable measured event.
 
 Attester is trusted to run Python verification. Writer cannot supply arbitrary
-result fields or insert an attestation. The owner-controlled lock/context and
-write routines are lab-only; privileged owner and attester compromise remain
+result fields or insert an attestation. The dedicated lock/context and receipt execution roles are lab-only;
+privileged owner and attester compromise remain
 out of scope. No permanent enrollment or independent physical certification.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +21,8 @@ from .db_security_probe import identity,require,scalar,expect_sqlstate
 from .schema_readiness import check_runtime_role
 
 WRITER="aranya_probe_source_receipt_writer"
+LOCK_DEFINER="aranya_probe_source_lock_definer"
+WRITE_DEFINER="aranya_probe_source_write_definer"
 ATTEST="public.aranya_probe_source_attestation"
 CONTEXT="public.aranya_probe_source_attested_context"
 WRITE="public.aranya_probe_record_source_attestation"
@@ -61,8 +63,16 @@ def install(owner,passwords):
             IF NOT FOUND THEN RAISE EXCEPTION 'Journey unavailable' USING ERRCODE='42501'; END IF;
             PERFORM 1 FROM public.evidence_objects WHERE id=e.evidence_id FOR SHARE;
             IF NOT FOUND THEN RAISE EXCEPTION 'Source evidence unavailable' USING ERRCODE='42501'; END IF;
-            SELECT jsonb_build_array(to_jsonb(e),to_jsonb(p),to_jsonb(t),to_jsonb(h),to_jsonb(j),
-              to_jsonb(s),to_jsonb(js),to_jsonb(hp),to_jsonb(a),to_jsonb(v),to_jsonb(r))
+            SELECT jsonb_build_array(to_jsonb(e),to_jsonb(p),
+              jsonb_build_array(t.id,t.journey_id,t.evidence_required,t.state),
+              jsonb_build_array(h.id,h.task_id,h.from_party,h.to_party,h.quantity,h.unit,h.notes,h.evidence_id,h.state,h.accepted_by),
+              jsonb_build_array(j.id,j.stakeholder_id),
+              jsonb_build_array(s.handover_id,s.task_id,s.organization_id,s.journey_id,s.sender_id,s.recipient_id),
+              jsonb_build_array(js.journey_id,js.owner_id,js.organization_id),
+              jsonb_build_array(hp.handover_id,hp.packet,hp.packet_digest),
+              jsonb_build_array(a.handover_id,a.recipient_id,a.packet_digest,a.note),
+              jsonb_build_array(v.evidence_id,v.task_id,v.owner_id,v.organization_id,v.evidence_type,v.content_hash,v.payload),
+              jsonb_build_array(r.id,r.entity_id,r.captured_by,r.evidence_type,r.content_hash,r.size_bytes,r.storage_status))
               INTO ctx FROM public.handovers h JOIN public.work_tasks t ON t.id=h.task_id
               JOIN public.journeys j ON j.id=t.journey_id
               JOIN public.commercial_handover_scope s ON s.handover_id=h.id
@@ -96,6 +106,74 @@ def install(owner,passwords):
           END $$""")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {WRITE}(text,text) FROM PUBLIC")
         c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {WRITE}(text,text) TO {WRITER}")
+        # Row-lock SELECT requires UPDATE on at least one column. For the
+        # disposable ledger use an inert lock-only field instead of authority
+        # or receipt columns. Existing business tables retain explicit narrow
+        # timestamp/MIME privileges; neither routine writes those fields.
+        for table in (EVENT,POLICY):
+            c.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN lab_lock_pad boolean NOT NULL DEFAULT false CHECK(NOT lab_lock_pad)")
+        for role in (LOCK_DEFINER,WRITE_DEFINER):
+            require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Execution role exists")
+            c.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+            c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {role}")
+        for grant in (
+            f"SELECT, UPDATE (lab_lock_pad) ON {EVENT}",
+            f"SELECT, UPDATE (lab_lock_pad) ON {POLICY}",
+            "SELECT (id,journey_id,evidence_required,state), UPDATE (updated_at) ON public.work_tasks",
+            "SELECT (id,task_id,from_party,to_party,quantity,unit,notes,evidence_id,state,accepted_by), UPDATE (created_at) ON public.handovers",
+            "SELECT (id,stakeholder_id), UPDATE (updated_at) ON public.journeys",
+            "SELECT (handover_id,task_id,organization_id,journey_id,sender_id,recipient_id) ON public.commercial_handover_scope",
+            "SELECT (journey_id,owner_id,organization_id) ON public.commercial_journey_scope",
+            "SELECT (handover_id,packet,packet_digest) ON public.commercial_handover_packets",
+            "SELECT (handover_id,recipient_id,packet_digest,note) ON public.commercial_handover_acknowledgements",
+            "SELECT (evidence_id,task_id,owner_id,organization_id,evidence_type,content_hash,payload) ON public.commercial_task_evidence",
+            "SELECT (id,entity_id,captured_by,evidence_type,content_hash,size_bytes,storage_status), UPDATE (mime_type) ON public.evidence_objects",
+        ):
+            c.exec_driver_sql(f"GRANT {grant} TO {LOCK_DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT ON {ATTEST} TO {WRITE_DEFINER}")
+        c.exec_driver_sql(f"GRANT SELECT (event_id,recorded_at), UPDATE (proof,assessment_digest,recorded_at) ON {EVENT} TO {WRITE_DEFINER}")
+        c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {CONTEXT}(text) TO {WRITE_DEFINER}")
+        for role,routine in ((LOCK_DEFINER,CONTEXT+"(text)"),(WRITE_DEFINER,WRITE+"(text,text)")):
+            c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {role}")
+            c.exec_driver_sql(f"ALTER FUNCTION {routine} OWNER TO {role}")
+            c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {role}")
+
+def inspect_execution_roles(owner):
+    checks=0
+    with owner.begin() as c:
+        identity(c)
+        for role,routine in ((LOCK_DEFINER,CONTEXT+"(text)"),(WRITE_DEFINER,WRITE+"(text,text)")):
+            def check(ok):
+                nonlocal checks
+                require(ok,"Source execution role assurance failed")
+                checks+=1
+            check(scalar(c,"SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit) FROM pg_roles WHERE rolname=:r",{"r":role}))
+            check(scalar(c,"SELECT count(*) FROM pg_auth_members WHERE member=(SELECT oid FROM pg_roles WHERE rolname=:r) OR roleid=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==0)
+            check(scalar(c,"SELECT count(*) FROM pg_class WHERE relowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==0)
+            check(not scalar(c,"SELECT has_schema_privilege(:r,'public','CREATE') OR has_database_privilege(:r,current_database(),'CREATE')",{"r":role}))
+            check(scalar(c,"SELECT count(*) FROM pg_proc WHERE proowner=(SELECT oid FROM pg_roles WHERE rolname=:r)",{"r":role})==1)
+            check(scalar(c,"SELECT p.prosecdef AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=:r) AND p.proconfig=ARRAY['search_path=pg_catalog'] FROM pg_proc p WHERE p.oid=to_regprocedure(:f)",{"r":role,"f":routine}))
+            check(not scalar(c,"SELECT EXISTS (SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=to_regprocedure(:f) AND a.grantee=0 AND a.privilege_type='EXECUTE')",{"f":routine}))
+            c.exec_driver_sql(f"SET LOCAL ROLE {role}")
+            try:
+                common=(f"UPDATE {POLICY} SET revoked=true WHERE false",
+                    f"UPDATE {EVENT} SET measurement_hash='forged' WHERE false",
+                    f"INSERT INTO {ATTEST} SELECT * FROM {ATTEST} WHERE false",
+                    f"DELETE FROM {EVENT} WHERE false",
+                    "UPDATE public.handovers SET quantity=3 WHERE false",
+                    "UPDATE public.work_tasks SET state='COMPLETED' WHERE false",
+                    "UPDATE public.evidence_objects SET content_hash='forged' WHERE false",
+                    "SELECT * FROM public.forest_units","SELECT * FROM public.settlements",
+                    "CREATE TABLE public.source_definer_forbidden(id integer)")
+                extra=(f"UPDATE {EVENT} SET proof=NULL WHERE false",f"SELECT * FROM {ATTEST}",
+                    "SELECT * FROM public.work_tasks") if role==LOCK_DEFINER else (
+                    f"SELECT * FROM {POLICY}","SELECT * FROM public.commercial_task_evidence",
+                    f"UPDATE {EVENT} SET lab_lock_pad=false WHERE false")
+                for stmt in common+extra:
+                    expect_sqlstate(c,stmt,"42501");checks+=1
+            finally:
+                c.exec_driver_sql("RESET ROLE")
+    return checks
 
 def attest(c,event,proof):
     check_runtime_role(c)
@@ -135,6 +213,7 @@ def run(owner):
     checks=0
     try:
         install(owner,passwords);installed=True
+        definer_checks=inspect_execution_roles(owner)
         for role,pw in passwords.items():
             engines[role]=create_engine(owner.url.set(username=role,password=pw),poolclass=NullPool,hide_parameters=True)
             with engines[role].begin() as c:
@@ -143,7 +222,7 @@ def run(owner):
                 for stmt in (f"UPDATE {EVENT} SET proof=NULL WHERE false",
                     f"DELETE FROM {ATTEST} WHERE false",f"UPDATE {ATTEST} SET proof=proof WHERE false",
                     "UPDATE public.work_tasks SET state='COMPLETED' WHERE false","SELECT * FROM public.settlements",
-                    "SET ROLE aranya_lab"):
+                    "SET ROLE aranya_lab","SET ROLE "+LOCK_DEFINER,"SET ROLE "+WRITE_DEFINER):
                     expect_sqlstate(c,stmt,"42501");checks+=1
                 if role!=RELY:
                     expect_sqlstate(c,f"INSERT INTO {ATTEST} SELECT * FROM {ATTEST} WHERE false","42501");checks+=1
@@ -218,7 +297,8 @@ def run(owner):
         return {"attested_source_receipt_checks":checks,"direct_login_roles":3,
             "writer_requires_exact_attestation":True,"current_context_rechecked":True,
             "concurrent_results":sorted(results),"trusted_attester":True,
-            "owner_side_definers":True,"independent_administration":False,"production_authorized":False}
+            "owner_side_definers":False,"dedicated_nologin_definers":2,
+            "definer_catalog_and_denial_checks":definer_checks,"independent_administration":False,"production_authorized":False}
     finally:
         for engine in engines.values():engine.dispose()
         with owner.begin() as c:
@@ -233,7 +313,7 @@ def run(owner):
             c.exec_driver_sql(f"DROP TABLE {EVENT}")
             c.exec_driver_sql(f"DROP TABLE {POLICY}")
             if installed:
-                for role in passwords:
+                for role in (*passwords,LOCK_DEFINER,WRITE_DEFINER):
                     c.exec_driver_sql(f"DROP OWNED BY {role}")
                     c.exec_driver_sql(f"DROP ROLE {role}")
 
