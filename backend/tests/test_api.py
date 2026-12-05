@@ -6,7 +6,7 @@ from app.main import app
 from app.auth import Principal,Role,issue_token
 import pytest
 from datetime import datetime, timezone
-from app.db import SessionLocal, OrganizationRecord, UserRecord
+from app.db import SessionLocal, OrganizationRecord, UserRecord, CommercialLotReviewGrant
 
 @pytest.fixture(scope="module", autouse=True)
 def current_identity_fixture():
@@ -44,6 +44,10 @@ def test_evidence_chain_is_append_only_and_verifiable():
     evidence=client.post(f"/api/v1/lots/{lot_id}/evidence",headers=auth(),json={"evidence_type":"ORIGIN","source":"producer-declaration","reference":"doc://origin-001","metadata":{"note":"initial"}})
     assert evidence.status_code==201
     first=evidence.json()
+    with SessionLocal() as db:
+        db.add(CommercialLotReviewGrant(lot_id=lot_id,reviewer_id="reviewer-001",
+            reviewer_org_id="org-compliance",active=True,authority_ref="synthetic-independent-review"))
+        db.commit()
     verify=client.post(f'/api/v1/evidence/{first["id"]}/verify',headers=auth(Role.COMPLIANCE,user="reviewer-001",org="org-compliance"),json={"status":"DOCUMENTED","verifier_note":"document checked"})
     assert verify.status_code==200
     second=verify.json()
