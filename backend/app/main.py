@@ -17,7 +17,9 @@ from .state import LotStatus,can_transition
 from .evidence import EvidenceType, EvidenceStatus as EvidenceLevel
 from .regulatory import RuleRegistry,MP_BASELINE_RULES,RegulatoryStatus,RegulatoryContext
 from .auth import Principal
-from .commercial_identity import require_active_permission
+from .commercial_identity import require_active_permission, assert_current_commercial_identity
+from .commercial_lot_authority import scoped_lot
+from .db import CommercialLotScope
 from .ai_gateway import interpret
 from .ai_api import router as ai_router
 from .network_api import router as network_router
@@ -132,27 +134,28 @@ def health(): return {"status":"ok","service":"aranya-api","version":"0.6.0","pe
 @economy_routes.post("/api/v1/lots",response_model=Lot,status_code=201)
 def create_lot(payload:ProduceIn, principal:Principal=require_active_permission("lot:create")):
     with SessionLocal() as db:
-        if principal.role.value=="PRODUCER" and payload.producer_id != principal.user_id: raise HTTPException(403,"Producer identity mismatch")
+        assert_current_commercial_identity(db.connection(),principal,lock=True)
+        if payload.producer_id != principal.user_id: raise HTTPException(403,"Delegated producer creation not qualified")
         lot_id=f"ARL-{uuid4().hex[:12].upper()}"; now=datetime.now(timezone.utc)
         r=LotRecord(id=lot_id,producer_id=payload.producer_id,product=payload.product,species=payload.species,quantity_kg=payload.quantity_kg,origin_state=payload.origin_state,origin_district=payload.origin_district,source_type=payload.source_type,evidence_status="CLAIMED",regulatory_status="UNKNOWN",status="ELIGIBILITY_REVIEW",created_at=now)
-        db.add(r); audit(db,"LOT_CREATED",lot_id,principal.user_id,{"status":r.status,"regulatory_status":r.regulatory_status}); db.commit(); db.refresh(r); return to_lot(r)
+        db.add(r); db.flush()
+        db.add(CommercialLotScope(lot_id=lot_id,organization_id=principal.organization_id,owner_id=principal.user_id,created_at=now))
+        audit(db,"LOT_CREATED",lot_id,principal.user_id,{"status":r.status,"regulatory_status":r.regulatory_status})
+        db.commit(); db.refresh(r); return to_lot(r)
 @economy_routes.get("/api/v1/lots/{lot_id}",response_model=Lot)
 def get_lot(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
-        r=db.get(LotRecord,lot_id)
-        if not r: raise HTTPException(404,"Lot not found")
-        return to_lot(r)
+        return to_lot(scoped_lot(db,lot_id,principal))
 @economy_routes.get("/api/v1/audit/{entity_id}")
 def get_audit(entity_id:str, principal:Principal=require_active_permission("audit:read:self")):
     with SessionLocal() as db:
+        scoped_lot(db,entity_id,principal)
         return [{"id":e.id,"action":e.action,"entity_id":e.entity_id,"actor":e.actor,"data":e.data,"occurred_at":e.occurred_at} for e in db.query(AuditRecord).filter(AuditRecord.entity_id==entity_id).order_by(AuditRecord.occurred_at).all()]
 
 @economy_routes.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
 def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_active_permission("evidence:create")):
     with SessionLocal() as db:
-        lot=db.get(LotRecord,lot_id)
-        if not lot: raise HTTPException(404,"Lot not found")
-        if principal.role.value=="PRODUCER" and lot.producer_id != principal.user_id: raise HTTPException(403,"Evidence access denied")
+        lot=scoped_lot(db,lot_id,principal,write=True)
         evidence_id=f"ARE-{uuid4().hex[:12].upper()}"
         now=datetime.now(timezone.utc)
         metadata=dict(payload.metadata)
@@ -169,9 +172,7 @@ def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_acti
 @economy_routes.get("/api/v1/lots/{lot_id}/evidence")
 def list_evidence(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
-        lot=db.get(LotRecord,lot_id)
-        if not lot: raise HTTPException(404,"Lot not found")
-        if principal.role.value=="PRODUCER" and lot.producer_id != principal.user_id: raise HTTPException(403,"Evidence access denied")
+        lot=scoped_lot(db,lot_id,principal)
         return [{"id":e.id,"entity_id":e.entity_id,"evidence_type":e.evidence_type,"status":e.status,"source":e.source,"reference":e.reference,"metadata":e.metadata_json,"content_hash":e.content_hash,"captured_at":e.captured_at} for e in db.query(EvidenceRecord).filter(EvidenceRecord.entity_id==lot_id).order_by(EvidenceRecord.captured_at).all()]
 
 @economy_routes.post("/api/v1/evidence/{evidence_id}/verify")
@@ -179,7 +180,11 @@ def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principa
     with SessionLocal() as db:
         previous=db.get(EvidenceRecord,evidence_id)
         if not previous: raise HTTPException(404,"Evidence not found")
-        if payload.status==EvidenceLevel.CLAIMED: raise HTTPException(409,"Verification must advance evidence status")
+        lot=scoped_lot(db,previous.entity_id,principal,review=True,write=True)
+        if payload.status!=EvidenceLevel.DOCUMENTED or previous.status!=EvidenceLevel.CLAIMED:
+            raise HTTPException(409,"Only documentary review is qualified")
+        if lot.evidence_status!=EvidenceLevel.CLAIMED.value:
+            raise HTTPException(409,"Current lot evidence state does not permit this review")
         order=list(EvidenceLevel)
         if order.index(payload.status) <= order.index(EvidenceLevel(previous.status)): raise HTTPException(409,"Evidence status must advance")
         new_id=f"ARE-{uuid4().hex[:12].upper()}"
@@ -190,16 +195,14 @@ def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principa
         item=EvidenceItem(new_id,previous.entity_id,EvidenceType(previous.evidence_type),payload.status,previous.source,previous.reference,now,metadata,previous.content_hash)
         record=EvidenceRecord(id=new_id,entity_id=previous.entity_id,evidence_type=previous.evidence_type,status=payload.status.value,source=previous.source,reference=previous.reference,metadata_json=metadata,content_hash=item.content_hash(),captured_at=now)
         db.add(record)
-        lot=db.get(LotRecord,previous.entity_id)
-        if lot: lot.evidence_status=payload.status.value
+        lot.evidence_status=payload.status.value
         audit(db,"EVIDENCE_VERIFIED",previous.entity_id,principal.user_id,{"previous_evidence_id":previous.id,"evidence_id":new_id,"status":payload.status.value,"content_hash":record.content_hash})
         db.commit()
         return {"id":new_id,"entity_id":record.entity_id,"status":record.status,"content_hash":record.content_hash}
 @economy_routes.post("/api/v1/lots/{lot_id}/transitions",response_model=Lot)
 def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_active_permission("lot:transition")):
     with SessionLocal() as db:
-        r=db.get(LotRecord,lot_id)
-        if not r: raise HTTPException(404,"Lot not found")
+        r=scoped_lot(db,lot_id,principal,write=True)
         current=LotStatus(r.status); target=payload.target_status
         if not can_transition(current,target): raise HTTPException(409,f"Invalid transition: {current.value} -> {target.value}")
         product_class="BAMBOO" if r.product.strip().upper()=="BAMBOO" or (r.species and "bamboo" in r.species.lower()) else "FOREST_PRODUCE"

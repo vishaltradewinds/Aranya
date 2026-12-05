@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, Query
 from .auth import Principal
 from .commercial_identity import require_active_permission
 from .db import SessionLocal, EvidenceObjectRecord, EvidenceRecord
+from .commercial_lot_authority import scoped_lot
 
 router=APIRouter(prefix="/api/v1/evidence-objects",tags=["evidence-objects"])
 MAX_BYTES=10*1024*1024
@@ -33,9 +34,10 @@ async def upload_evidence(entity_id:str,evidence_type:str,file:UploadFile=File(.
     now=datetime.now(timezone.utc)
     # Storage abstraction: metadata is durable now; object_uri identifies the future S3-compatible/edge object.
     key=f"{entity_id}/{object_id}"
-    stored_uri, storage_status = store_object(key,data,file.content_type)
-    object_uri=stored_uri or f"evidence://{key}"
     with SessionLocal() as db:
+        scoped_lot(db,entity_id,principal,write=True)
+        stored_uri, storage_status = store_object(key,data,file.content_type)
+        object_uri=stored_uri or f"evidence://{key}"
         obj=EvidenceObjectRecord(id=object_id,entity_id=entity_id,evidence_type=evidence_type,object_uri=object_uri,content_hash=digest,mime_type=file.content_type,size_bytes=len(data),captured_by=principal.user_id,captured_at=now,storage_status=storage_status)
         db.add(obj);db.commit()
         return {"id":object_id,"entity_id":entity_id,"evidence_type":evidence_type,"object_uri":object_uri,"content_hash":digest,"mime_type":file.content_type,"size_bytes":len(data),"storage_status":storage_status}
@@ -45,4 +47,5 @@ def get_evidence_object(object_id:str,principal:Principal=require_active_permiss
     with SessionLocal() as db:
         o=db.get(EvidenceObjectRecord,object_id)
         if not o: raise HTTPException(404,"Evidence object not found")
+        scoped_lot(db,o.entity_id,principal)
         return {"id":o.id,"entity_id":o.entity_id,"evidence_type":o.evidence_type,"object_uri":o.object_uri,"content_hash":o.content_hash,"mime_type":o.mime_type,"size_bytes":o.size_bytes,"captured_by":o.captured_by,"captured_at":o.captured_at,"storage_status":o.storage_status}

@@ -35,7 +35,9 @@ def test_frozen_baseline_ddl_equivalence():
     # If a later migration intentionally changes ORM schema, compare against
     # that revision's expected catalog rather than changing frozen 0001.
     for dialect in (sqlite.dialect(), postgresql.dialect()):
-        assert ddl(frozen, dialect) == ddl(Base.metadata, dialect)
+        current=ddl(Base.metadata,dialect)
+        assert set(current)-set(frozen.tables)=={"commercial_lot_scope","commercial_lot_review_grants"}
+        assert ddl(frozen, dialect) == {name:current[name] for name in frozen.tables}
 
 
 def test_initial_upgrade_is_repeatable_and_preserves_existing_data():

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, String, DateTime, Float, JSON, ForeignKey, Boolean
+from sqlalchemy import create_engine, String, DateTime, Float, JSON, ForeignKey, Boolean, CheckConstraint, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 import os
 from .runtime_config import load_runtime
@@ -174,6 +174,22 @@ class EvidenceObjectRecord(Base):
     captured_by:Mapped[str]=mapped_column(String(100),nullable=False)
     captured_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
     storage_status:Mapped[str]=mapped_column(String(40),nullable=False)
+
+class CommercialLotScope(Base):
+    __tablename__="commercial_lot_scope"
+    lot_id:Mapped[str]=mapped_column(ForeignKey("lots.id"),primary_key=True)
+    organization_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    owner_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
+class CommercialLotReviewGrant(Base):
+    __tablename__="commercial_lot_review_grants"
+    __table_args__=(CheckConstraint("length(authority_ref) BETWEEN 1 AND 500",name="ck_lot_review_authority_ref"),)
+    lot_id:Mapped[str]=mapped_column(ForeignKey("commercial_lot_scope.lot_id"),primary_key=True)
+    reviewer_id:Mapped[str]=mapped_column(ForeignKey("users.id"),primary_key=True)
+    reviewer_org_id:Mapped[str]=mapped_column(ForeignKey("organizations.id"),nullable=False)
+    active:Mapped[bool]=mapped_column(Boolean,nullable=False,server_default=false())
+    authority_ref:Mapped[str]=mapped_column(String(500),nullable=False)
 
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
