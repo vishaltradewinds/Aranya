@@ -133,6 +133,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_native_probe
       - name: Actual restricted commercial owner login and revocation
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_read_login_probe
+      - name: Actual independent commercial reviewer login and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_reviewer_login_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
