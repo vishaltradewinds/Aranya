@@ -251,6 +251,22 @@ class CommercialOutcomeManifest(Base):
     manifest:Mapped[dict]=mapped_column(JSON,nullable=False)
     manifest_digest:Mapped[str]=mapped_column(String(64),nullable=False)
 
+class CommercialHandoverPacket(Base):
+    __tablename__="commercial_handover_packets"
+    __table_args__=(CheckConstraint("length(packet_digest)=64",name="ck_handover_packet_digest"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("commercial_handover_scope.handover_id"),primary_key=True)
+    packet:Mapped[dict]=mapped_column(JSON,nullable=False)
+    packet_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+
+class CommercialHandoverAcknowledgement(Base):
+    __tablename__="commercial_handover_acknowledgements"
+    __table_args__=(CheckConstraint("length(packet_digest)=64",name="ck_handover_ack_digest"),)
+    handover_id:Mapped[str]=mapped_column(ForeignKey("commercial_handover_packets.handover_id"),primary_key=True)
+    recipient_id:Mapped[str]=mapped_column(ForeignKey("users.id"),nullable=False)
+    packet_digest:Mapped[str]=mapped_column(String(64),nullable=False)
+    note:Mapped[str|None]=mapped_column(String(1000),nullable=True)
+    recorded_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),nullable=False)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
     if RUNTIME.requires_migrations:
