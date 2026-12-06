@@ -209,14 +209,19 @@ def main():
                               ("commercial_outcome_manifests", "manifest_digest")):
             expect_sqlstate(c, f"UPDATE public.{table} SET {column}={column}", "23514")
             expect_sqlstate(c, f"DELETE FROM public.{table}", "23514")
+        # Revision 0031 adds a referencing canonical linkage table. PostgreSQL
+        # rejects incomplete truncate sets before firing statement triggers.
+        expect_sqlstate(c, "TRUNCATE public.commercial_outcome_reviews", "0A000")
+        expect_sqlstate(c, "TRUNCATE public.commercial_task_evidence,public.commercial_outcome_reviews", "0A000")
+        # Complete dependency sets must still trigger the immutable guards.
         for statement in ("TRUNCATE public.commercial_outcome_manifests",
-                          "TRUNCATE public.commercial_outcome_reviews",
-                          "TRUNCATE public.commercial_task_evidence,public.commercial_outcome_reviews"):
+                          "TRUNCATE public.commercial_outcome_reviews,public.commercial_review_grant_documentary_links",
+                          "TRUNCATE public.commercial_task_evidence,public.commercial_outcome_reviews,public.commercial_review_grant_documentary_links"):
             expect_sqlstate(c, statement, "23514")
         require(scalar(c, "SELECT count(*) FROM commercial_outcome_manifests WHERE outcome_id=:id",
                        {"id": oid}) == 1, "Manifest lost after denied mutation")
     print(json.dumps({"commercial_http_checks": checks + 2, "concurrent_review_statuses": [201, 409],
-                      "immutable_sql_denials": 9, "historical_record_compatible": True,
+                      "immutable_sql_denials": 11, "historical_record_compatible": True,
                       "production_roles_qualified": False, "production_authorized": False}, sort_keys=True))
 
 
