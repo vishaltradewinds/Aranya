@@ -29,7 +29,7 @@ def verify(root, commit, api, web):
     for name in ("native-image.txt","native-mqtt-image.txt"):
         require(read(name).strip()==api,"Native image mismatch: "+name)
     require(read("paired-web/web-openssl-browser-image.txt").strip()==web,"Browser image mismatch")
-    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt"):
+    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt"):
         require(read(name).split()==["api",api,"web",web],"Paired image mismatch: "+name)
     for name,os_type,image in (("scan.json","wolfi",api),("paired-web/web-openssl-audit.json","debian",web)):
         scan=document(name)
@@ -54,6 +54,15 @@ def verify(root, commit, api, web):
         require(type(report.get(key)) is int and report[key]>=26,"Insufficient grant browser acceptance")
         require(report.get("intercepted_api") is False and report.get("production_authorized") is False,"Unsafe grant evidence")
     require(governed.get("actual_browser_posts")==6,"Governed grant browser mutation count mismatch")
+    require(history["reviewer_grant_live_browser_read_checks"]>=57 and history.get("explicit_http_mutation_checks")==10,
+            "Populated history acceptance incomplete")
+    identity=document("paired-web/full-identity-read-browser.json")
+    enrollment=document("paired-web/full-identity-governed-browser.json")
+    for report,key,minimum in ((identity,"identity_live_browser_checks",16),
+                               (enrollment,"governed_identity_live_browser_checks",30),
+                               (enrollment,"live_provider_login_checks",14)):
+        require(type(report.get(key)) is int and report[key]>=minimum,"Insufficient identity browser acceptance: "+key)
+        require(report.get("intercepted_api") is False and report.get("production_authorized") is False,"Unsafe identity evidence")
     hashes={}
     for p in sorted(root.rglob("*")):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
@@ -63,6 +72,7 @@ def verify(root, commit, api, web):
             "api_image_id":api,"web_image_id":web,"artifact_evidence_sha256":hashes,
             "qualification_scope":"synthetic_targeted_and_paired",
             "exact_paired_grant_browser_qualified":True,
+            "exact_paired_identity_browser_qualified":True,
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}

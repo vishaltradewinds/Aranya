@@ -19,7 +19,7 @@ class CandidateEvidence(unittest.TestCase):
         for name in ("native-image.txt","native-mqtt-image.txt"):
             self.put(name,self.api)
         self.put("paired-web/web-openssl-browser-image.txt",self.web)
-        for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt"):
+        for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt"):
             self.put(name,"api "+self.api+"\nweb "+self.web)
         for name,os_type,image in (("scan.json","wolfi",self.api),("paired-web/web-openssl-audit.json","debian",self.web)):
             self.put(name,json.dumps({"Metadata":{"ImageID":image},"Results":[{"Class":"os-pkgs","Type":os_type}]}))
@@ -30,8 +30,10 @@ class CandidateEvidence(unittest.TestCase):
                      "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                      "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
             self.put(name,"fixture evidence")
-        self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":52,"intercepted_api":False,"production_authorized":False}))
+        self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":57,"explicit_http_mutation_checks":10,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-grant-governed-browser.json",json.dumps({"governed_reviewer_grant_live_browser_checks":26,"actual_browser_posts":6,"intercepted_api":False,"production_authorized":False}))
+        self.put("paired-web/full-identity-read-browser.json",json.dumps({"identity_live_browser_checks":16,"intercepted_api":False,"production_authorized":False}))
+        self.put("paired-web/full-identity-governed-browser.json",json.dumps({"governed_identity_live_browser_checks":30,"live_provider_login_checks":14,"intercepted_api":False,"production_authorized":False}))
     def put(self,name,content):
         p=self.root/name
         p.parent.mkdir(parents=True,exist_ok=True)
@@ -63,8 +65,18 @@ class CandidateEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):self.check()
 
     def test_intercepted_grant_evidence_denied(self):
-        self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":52,"intercepted_api":True,"production_authorized":False}))
+        self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":57,"explicit_http_mutation_checks":10,"intercepted_api":True,"production_authorized":False}))
         with self.assertRaises(ValueError):self.check()
     def test_wrong_grant_mutation_count(self):
         self.put("paired-web/full-grant-governed-browser.json",json.dumps({"governed_reviewer_grant_live_browser_checks":26,"actual_browser_posts":5,"intercepted_api":False,"production_authorized":False}))
+        with self.assertRaises(ValueError):self.check()
+
+    def test_missing_identity_evidence(self):
+        (self.root/"paired-web/full-identity-read-browser.json").unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_insufficient_provider_acceptance(self):
+        self.put("paired-web/full-identity-governed-browser.json",json.dumps({"governed_identity_live_browser_checks":30,"live_provider_login_checks":13,"intercepted_api":False,"production_authorized":False}))
+        with self.assertRaises(ValueError):self.check()
+    def test_unpopulated_history_evidence(self):
+        self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":33,"explicit_http_mutation_checks":10,"intercepted_api":False,"production_authorized":False}))
         with self.assertRaises(ValueError):self.check()

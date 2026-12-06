@@ -186,6 +186,49 @@ if [ -n "$api_expected" ]; then
         done
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-grant-paired-image-identities.txt
         echo 'WOLFI_POPULATED_HISTORY_GOVERNED_GRANT_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
+        # Independent identity fixtures run on the same scanned pair.
+        # Neither installs test-only dependencies into the API image.
+        "${compose[@]}" run --rm --no-deps api python -c 'import importlib.util; assert importlib.util.find_spec("httpx") is None; import app.commercial_identity_browser_lab; import app.commercial_identity_governed_browser_lab'
+        for mode in identity-read identity-governed; do
+            case "$mode" in
+                identity-read)
+                    fixture=aranya-identity-browser
+                    module=app.commercial_identity_browser_lab
+                    browser_test=identity_admin_live_browser.py
+                    ;;
+                identity-governed)
+                    fixture=aranya-governed-admin-browser
+                    module=app.commercial_identity_governed_browser_lab
+                    browser_test=identity_governed_live_browser.py
+                    ;;
+            esac
+            "${compose[@]}" run -d --no-deps --service-ports --name "$fixture" api python -m "$module"
+            grant_cid="$fixture"
+            test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+            test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$grant_cid")" = true
+            ready=0
+            for i in $(seq 1 60); do
+                if [ "$(docker inspect --format '{{.State.Running}}' "$grant_cid")" != true ]; then
+                    docker logs --tail 100 "$grant_cid" >&2 || true
+                    exit 1
+                fi
+                if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null; then ready=1; break; fi
+                sleep 2
+            done
+            test "$ready" = 1
+            "$work/browser/bin/python" "frontend/tests/$browser_test" | tee "qualification/full-$mode-browser.json"
+            test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+            test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+            docker stop -t 15 "$grant_cid" >/dev/null
+            exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$grant_cid")
+            case "$exit_code" in 0|143) ;; *) exit 1 ;; esac
+            docker rm "$grant_cid" >/dev/null
+            grant_cid=''
+            test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database WHERE datname IN ('aranya_identity_browser_fixture','aranya_canonical_identity_fixture')")" = 0
+            test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('aranya_identity_browser_reader','aranya_canonical_identity_owner','aranya_canonical_identity_exec','aranya_canonical_identity_http','aranya_credential_exchange_lab','aranya_governed_browser_session_reader')")" = 0
+        done
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-identity-paired-image-identities.txt
+        echo 'WOLFI_IDENTITY_AND_PROVIDER_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
         echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
