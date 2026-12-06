@@ -282,6 +282,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [fileEpoch,setFileEpoch]=useState(0)
   const [file,setFile]=useState<File|null>(null)
   const [writeHold,setWriteHold]=useState(false)
+  const heldTask=useRef<string|null>(null)
   function resetCapture(){
     setFile(null);setObservation("");setFileEpoch(n=>n+1)
   }
@@ -313,7 +314,10 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
     catch(error){
       if(controller.signal.aborted)return
       if(error instanceof RequestError&&(error.status===401||error.status===403)){disconnect();return}
-      if(mutation&&(!(error instanceof RequestError)||error.status>=500))setWriteHold(true)
+      if(mutation&&(!(error instanceof RequestError)||error.status>=500)){
+        heldTask.current=task?.id??null
+        setWriteHold(true)
+      }
       setMessage(error instanceof RequestError&&error.status<500?error.message:
         mutation?"Request not confirmed. Do not resubmit automatically; recover using the recorded identifier or contact the operator.":"Request unavailable. Nothing has been queued for synchronization.")
     }finally{if(!controller.signal.aborted){active.current=null;setBusy(false)}}
@@ -350,7 +354,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
       (r.outcome&&(!validId(r.outcome.id,"ARO")||r.outcome.task_id!==task.id||!isDigest(r.outcome.manifest_digest)))||
       (r.handover&&(!validId(r.handover.id,"ARH")||r.handover.task_id!==task.id||r.handover.from_party!==session.identity.user_id||!isDigest(r.handover.packet_digest))))
       throw new Error("Unexpected recovery records")
-    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome);setProposal(r.handover);setWriteHold(false)
+    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome);setProposal(r.handover)
+    if(heldTask.current===task.id){heldTask.current=null;setWriteHold(false)}
   }
   function speak(){
     const Speech=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition
@@ -484,7 +489,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {proposal&&<div className="journey-card"><b>Handover proposed: {proposal.id}</b><span>Recipient: {proposal.to_party}</span><span>Packet digest: {proposal.packet_digest}</span><span>{proposal.state==="ACCEPTED"?"Acknowledgement recorded; no settlement.":"Share the identifier with the authorized recipient. Acknowledgement is pending; no settlement."}</span></div>}
       </div>}
     </div>}
-    <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}{writeHold&&<p>Unconfirmed write. Recover the exact task records before another mutation, or disconnect and reconcile the recorded identifiers with the operator.</p>}</div>
+    <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}{writeHold&&<p>Unconfirmed write. Only recovery of the affected task can clear its workspace hold. For an unconfirmed journey or task creation, reconcile with the operator before reconnecting.</p>}</div>
   </>
 }
 
