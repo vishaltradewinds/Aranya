@@ -142,6 +142,16 @@ def make_router(engine,trust,*,enrollment_lab=False):
             raise HTTPException(503,"Administration unavailable") from None
         except SQLAlchemyError:
             raise HTTPException(503,"Administration unavailable") from None
+    if enrollment_lab:
+        from .commercial_identity_dashboard_native_lab import LIST,RECEIPT
+        @router.get("/requests")
+        def list_requests(token=Depends(claims)):
+            return run(f"SELECT {LIST}(:actor,:org,:epoch,:exp)",token,{})
+        @router.get("/requests/{request_id}/receipt")
+        def read_receipt(request_id:str,token=Depends(claims)):
+            if not 1<=len(request_id)<=40:
+                raise HTTPException(403,"Administration denied")
+            return run(f"SELECT {RECEIPT}(:id,:actor,:org,:epoch,:exp)",token,{"id":request_id})
     @router.post("/requests",status_code=201)
     def create(body:RequestBody|InvitationBody,token=Depends(claims)):
         rid=uuid4().hex

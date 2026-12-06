@@ -197,6 +197,14 @@ def qualify_invitation_workflow(admin,engine,trust,headers):
             post(base,h,b,status)
         created=post(base,headers(),body,201)
         rid=created["id"];url=base+"/"+rid;payload={"request_digest":created["request_digest"]}
+        def entry(h):
+            nonlocal checks
+            response=client.get(base,headers=h)
+            require(response.status_code==200,"Dashboard unavailable");checks+=1
+            data=response.json()
+            require(data["access_profile"]=="GOVERNED_IDENTITY_LAB" and data["production_authorized"] is False,"Dashboard profile mismatch")
+            return next(x for x in data["requests"] if x["id"]==rid)
+        require(not entry(headers())["can_approve"] and not entry(headers(sub=B))["can_approve"],"Premature approval capability");checks+=1
         post(base,headers(),body,403)
         post(url+"/execution",headers(),payload,403)
         post(url+"/approval",headers(),payload,403)
@@ -206,8 +214,10 @@ def qualify_invitation_workflow(admin,engine,trust,headers):
               (request_id,binding,provider_reference,verified_at,valid_until,revoked)
               VALUES (:id,:binding,'synthetic-provider-proof',now(),now()+interval '1 hour',false)"""),{"id":rid,"binding":binding})
             require(scalar(c,"SELECT count(*) FROM public.users WHERE id=:id",{"id":target})==0,"Premature registration");checks+=1
+        require(entry(headers(sub=B))["can_approve"] is True,"Approval capability missing");checks+=1
         post(url+"/approval",headers(sub=B),{"request_digest":"a"*64},403)
         post(url+"/approval",headers(sub=B),payload,201)
+        require(entry(headers())["can_execute"] and not entry(headers(sub=B))["can_execute"],"Execution capability mismatch");checks+=1
         post(url+"/approval",headers(sub=B),payload,403)
         post(url+"/execution",headers(sub=B),payload,403)
         with admin.begin() as c:
@@ -216,6 +226,8 @@ def qualify_invitation_workflow(admin,engine,trust,headers):
         with admin.begin() as c:
             c.execute(text("UPDATE public.commercial_identity_enrollment_proofs SET revoked=false WHERE request_id=:id"),{"id":rid})
         require(post(url+"/execution",headers(),payload,200)["next_epoch"]==0,"Wrong enrollment epoch")
+        response=client.get(url+"/receipt",headers=headers())
+        require(response.status_code==200 and response.json()["target_id"]==target and response.json()["before_epoch"] is None and response.json()["after_epoch"]==0,"Receipt mismatch");checks+=1
         post(url+"/execution",headers(),payload,403)
         with admin.connect() as c:
             require(tuple(c.execute(text("SELECT u.active,e.epoch,u.role FROM public.users u JOIN public.commercial_identity_epochs e ON e.user_id=u.id WHERE u.id=:id"),{"id":target}).one())==(False,0,"FPO"),"Wrong enrolled state");checks+=1
@@ -234,6 +246,8 @@ def qualify(admin,engine,trust,headers):
     with admin.begin() as c:
         install(c)
         install_invitation_workflow(c)
+        from .commercial_identity_dashboard_native_lab import install as install_dashboard
+        install_dashboard(c)
         for actor in (A,B):
             c.execute(text("""INSERT INTO public.commercial_identity_authorities
               (id,user_id,organization_id,authority_ref,scope,valid_from,valid_until,active)
