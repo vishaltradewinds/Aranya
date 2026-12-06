@@ -15,6 +15,7 @@ DOC=SCHEMA+".review_grant_documentary"
 PACKET=SCHEMA+".review_grant_packet"
 OUTCOME="grant-probe-outcome"
 EVIDENCE=("grant-probe-evidence-a","grant-probe-evidence-b")
+LINK=SCHEMA+".documentary_grant_version_link"
 
 def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENCE,canonical=False):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
@@ -68,7 +69,20 @@ def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENC
         # until the evidence receipt commits. No legacy fallback.
         marker="    SELECT o.id,o.task_id,o.state,o.outcome_type,o.notes,o.evidence_id,m.manifest::jsonb AS manifest,"
         require(candidate.count(marker)==1,"Review writer guard marker changed")
-        guard=f"""    PERFORM v.version FROM {VER} v
+        c.exec_driver_sql(f"""CREATE TABLE {LINK}(
+            outcome_id varchar(40) PRIMARY KEY REFERENCES public.commercial_outcome_reviews(outcome_id),
+            task_id varchar(40) NOT NULL,reviewer_id varchar(40) NOT NULL,
+            request_id varchar(40) NOT NULL,grant_version bigint NOT NULL,grant_digest varchar(64) NOT NULL,
+            FOREIGN KEY(request_id,task_id,reviewer_id,grant_version,grant_digest)
+                REFERENCES {REC}(request_id,task_id,reviewer_id,after_version,after_digest))""")
+        c.exec_driver_sql(f"REVOKE ALL ON {LINK} FROM PUBLIC")
+        c.exec_driver_sql(f"GRANT INSERT,SELECT ON {LINK} TO {OWNER}")
+        c.exec_driver_sql(f"CREATE TRIGGER protect_row BEFORE UPDATE OR DELETE ON {LINK} FOR EACH ROW EXECUTE FUNCTION public.aranya_guard_commercial_review_grant_receipts()")
+        c.exec_driver_sql(f"CREATE TRIGGER protect_truncate BEFORE TRUNCATE ON {LINK} FOR EACH STATEMENT EXECUTE FUNCTION public.aranya_guard_commercial_review_grant_receipts()")
+        declaration="    valid_id text;"
+        require(candidate.count(declaration)==1,"Unexpected documentary declaration")
+        candidate=candidate.replace(declaration,declaration+"\n    governed_version record;",1)
+        guard=f"""    SELECT v.version,v.last_request_id,v.grant_digest INTO governed_version FROM {VER} v
           JOIN {REC} x ON (v.last_request_id,v.task_id,v.reviewer_id,v.version,v.grant_digest)=
             (x.request_id,x.task_id,x.reviewer_id,x.after_version,x.after_digest)
           WHERE v.task_id=task.id AND v.reviewer_id=actor AND v.grant_digest={HASH}(
@@ -78,6 +92,11 @@ def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENC
         IF NOT FOUND THEN RAISE EXCEPTION 'Current governed review grant required' USING ERRCODE='42501'; END IF;
 """
         candidate=candidate.replace(marker,guard+marker,1)
+        mutation="    UPDATE public.work_outcomes SET state='DOCUMENTED' WHERE id=p_outcome;"
+        require(candidate.count(mutation)==1,"Unexpected documentary mutation")
+        candidate=candidate.replace(mutation,f"""    INSERT INTO {LINK}(outcome_id,task_id,reviewer_id,request_id,grant_version,grant_digest)
+          VALUES(p_outcome,task.id,actor,governed_version.last_request_id,governed_version.version,governed_version.grant_digest);
+"""+mutation,1)
     c.exec_driver_sql(candidate)
     c.exec_driver_sql(f"ALTER FUNCTION {DOC}(text,text,text) OWNER TO {OWNER}")
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {DOC}(text,text,text) FROM PUBLIC")
@@ -122,7 +141,10 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
         tx=c.begin()
         require(c.execute(text(statement),params).scalar_one()=="DOCUMENTED","Review failed");checks+=1
         tx.rollback()
-    with admin.connect() as c:require(state(c)==("CLAIMED",0),"Review rollback leaked");checks+=1
+    with admin.connect() as c:
+        require(state(c)==("CLAIMED",0),"Review rollback leaked");checks+=1
+        if canonical:
+            require(scalar(c,f"SELECT count(*) FROM {LINK}")==0,"Version link leaked on rollback");checks+=1
     with reviewer.begin() as c:
         require(c.execute(text(statement),params).scalar_one()=="DOCUMENTED","Review failed");checks+=1
         with executor.begin() as writer:
@@ -145,6 +167,10 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
                WHERE g.task_id=:t AND g.reviewer_id=:r"""),{"t":TASK,"r":R}).one())
                ==(False,6,final.digest(),"review-revoke-after"),"Canonical post-review pointer mismatch");checks+=1
             require(scalar(c,f"SELECT count(*) FROM {RECEIPT} r JOIN {RECEIPT} p ON p.task_id=r.task_id AND p.reviewer_id=r.reviewer_id AND p.after_version=r.before_version AND p.after_digest=r.before_digest")==5,"Canonical review chain discontinuity");checks+=1
+            reviewed=Grant(TASK,R,BORG,True,REF,5,True)
+            require(tuple(c.execute(text(f"SELECT task_id,reviewer_id,request_id,grant_version,grant_digest FROM {LINK} WHERE outcome_id=:o"),{"o":OUTCOME}).one())==(TASK,R,"review-reissue",5,reviewed.digest()),"Review did not retain exact grant version");checks+=1
+            for sql in (f"UPDATE {LINK} SET grant_version=6",f"DELETE FROM {LINK}",f"TRUNCATE {LINK}"):
+                expect_sqlstate(c,sql,"23514");checks+=1
         for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'","TRUNCATE public.commercial_outcome_reviews"):
             expect_sqlstate(c,sql,"23514");checks+=1
     return checks

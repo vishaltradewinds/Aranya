@@ -208,4 +208,6 @@ def qualify(admin,executor,reviewer):
         OUTCOME="canonical-grant-outcome",EVIDENCE=("canonical-grant-evidence-a","canonical-grant-evidence-b"),
         FN=FN,RECEIPT=REC,canonical=True)
     print(json.dumps({"canonical_documentary_grant_interlock_checks":interlock,"production_authorized":False}),flush=True)
+    from .commercial_review_grant_admin_http_lab import qualify as qualify_admin
+    print(json.dumps({"canonical_grant_admin_http_checks":qualify_admin(admin,executor),"production_authorized":False}),flush=True)
     return checks
