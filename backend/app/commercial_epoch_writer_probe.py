@@ -20,7 +20,7 @@ GUARD="""    IF p_epoch IS NULL OR p_exp IS NULL OR p_epoch NOT BETWEEN 0 AND 21
        THEN RAISE EXCEPTION 'Current identity epoch required' USING ERRCODE='42501'; END IF;
 """
 
-def qualify(owner,engine,*,ddl,fn,definer,role,actor,signature,mutation,args,params,expected,commit_params=None):
+def qualify(owner,engine,*,ddl,fn,definer,role,actor,signature,mutation,args,params,expected,commit_params=None,application_params=None):
     base_sig=",".join("text" for _ in signature.split(","))
     variant=fn+"_epoch"
     epoch_role=role+"_epoch"
@@ -97,6 +97,10 @@ def qualify(owner,engine,*,ddl,fn,definer,role,actor,signature,mutation,args,par
             from .commercial_epoch_http_lab import qualify_commit
             commit_checks=qualify_commit(owner,epoch_engine,commit_params,expected)
             print({"epoch_http_commit_checks":commit_checks,"production_authorized":False})
+        if application_params is not None:
+            from .commercial_epoch_application_write_probe import qualify_application
+            app_checks=qualify_application(owner,epoch_engine,password,application_params,expected)
+            print({"epoch_application_write_checks":app_checks,"production_authorized":False})
         return checks
     finally:
         epoch_engine.dispose()

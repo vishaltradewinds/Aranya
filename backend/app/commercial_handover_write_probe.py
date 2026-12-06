@@ -273,10 +273,12 @@ def run(owner):
                     denied(c,{**params,"note":"x"*1001},"23514");checks+=1
         from .commercial_epoch_writer_probe import qualify as qualify_epoch
         committed_packet=prepare(owner)
+        application_packet=prepare(owner)
         epoch_checks=qualify_epoch(owner,engines[RECIPIENT],ddl=DDL,fn=FN,definer=DEFINER,
             role=RECIPIENT,actor="commercial-native-receiver",signature="p_handover text,p_digest text,p_note text",
             mutation="    INSERT INTO public.commercial_handover_acknowledgements",args=":handover,:digest,:note",params=params,expected="ACCEPTED",
-            commit_params={"handover":committed_packet["id"],"digest":committed_packet["digest"],"note":"Synthetic committed HTTP acknowledgement"})
+            commit_params={"handover":committed_packet["id"],"digest":committed_packet["digest"],"note":"Synthetic committed HTTP acknowledgement"},
+            application_params={"handover":application_packet["id"],"digest":application_packet["digest"],"note":"Synthetic application acknowledgement"})
         mutations=(
             ("UPDATE public.users SET active=:v WHERE id=:id","commercial-native-owner",False,True,"42501"),
             ("UPDATE public.users SET active=:v WHERE id=:id","commercial-native-receiver",False,True,"42501"),
