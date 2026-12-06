@@ -1,0 +1,105 @@
+"""Epoch-aware shared identity boundary, explicit isolated profile only."""
+import time
+import jwt,pytest
+from fastapi import FastAPI,HTTPException,Depends
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine,text
+from sqlalchemy.pool import StaticPool
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
+from app.auth import Principal,Role,current_principal
+from app.commercial_identity import assert_current_commercial_identity,require_active_permission
+from app.commercial_identity_session_lab import make_epoch_principal
+from app.commercial_identity_token import ISSUER,AUDIENCE,verification_keys
+from app.department_token import KEY_ID
+from app.ai_api import router
+from app import db
+
+@pytest.fixture
+def lab(monkeypatch):
+    engine=create_engine("sqlite://",poolclass=StaticPool,connect_args={"check_same_thread":False})
+    with engine.begin() as c:
+        c.exec_driver_sql("CREATE TABLE organizations(id text primary key,org_type text)")
+        c.exec_driver_sql("CREATE TABLE users(id text primary key,organization_id text,role text,active boolean)")
+        c.exec_driver_sql("CREATE TABLE commercial_identity_epochs(user_id text primary key,epoch integer)")
+        c.exec_driver_sql("INSERT INTO organizations VALUES ('o','COMMERCIAL'),('f','FOREST_DEPARTMENT')")
+        c.exec_driver_sql("INSERT INTO users VALUES ('u','o','PRODUCER',true)")
+        c.exec_driver_sql("INSERT INTO commercial_identity_epochs VALUES ('u',3)")
+    monkeypatch.setattr(db,"engine",engine)
+    key=Ed25519PrivateKey.generate()
+    trust=verification_keys(key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex())
+    app=FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[current_principal]=make_epoch_principal(trust)
+    @app.post("/transaction-check")
+    def transaction(principal:Principal=require_active_permission("work:update")):
+        with engine.begin() as c:
+            assert_current_commercial_identity(c,principal,lock=True)
+        return {"epoch":principal.identity_epoch}
+    def headers(**changes):
+        now=int(time.time())
+        claims=dict(sub="u",org="o",role="PRODUCER",epoch=3,iat=now,exp=now+120,iss=ISSUER,aud=AUDIENCE)
+        claims.update(changes)
+        return {"Authorization":"Bearer "+jwt.encode(claims,key,algorithm="EdDSA",headers={"kid":KEY_ID})}
+    yield TestClient(app),engine,headers
+    engine.dispose()
+
+def test_actual_commercial_session_revocation(lab):
+    client,engine,headers=lab
+    old=headers()
+    assert client.get("/api/v1/ai/session",headers=old).status_code==200
+    assert client.post("/transaction-check",headers=old).json()=={"epoch":3}
+    with engine.begin() as c:
+        c.exec_driver_sql("UPDATE users SET active=false")
+        c.exec_driver_sql("UPDATE commercial_identity_epochs SET epoch=4")
+    assert client.get("/api/v1/ai/session",headers=old).status_code==403
+    with engine.begin() as c:
+        c.exec_driver_sql("UPDATE users SET active=true")
+        c.exec_driver_sql("UPDATE commercial_identity_epochs SET epoch=5")
+    assert client.get("/api/v1/ai/session",headers=old).status_code==403
+    assert client.post("/transaction-check",headers=old).status_code==403
+    assert client.get("/api/v1/ai/session",headers=headers(epoch=5)).status_code==200
+
+@pytest.mark.parametrize("changes,status",[
+    ({"epoch":2},403),({"epoch":4},403),({"epoch":True},401),
+    ({"org":"f"},403),({"role":"ADMIN"},403),({"role":"FOREST_FIELD"},401),
+    ({"aud":"wrong"},401),({"exp":1},401)])
+def test_epoch_profile_denials(lab,changes,status):
+    client,_,headers=lab
+    assert client.get("/api/v1/ai/session",headers=headers(**changes)).status_code==status
+
+def test_no_legacy_fallback(lab):
+    client,_,_=lab
+    from app.auth import issue_token
+    token=issue_token(Principal("u","o",Role.PRODUCER))
+    assert client.get("/api/v1/ai/session",headers={"Authorization":"Bearer "+token}).status_code==401
+    assert client.get("/api/v1/ai/session").status_code==401
+
+@pytest.mark.parametrize("sql",[
+    "DELETE FROM commercial_identity_epochs",
+    "UPDATE commercial_identity_epochs SET epoch=4",
+    "UPDATE users SET active=false",
+    "UPDATE users SET role='BUYER'",
+])
+def test_transaction_recheck(lab,sql):
+    _,engine,_=lab
+    principal=Principal("u","o",Role.PRODUCER,3,int(time.time())+120)
+    with engine.begin() as c:
+        assert_current_commercial_identity(c,principal,lock=True)
+        c.exec_driver_sql(sql)
+        with pytest.raises(HTTPException) as exc:
+            assert_current_commercial_identity(c,principal,lock=True)
+        assert exc.value.status_code==403
+
+@pytest.mark.parametrize("epoch,expiry",[(3,None),(None,1),(True,2147483647),(3,1)])
+def test_incomplete_or_expired_epoch_principal(lab,epoch,expiry):
+    _,engine,_=lab
+    with engine.connect() as c:
+        with pytest.raises(HTTPException) as exc:
+            assert_current_commercial_identity(c,Principal("u","o",Role.PRODUCER,epoch,expiry),lock=True)
+        assert exc.value.status_code==403
+
+def test_legacy_boundary_unchanged_for_existing_lab(lab):
+    _,engine,_=lab
+    with engine.connect() as c:
+        assert_current_commercial_identity(c,Principal("u","o",Role.PRODUCER"))

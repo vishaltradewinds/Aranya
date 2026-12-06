@@ -58,6 +58,8 @@ class Principal:
     user_id:str
     organization_id:str
     role:Role
+    identity_epoch:int|None=None
+    session_expires:int|None=None
 
 def allowed(principal:Principal, permission:str)->bool:
     if principal.role in FOREST_ROLES:
