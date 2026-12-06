@@ -90,6 +90,9 @@ def qualify(owner,engine,*,ddl,fn,definer,role,actor,signature,mutation,args,par
         with epoch_engine.begin() as c:
             denied(c,3,int(time.time())+120);checks+=1
         valid_rollback(4);checks+=1
+        from .commercial_epoch_http_lab import qualify_http
+        http_checks=qualify_http(epoch_engine,params,expected)
+        print({"epoch_http_rollback_checks":http_checks,"production_authorized":False})
         return checks
     finally:
         epoch_engine.dispose()
