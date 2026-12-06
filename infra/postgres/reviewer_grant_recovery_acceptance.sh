@@ -84,3 +84,60 @@ cleanup
 trap - EXIT
 [ "$(query "$BASE" "SELECT count(*) FROM pg_database WHERE datname IN ('$SRC','$DST')")" = 0 ]
 printf '%s\n' 'Populated grant recovery: 16 nonempty manifests matched; 6 executed decisions, 5 chain links, inactive version 6, historical documentary receipt, 6 restored guards, 10 mutation denials; source unchanged; temporary databases removed.'
+
+
+# Independent populated canonical history recovery; the prior source is already
+# removed. No synthesized link is attached to the legacy documentary receipt.
+SRC=aranya_link_recovery_source
+DST=aranya_link_recovery_target
+[ "$(query "$BASE" "SELECT count(*) FROM pg_database WHERE datname='$SRC'")" = 1 ]
+[ "$(query "$BASE" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
+work=$(mktemp -d)
+target_created=0
+trap cleanup EXIT
+LINK=commercial_review_grant_documentary_links
+
+TABLES="$TABLES $LINK"
+manifest "$BASE" "$TABLES" > "$work/base.before"
+manifest "$SRC" "$TABLES" > "$work/source.before"
+pg_dump -U "$BASE" -d "$SRC" --format=custom --no-owner --no-privileges --file="$work/links.dump"
+[ -s "$work/links.dump" ]
+createdb -U "$BASE" -T template0 "$DST"
+target_created=1
+pg_restore -U "$BASE" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/links.dump"
+manifest "$DST" "$TABLES" > "$work/restored.before"
+cmp -s "$work/source.before" "$work/restored.before"
+[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0031_commercial_grant_links ]
+[ "$(query "$DST" "SELECT count(*) FROM public.$LINK")" = 1 ]
+[ "$(query "$DST" "SELECT count(*) FROM public.commercial_review_grant_receipts")" = 6 ]
+[ "$(query "$DST" "SELECT count(*) FROM public.commercial_outcome_reviews d LEFT JOIN public.$LINK l USING(outcome_id) WHERE l.outcome_id IS NULL")" = 1 ]
+[ "$(query "$DST" "SELECT count(*) FROM public.$LINK l JOIN public.commercial_outcome_reviews d ON (l.outcome_id,l.task_id,l.reviewer_id,l.authority_ref)=(d.outcome_id,d.task_id,d.reviewer_id,d.authority_ref) JOIN public.commercial_review_grant_requests q ON (l.request_id,l.grant_action,l.authority_ref)=(q.id,q.action,q.authority_ref) JOIN public.commercial_review_grant_receipts r ON (l.request_id,l.task_id,l.reviewer_id,l.grant_version,l.grant_digest)=(r.request_id,r.task_id,r.reviewer_id,r.after_version,r.after_digest) JOIN public.commercial_review_grant_versions v ON (l.task_id,l.reviewer_id)=(v.task_id,v.reviewer_id) JOIN public.commercial_task_review_grants g ON (l.task_id,l.reviewer_id)=(g.task_id,g.reviewer_id) WHERE l.grant_action='ISSUE' AND l.grant_version=5 AND v.version=6 AND NOT g.active")" = 1 ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_constraint WHERE conrelid='public.$LINK'::regclass AND contype='f' AND convalidated")" = 3 ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgrelid='public.$LINK'::regclass AND tgname IN ('aranya_protect_row','aranya_protect_truncate')")" = 2 ]
+psql -X -q -v ON_ERROR_STOP=1 -U "$BASE" -d "$DST" <<'SQL'
+DO $link_recovery$
+DECLARE cmd text;
+BEGIN
+  FOREACH cmd IN ARRAY ARRAY[
+    'UPDATE public.commercial_review_grant_documentary_links SET grant_version=6',
+    'DELETE FROM public.commercial_review_grant_documentary_links',
+    'TRUNCATE public.commercial_review_grant_documentary_links'
+  ] LOOP
+    BEGIN
+      EXECUTE cmd;
+      RAISE EXCEPTION 'Missing restored linkage protection';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+  END LOOP;
+END $link_recovery$;
+SQL
+manifest "$DST" "$TABLES" > "$work/restored.after"
+manifest "$SRC" "$TABLES" > "$work/source.after"
+manifest "$BASE" "$TABLES" > "$work/base.after"
+cmp -s "$work/restored.before" "$work/restored.after"
+cmp -s "$work/source.before" "$work/source.after"
+cmp -s "$work/base.before" "$work/base.after"
+cleanup
+trap - EXIT
+[ "$(query "$BASE" "SELECT count(*) FROM pg_database WHERE datname IN ('$SRC','$DST')")" = 0 ]
+printf '%s\n' 'Canonical linkage recovery: 17 manifests matched; exact issued version 5 retained after version 6 revocation; one legacy receipt unlinked; 3 validated foreign keys, 2 restored guards and 3 mutation denials; source unchanged; temporary databases removed.'

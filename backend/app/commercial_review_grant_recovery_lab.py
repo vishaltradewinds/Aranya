@@ -110,3 +110,68 @@ def prepare(admin):
         raise
     finally:
         if dest is not None:dest.dispose()
+
+
+# A separate source contains genuinely committed canonical history. Keeping it
+# separate avoids collisions with the legacy reconstructed decision identifiers.
+LINK_SOURCE="aranya_link_recovery_source"
+LINK_TARGET="aranya_link_recovery_target"
+LINK_TABLE="commercial_review_grant_documentary_links"
+LINK_COPY=(*COPY,*(PREFIX+n for n in ("authorities","requests","approvals","receipts","versions")),LINK_TABLE)
+
+def prepare_canonical_link(admin):
+    from .db import engine,RUNTIME
+    require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
+    with engine.connect() as c:
+        identity(c)
+        require(scalar(c,"SELECT count(*) FROM pg_database WHERE datname IN (:s,:t)",{"s":LINK_SOURCE,"t":LINK_TARGET})==0,"Link recovery database exists")
+    with admin.begin() as c:
+        c.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
+        metadata=sa.MetaData()
+        records={}
+        for name in LINK_COPY:
+            table=sa.Table(name,metadata,autoload_with=c,schema="public")
+            records[name]=[dict(row) for row in c.execute(sa.select(table)).mappings()]
+        links=records[LINK_TABLE]
+        require(len(links)==1 and links[0]["grant_version"]==5 and links[0]["grant_action"]=="ISSUE","Committed historical link required")
+        require(len(records[PREFIX+"receipts"])==6,"Exact canonical execution chain required")
+        require(len(records["commercial_outcome_reviews"])==2,"Legacy and canonical documentary records required")
+        require(len(records[PREFIX+"versions"])==1 and records[PREFIX+"versions"][0]["version"]==6,"Current revoked version required")
+        require(all(not g["active"] for g in records["commercial_task_review_grants"]),"Expected revoked grant fixtures")
+    created=False
+    dest=None
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            identity(c)
+            c.exec_driver_sql(f"CREATE DATABASE {LINK_SOURCE} TEMPLATE template0")
+        created=True
+        dest=create_engine(engine.url.set(database=LINK_SOURCE),poolclass=NullPool,hide_parameters=True)
+        with dest.begin() as c:
+            require(scalar(c,"SELECT current_database()")==LINK_SOURCE,"Wrong link recovery source")
+            c.exec_driver_sql(f"REVOKE ALL ON DATABASE {LINK_SOURCE} FROM PUBLIC")
+            c.exec_driver_sql("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+            config=Config()
+            config.set_main_option("script_location",str(Path(__file__).resolve().parents[1]/"alembic"))
+            config.attributes["connection"]=c
+            command.upgrade(config,"head")
+            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Link recovery revision mismatch")
+            metadata=sa.MetaData()
+            for name in LINK_COPY:
+                table=sa.Table(name,metadata,autoload_with=c,schema="public")
+                require(scalar(c,"SELECT count(*) FROM public."+name)==0,"Unexpected fixture bootstrap")
+                if records[name]:
+                    c.execute(table.insert(),records[name])
+                restored=[dict(row) for row in c.execute(sa.select(table)).mappings()]
+                # Compare exact values independently of database row order.
+                require(sorted(restored,key=repr)==sorted(records[name],key=repr),"Canonical source copy mismatch")
+        return {"canonical_link_records":len(links),"executed_decisions":6,"legacy_unlinked_reviews":1,"historical_grant_version":5,"current_grant_version":6}
+    except Exception:
+        if dest is not None:dest.dispose()
+        if created:
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+                identity(c)
+                c.exec_driver_sql(f"DROP DATABASE {LINK_SOURCE}")
+        raise
+    finally:
+        if dest is not None:dest.dispose()
