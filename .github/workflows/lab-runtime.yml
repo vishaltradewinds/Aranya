@@ -206,6 +206,9 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_live_browser.py
+      - name: Clean runtime governed administrator import qualification
+        run: |
+          docker compose -f compose.lab.yml run --rm --no-deps api python -c 'import importlib.util; assert importlib.util.find_spec("httpx") is None; import app.commercial_identity_governed_browser_lab; print("Clean runtime administrator import passed")'
       - name: Native Chromium governed dual administrator enrollment lifecycle
         run: |
           docker compose -f compose.lab.yml stop api

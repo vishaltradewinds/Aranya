@@ -9,7 +9,6 @@ from pydantic import BaseModel,ConfigDict,Field
 import jwt
 from fastapi import APIRouter,Depends,HTTPException,FastAPI
 from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError,SQLAlchemyError
 from .commercial_identity_admin_write_lab import RequestBody,ApprovalBody
@@ -176,6 +175,7 @@ def make_router(engine,trust,*,enrollment_lab=False):
     return router
 
 def qualify(admin,engine,trust,headers):
+    from fastapi.testclient import TestClient
     """Complete native HTTP request → independent approval → execution."""
     from .commercial_identity_execution_http_lab import make_execution_router
     with admin.begin() as c:

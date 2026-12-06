@@ -5,7 +5,6 @@ credential issuance. Restricted service login forwards verified admin claims.
 """
 from hashlib import sha256
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 from .commercial_identity_canonical_probe import DATABASE,HTTP_ROLE,SCHEMA,OWNER,ORG,A,B
 from .commercial_identity_invitation import Invitation
@@ -176,6 +175,7 @@ def install_invitation_workflow(c):
         c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {HTTP_ROLE}")
 
 def qualify_invitation_workflow(admin,engine,trust,headers):
+    from fastapi.testclient import TestClient
     target="canonical-enroll-api-new"
     binding=sha256(b"canonical-enroll-api-binding").hexdigest()
     app=FastAPI()
@@ -242,6 +242,7 @@ def qualify_invitation_workflow(admin,engine,trust,headers):
     return checks
 
 def qualify(admin,engine,trust,headers):
+    from fastapi.testclient import TestClient
     valid_binding=sha256(b"canonical-enrollment-synthetic-binding").hexdigest()
     with admin.begin() as c:
         install(c)
