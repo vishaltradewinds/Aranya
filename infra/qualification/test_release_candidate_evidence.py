@@ -54,6 +54,9 @@ class CandidateEvidence(unittest.TestCase):
         self.put("paired-web/full-epoch-mutation-fixture-server.txt","\n".join(json.dumps({"epoch_browser_mutation":op,
             "persistent_state_verified":True,"unscoped_object_unchanged":True,"receipt_immutable":op!="transition","production_authorized":False})
             for op in ("transition","review","handover")))
+        self.put("paired-web/full-epoch-mutation-paired-image-identities.txt","api "+self.api+"\nweb "+self.web)
+        self.put("paired-web/full-epoch-mutation-exact-api.jsonl","\n".join(json.dumps({"exact_epoch_api_operation":op,
+            "clean_runtime":True,"production_authorized":False}) for op in ("prepare","transition","review","handover")))
     def put(self,name,content):
         p=self.root/name
         p.parent.mkdir(parents=True,exist_ok=True)
@@ -123,4 +126,12 @@ class CandidateEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):self.check()
     def test_missing_populated_recovery(self):
         self.put("paired-web/full-commercial-grant-recovery.txt","empty fixture")
+        with self.assertRaises(ValueError):self.check()
+
+    def test_wrong_epoch_api_image(self):
+        self.put("paired-web/full-epoch-mutation-paired-image-identities.txt","api "+self.web+"\nweb "+self.web)
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_exact_epoch_api_lifecycle(self):
+        path="paired-web/full-epoch-mutation-exact-api.jsonl"
+        self.put(path,"\n".join((self.root/path).read_text().splitlines()[:3]))
         with self.assertRaises(ValueError):self.check()

@@ -105,6 +105,12 @@ def verify(root, commit, api, web):
                     "Invalid mutation persistence evidence")
             mutation_records[operation]=report
     require(set(mutation_records)=={"transition","review","handover"},"Incomplete mutation persistence evidence")
+    require(read("paired-web/full-epoch-mutation-paired-image-identities.txt").split()==["api",api,"web",web],
+            "Exact mutation API identity mismatch")
+    runtime_records=[json.loads(line) for line in read("paired-web/full-epoch-mutation-exact-api.jsonl").splitlines()
+                     if line.startswith("{")]
+    require(runtime_records==[{"exact_epoch_api_operation":op,"clean_runtime":True,"production_authorized":False}
+                              for op in ("prepare","transition","review","handover")],"Incomplete exact epoch API lifecycle evidence")
     hashes={}
     for p in sorted(root.rglob("*")):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
@@ -116,8 +122,8 @@ def verify(root, commit, api, web):
             "exact_paired_grant_browser_qualified":True,
             "exact_paired_identity_browser_qualified":True,
             "exact_paired_commercial_browser_qualified":True,"exact_paired_epoch_read_browser_qualified":True,
-            "commercial_secondary_http_fixture":True,"epoch_mutation_exact_image_qualified":False,
-            "epoch_mutation_separate_fixture_qualified":True,"epoch_mutation_fixture_image_id":pair[1],
+            "commercial_secondary_http_fixture":True,"epoch_mutation_exact_image_qualified":True,
+            "epoch_mutation_separate_orchestration_qualified":True,"epoch_mutation_fixture_image_id":pair[1],
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}

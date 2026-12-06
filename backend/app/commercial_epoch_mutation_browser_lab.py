@@ -25,6 +25,25 @@ ROOT=Path("/tmp/aranya-epoch-mutation-browser")
 
 @contextmanager
 def api(env,host):
+    if os.environ.get("ARANYA_EPOCH_RUNTIME_BRIDGE")=="1":
+        from .commercial_epoch_runtime_bridge import ROOT as control,KEYS,atomic,wait_for,validate
+        profile={k:env[k] for k in KEYS if k in env}
+        request={"host":host,"profile":profile}
+        operation,_=validate(request)
+        atomic(control/"request.json",request)
+        wait_for(control/"ready.json",45)
+        ready=control/"ready.json"
+        require(json.loads(ready.read_text())=={"operation":operation},"Wrong API bridge acknowledgement")
+        ready.unlink()
+        try:
+            yield
+        finally:
+            atomic(control/"stop.json",{"stop":True})
+            wait_for(control/"stopped.json",30)
+            stopped=control/"stopped.json"
+            require(json.loads(stopped.read_text())=={"operation":operation},"Wrong API bridge shutdown")
+            stopped.unlink()
+        return
     child=subprocess.Popen([sys.executable,"-m","uvicorn","app.main:app","--host",host,"--port","8000","--no-access-log"],
                            env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
@@ -141,5 +160,8 @@ def main():
     finally:
         for p in ROOT.iterdir():p.unlink()
         ROOT.rmdir()
+    if os.environ.get("ARANYA_EPOCH_RUNTIME_BRIDGE")=="1":
+        from .commercial_epoch_runtime_bridge import ROOT as control,atomic
+        atomic(control/"finished.json",{"finished":True})
 if __name__=="__main__":
     main()

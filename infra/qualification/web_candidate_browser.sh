@@ -6,6 +6,7 @@ test -d qualification
 work=$(mktemp -d "$RUNNER_TEMP/aranya-patched-browser.XXXXXX")
 cid=''
 grant_cid=''
+epoch_runtime_cid=''
 export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 32)
 export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
 echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
@@ -36,6 +37,7 @@ cleanup() {
         docker stop -t 15 "$grant_cid" >/dev/null 2>&1 || rc=1
         docker rm -f "$grant_cid" >/dev/null 2>&1 || rc=1
     fi
+    if [ -n "$epoch_runtime_cid" ]; then docker rm -f "$epoch_runtime_cid" >/dev/null 2>&1 || rc=1; fi
     if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || rc=1; fi
     "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
     rm -rf "$work"
@@ -299,16 +301,36 @@ if [ -n "$api_expected" ]; then
         test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_identity_epochs WHERE user_id IN ('commercial-native-owner','commercial-native-foreign')")" = 0
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-commercial-paired-image-identities.txt
         echo 'WOLFI_COMMERCIAL_AND_EPOCH_READ_BROWSER_ACCEPTANCE_PASSED (synthetic; separate test fixtures; no release authority)'
-        # Epoch mutation preparation and TestClient rollback tests require
-        # httpx. Keep their HTTP server in a separately identified fixture.
-        # Only the frontend remains the exact scanned runtime in this stage.
+        # Keep TestClient setup and rollback tests in the external fixture.
+        # All real browser-facing API processes run inside the scanned image.
+        # Shared private control contains synthetic profile parameters only.
         fixture_id=$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)
         test "$fixture_id" != "$api_expected"
         test "$fixture_id" != "$candidate"
-        grant_cid=aranya-epoch-mutation-browser
-        docker run -d --name "$grant_cid" --network "${COMPOSE_PROJECT_NAME}_default" --read-only \
+        control="$work/epoch-control"
+        mkdir -m 700 "$control"
+        sudo chown 10001:10001 "$control"
+        epoch_runtime_cid=aranya-exact-epoch-runtime
+        docker run -d --name "$epoch_runtime_cid" --network "${COMPOSE_PROJECT_NAME}_default" --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$control,dst=/qualification-control" \
             -p 127.0.0.1:8000:8000 -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python "$api_expected" -m app.commercial_epoch_runtime_bridge
+        test "$(docker inspect --format '{{.Image}}' "$epoch_runtime_cid")" = "$api_expected"
+        test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$epoch_runtime_cid")" = true
+        for i in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' "$epoch_runtime_cid")" = true
+            if docker exec "$epoch_runtime_cid" python -c 'from pathlib import Path; assert Path("/qualification-control/bridge-ready.json").is_file()'; then break; fi
+            sleep 1
+        done
+        docker exec "$epoch_runtime_cid" python -c 'from pathlib import Path; Path("/qualification-control/bridge-ready.json").unlink()'
+        grant_cid=aranya-epoch-mutation-browser
+        docker run -d --name "$grant_cid" --network "container:$epoch_runtime_cid" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$control,dst=/qualification-control" -e ARANYA_EPOCH_RUNTIME_BRIDGE=1 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
             -e ARANYA_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
             -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
             --entrypoint python "$fixture_id" -m app.commercial_epoch_mutation_browser_lab
@@ -318,13 +340,21 @@ if [ -n "$api_expected" ]; then
         exit_code=$(timeout 360 docker wait "$grant_cid")
         test "$exit_code" = 0
         docker logs "$grant_cid" > qualification/full-epoch-mutation-fixture-server.txt 2>&1
+        test "$(timeout 45 docker wait "$epoch_runtime_cid")" = 0
+        docker logs "$epoch_runtime_cid" > qualification/full-epoch-mutation-exact-api.jsonl 2>&1
+        test "$(docker inspect --format '{{.Image}}' "$epoch_runtime_cid")" = "$api_expected"
+        docker rm "$epoch_runtime_cid" >/dev/null
+        epoch_runtime_cid=''
+        sudo test -z "$(sudo ls -A "$control")"
+        sudo rmdir "$control"
         test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$fixture_id"
         test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
         docker rm "$grant_cid" >/dev/null
         grant_cid=''
         test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_identity_epochs WHERE user_id IN ('commercial-native-owner','commercial-native-foreign','commercial-native-reviewer','commercial-native-receiver')")" = 0
         printf 'fixture %s\nweb %s\n' "$fixture_id" "$candidate" > qualification/full-epoch-mutation-fixture-identities.txt
-        echo 'WOLFI_EXACT_WEB_EPOCH_MUTATION_FIXTURE_ACCEPTANCE_PASSED (separate API fixture; no release authority)'
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-epoch-mutation-paired-image-identities.txt
+        echo 'WOLFI_EXACT_PAIRED_EPOCH_MUTATION_ACCEPTANCE_PASSED (separate orchestration fixture; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
         echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
