@@ -19,6 +19,7 @@ APP="public.commercial_review_grant_approvals"
 REC="public.commercial_review_grant_receipts"
 VER="public.commercial_review_grant_versions"
 FN=SCHEMA+".execute_canonical_review_grant"
+FN_SIGNATURE="text,text,bigint,bigint"
 NEW="canonical-grant-task"
 FIRST="canonical-grant-first"
 
@@ -40,7 +41,7 @@ def install(c):
     c.exec_driver_sql(f"GRANT UPDATE(active) ON {AUTH} TO {OWNER}")
     c.exec_driver_sql(f"GRANT INSERT ON {REC},{VER} TO {OWNER}")
     c.exec_driver_sql(f"GRANT UPDATE(version,grant_digest,last_request_id) ON {VER} TO {OWNER}")
-    c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_id text) RETURNS bigint
+    c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_id text,p_actor text DEFAULT NULL,p_epoch bigint DEFAULT NULL,p_exp bigint DEFAULT NULL) RETURNS bigint
       LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $canonical$
       DECLARE q record; g record; v record; present boolean; has_version boolean;
         old_version bigint; old_ref text; desired boolean; current_active boolean; new_ref text;
@@ -108,6 +109,19 @@ def install(c):
           'reviewer_id',q.reviewer_id,'reviewer_org',q.reviewer_org,'active',desired,
           'authority_ref',new_ref,'version',old_version+1,'exists',true);
         after_hash:={HASH}(after_state);
+        -- The direct reference probe omits these claims before the
+        -- authenticated wrapper is installed. Its login grant is revoked
+        -- at wrapper installation. The wrapper must supply all three.
+        IF p_actor IS NOT NULL OR p_epoch IS NOT NULL OR p_exp IS NOT NULL THEN
+          IF p_actor IS NULL OR p_epoch IS NULL OR p_exp IS NULL
+             OR p_actor<>q.initiator_id OR p_exp<=extract(epoch FROM clock_timestamp())
+             THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          PERFORM e.user_id FROM public.commercial_identity_epochs e
+            WHERE e.user_id=p_actor AND e.epoch=p_epoch FOR SHARE OF e;
+          IF NOT FOUND OR p_exp<=extract(epoch FROM clock_timestamp())
+             THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+        END IF;
+        IF q.expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
         IF present THEN
           UPDATE public.commercial_task_review_grants SET active=desired,authority_ref=new_ref
             WHERE task_id=q.task_id AND reviewer_id=q.reviewer_id;
@@ -126,9 +140,9 @@ def install(c):
         END IF;
         RETURN old_version+1;
       END $canonical$""")
-    c.exec_driver_sql(f"ALTER FUNCTION {FN}(text) OWNER TO {OWNER}")
-    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}(text) FROM PUBLIC")
-    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}(text) TO {EXEC}")
+    c.exec_driver_sql(f"ALTER FUNCTION {FN}({FN_SIGNATURE}) OWNER TO {OWNER}")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}({FN_SIGNATURE}) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}({FN_SIGNATURE}) TO {EXEC}")
 
 def qualify(admin,executor,reviewer):
     checks=0

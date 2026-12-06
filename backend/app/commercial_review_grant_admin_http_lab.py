@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.exc import DBAPIError,SQLAlchemyError
 from .commercial_identity_token import verify,verification_keys,ISSUER,AUDIENCE
 from .department_token import KEY_ID
-from .commercial_review_grant_canonical_execution_lab import AUTH,REQ,APP,REC,VER,FN,NEW,FIRST
+from .commercial_review_grant_canonical_execution_lab import AUTH,REQ,APP,REC,VER,FN,FN_SIGNATURE,NEW,FIRST
 from .commercial_review_grant_native_lab import DATABASE,SCHEMA,OWNER,EXEC,ORG,A,BORG,B,R,T,J,REF,HASH
 from .db_security_probe import require,scalar,expect_sqlstate
 from .schema_readiness import check_runtime_role
@@ -134,7 +134,7 @@ def install(c,password):
             AND task_id IN ('{NEW}','{FIRST}') AND reviewer_id='{R}' AND request_digest=p_digest;
           IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
           PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,q.task_id,q.action,q.authority_ref);
-          RETURN {FN}(p_id);
+          RETURN {FN}(p_id,p_actor,p_epoch,p_exp);
         END $execute$""")
     c.exec_driver_sql(f"""CREATE FUNCTION {LIST}(p_actor text,p_org text,p_epoch bigint,p_exp bigint)
         RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $list$
@@ -180,6 +180,9 @@ def install(c,password):
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
         if fn in (CREATE,APPROVE,LIST):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
         if fn==EXECUTE:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {EXEC}")
+    # Once the actor-bound wrapper exists, even a direct executor login
+    # cannot bypass it through the previously qualified primitive.
+    c.exec_driver_sql(f"REVOKE EXECUTE ON FUNCTION {FN}({FN_SIGNATURE}) FROM {EXEC}")
 
 def make_router(engine,trust,executor):
     from .db import RUNTIME
@@ -280,6 +283,12 @@ def qualify(admin,executor):
             post(path,approval,403,header(B,BORG,1))
             post(path,approval,201,hb)
             post(path,approval,403,hb)
+            with executor.begin() as c:
+                expect_sqlstate(c,f"SELECT {FN}('{rid}')","42501");checks+=1
+                expect_sqlstate(c,f"SELECT {FN}('{rid}','{A}',2,9999999999)","42501");checks+=1
+                expect_sqlstate(c,f"SELECT {EXECUTE}('{rid}','{A}','{ORG}',2,0,'{approval['request_digest']}')","42501");checks+=1
+            with admin.connect() as c:
+                require(scalar(c,f"SELECT count(*) FROM {REC} WHERE request_id=:id",{"id":rid})==0,"Bypass produced receipt");checks+=1
             execute_path=url+"/"+rid+"/execute"
             post(execute_path,approval,403,hb)
             post(execute_path,approval,403,header(A,ORG,1))
