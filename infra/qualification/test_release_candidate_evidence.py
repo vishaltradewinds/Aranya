@@ -1,0 +1,61 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from release_candidate_evidence import verify
+
+class CandidateEvidence(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.commit="a"*40
+        self.api="sha256:"+"b"*64
+        self.web="sha256:"+"c"*64
+        self.put("source-commit.txt",self.commit)
+        self.put("base.txt","cgr.dev/chainguard/wolfi-base@sha256:"+"d"*64)
+        self.put("image.txt",self.api+" 10001:10001")
+        self.put("paired-web/web-openssl-image.txt",self.web+" 65532:65532")
+        for name in ("native-image.txt","native-mqtt-image.txt"):
+            self.put(name,self.api)
+        self.put("paired-web/web-openssl-browser-image.txt",self.web)
+        for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt"):
+            self.put(name,"api "+self.api+"\nweb "+self.web)
+        for name,os_type,image in (("scan.json","wolfi",self.api),("paired-web/web-openssl-audit.json","debian",self.web)):
+            self.put(name,json.dumps({"Metadata":{"ImageID":image},"Results":[{"Class":"os-pkgs","Type":os_type}]}))
+        for name in ("sbom.cdx.json","paired-web/web-openssl-sbom.cdx.json"):
+            self.put(name,json.dumps({"bomFormat":"CycloneDX","components":[{"name":"fixture"}]}))
+        for name in ("native-ownership.json","native-tenant-security.json","native-evidence.json",
+                     "native-tls.txt","native-recovery.txt","native-mqtt.txt","paired-web/web-openssl-browser.txt",
+                     "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
+                     "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
+            self.put(name,"fixture evidence")
+    def put(self,name,content):
+        p=self.root/name
+        p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(content)
+    def check(self):
+        return verify(self.root,self.commit,self.api,self.web)
+    def test_complete(self):
+        report=self.check()
+        self.assertFalse(report["release_authorized"])
+        self.assertFalse(report["production_authorized"])
+        self.assertIn("paired-web/full-paired-image-identities.txt",report["artifact_evidence_sha256"])
+    def test_wrong_image(self):
+        self.put("native-image.txt",self.web)
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_file(self):
+        (self.root/"native-mqtt.txt").unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_vulnerability(self):
+        self.put("scan.json",json.dumps({"Results":[{"Class":"os-pkgs","Type":"wolfi","Vulnerabilities":[{"Severity":"HIGH"}]}]}))
+        with self.assertRaises(ValueError):self.check()
+    def test_wrong_source(self):
+        self.put("source-commit.txt","e"*40)
+        with self.assertRaises(ValueError):self.check()
+    def test_wrong_pair(self):
+        self.put("paired-web/full-paired-image-identities.txt","api "+self.web+"\nweb "+self.api)
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_os_scan(self):
+        self.put("scan.json",'{"Results":[]}')
+        with self.assertRaises(ValueError):self.check()

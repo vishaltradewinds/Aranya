@@ -1,0 +1,29 @@
+ARG BASE
+FROM $BASE AS os
+USER 0
+RUN apk add --no-cache python-3.11 ca-certificates && python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'
+FROM os AS build
+RUN apk add --no-cache py3.11-pip
+WORKDIR /app
+COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
+COPY backend/app ./app
+COPY backend/alembic ./alembic
+RUN python3.11 -m venv --without-pip /opt/aranya \
+  && python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels \
+  && python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt \
+  && /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps . \
+  && /opt/aranya/bin/python -m pip check \
+  && /opt/aranya/bin/python -m pip uninstall -y setuptools wheel \
+  && /opt/aranya/bin/python -m pip uninstall -y pip \
+  && python3.11 -c 'import sys,ssl,sqlite3; print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' > /app/builder-runtime.txt
+FROM os
+WORKDIR /app
+COPY --from=build /opt/aranya /opt/aranya
+# Copy only runtime inputs, never setuptools-generated egg-info or build trees.
+COPY --from=build /app/app /app/app
+COPY --from=build /app/alembic /app/alembic
+COPY --from=build /app/alembic.ini /app/constraints-qualified.txt /app/requirements-qualified-linux-x86_64.txt /app/pyproject.toml /app/builder-runtime.txt /app/
+ENV PATH=/opt/aranya/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 10001:10001
+EXPOSE 8000
+CMD ["python","-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
