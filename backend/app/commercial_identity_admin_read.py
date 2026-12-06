@@ -15,7 +15,7 @@ from .commercial_identity_token import verify
 bearer = HTTPBearer(auto_error=False)
 
 
-def make_identity_read_router(engine, trust):
+def make_identity_read_router(engine, trust, *, lab_mutations=False):
     router = APIRouter(prefix="/api/v1/identity", tags=["identity-administration"])
 
     def claims(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
@@ -72,7 +72,7 @@ def make_identity_read_router(engine, trust):
             with engine.begin() as c:
                 validate_reader(c,token)
                 rows=c.execute(text(scoped_query()),{"user":token["sub"],"org":token["org"]}).mappings()
-                return {"requests":[dict(r) for r in rows],"mutation_enabled":False}
+                return {"requests":[dict(r) for r in rows],"mutation_enabled":lab_mutations}
         except SQLAlchemyError:
             raise HTTPException(503,"Administration records unavailable") from None
 
@@ -93,4 +93,7 @@ def make_identity_read_router(engine, trust):
         except SQLAlchemyError:
             raise HTTPException(503,"Administration records unavailable") from None
 
+    if lab_mutations:
+        from .commercial_identity_admin_write_lab import register
+        register(router,engine,claims,validate_reader)
     return router
