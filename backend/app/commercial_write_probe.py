@@ -244,9 +244,11 @@ def run(owner):
             checks+=1
 
         from .commercial_epoch_writer_probe import qualify as qualify_epoch
+        committed_task=create_task(*ACTORS[roles[0]])
         epoch_checks=qualify_epoch(owner,engines[roles[0]],ddl=DDL,fn=FUNCTION,definer=DEFINER,
             role=roles[0],actor=ACTORS[roles[0]][0],signature="p_task text,p_target text",
-            mutation="    UPDATE public.work_tasks SET state=p_target",args=":task,:target",params={"task":tasks[roles[0]],"target":"ACCEPTED"},expected="ACCEPTED")
+            mutation="    UPDATE public.work_tasks SET state=p_target",args=":task,:target",params={"task":tasks[roles[0]],"target":"ACCEPTED"},expected="ACCEPTED",
+            commit_params={"task":committed_task,"target":"ACCEPTED"})
         # Revoke between transactions on the same direct connection.
         role=roles[0];actor,org=ACTORS[role];task=tasks[role]
         with engines[role].connect() as c:

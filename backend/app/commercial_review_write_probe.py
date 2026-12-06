@@ -283,9 +283,16 @@ def run(owner):
                     denied(c,{**params,"digest":"0"*64},"23514");checks+=1
                     denied(c,{**params,"note":" "},"23514");checks+=1
         from .commercial_epoch_writer_probe import qualify as qualify_epoch
+        committed_packet=prepare(owner)
+        with owner.begin() as c:
+            identity(c)
+            c.execute(text(f"""INSERT INTO public.{TABLE} VALUES (:outcome_id,:task_id,:owner_id,:organization_id,
+              :outcome_type,:notes,:anchor_id,:anchor_hash,:outcome_digest,:manifest_digest,
+              CAST(:manifest AS jsonb),CAST(:required_types AS jsonb))"""),committed_packet)
         epoch_checks=qualify_epoch(owner,engines[REVIEWER],ddl=DDL,fn=FN,definer=DEFINER,
             role=REVIEWER,actor="commercial-native-reviewer",signature="p_outcome text,p_digest text,p_note text",
-            mutation="    INSERT INTO public.commercial_outcome_reviews",args=":outcome,:digest,:note",params=params,expected="DOCUMENTED")
+            mutation="    INSERT INTO public.commercial_outcome_reviews",args=":outcome,:digest,:note",params=params,expected="DOCUMENTED",
+            commit_params={"outcome":committed_packet["outcome_id"],"digest":committed_packet["outcome_digest"],"note":"Synthetic committed HTTP review"})
         # Revocation and non-anchor registry substitution must invalidate a
         # previously assembled packet. Restore fixture state in finally.
         mutations=(
