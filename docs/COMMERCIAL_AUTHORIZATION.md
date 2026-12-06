@@ -378,3 +378,46 @@ Build recipe 4b60f4d moves the previously qualified Wolfi build into infra/quali
 - No main merge, production database access, credentials, image promotion or deployment authorized here. Production HOLD.
 
 The ordinary backend CI now executes the candidate evidence contract tests before the wider pytest suite, independently of the slower image build and scan. This is a test gate, not a release approval.
+
+## PC-02.9 — Secure-runtime adoption assessment (2026-12-06 IST)
+
+Recommend Wolfi API and authenticated OpenSSL-patched frontend as preferred **synthetic qualification candidate**. Production HOLD. This entry supersedes earlier pending-execution statements for the pinned source only; it does not replace the mandatory default gate.
+
+### Pinned acceptance
+
+Source: `c31b9037547551f6791eafcefa72253616649e7d`. Actual completed Actions results for that source, not this subsequent documentation revision:
+- Ordinary CI: https://github.com/vishaltradewinds/Aranya/actions/runs/47671543228 — backend/frontend success; 1,649 backend tests and 23 evidence-contract tests passed.
+- Native integration: https://github.com/vishaltradewinds/Aranya/actions/runs/47671543234/job/146151581509 — success.
+- Alternative artifact: https://github.com/vishaltradewinds/Aranya/actions/runs/47671543239/job/146151581487 — success, including candidate manifest verification. API local image ID `sha256:92747f6e247dcbb9a7c762868c869a6d3632c19357f2121018fcf92e4c027d6b`; field fixture ID `sha256:39e0f5e3150089d77233738bca30a41519f873d563cd3a3b41230a45bfa8764a`. Retrieve retained manifest for exact web ID, resolved base digest, evidence hashes and full SBOMs; files not independently downloaded for this decision.
+- Default artifact: https://github.com/vishaltradewinds/Aranya/actions/runs/47671543239/job/146151581703 — failure. HIGH/CRITICAL findings: default API 48 (12 distinct IDs, 47 with no reported fix), reduced Debian API 47 (11 distinct IDs, no reported fixes), default web 17 (7 distinct IDs, 1 CRITICAL), reduced web 2, patched web 0; alternative Wolfi API 0. Scanner observations at qualification time, not proof of vulnerability-free software.
+
+| Acceptance | Evidence | Boundary |
+|---|---|---|
+| Departmental/lifecycle login | 38 SQL, 56 router, 4 profile denials, 40 lifecycle checks | Separate TestClient fixture; no live production role changed |
+| Commercial browser | 117 checks | Exact paired API/web; deliberate lost-response interception for recovery; secondary HTTP fixtures separate |
+| Scoped epoch mutation | 34 checks | Non-intercepted transition, review and handover against exact pair with separate orchestration |
+| Field measurement | 8 checks | Separate preparation; exact networkless worker; no physical calibration/outcome |
+| Commercial verifier | 21 checks | Read-only, networkless, separate UID; independent administrative ownership not established |
+| Historical linkage recovery | 17 manifests matched | Exact issued v5 retained after revocation v6; one legacy receipt unlinked; disposable data |
+| TLS MQTT | External harness passed | Not embedded broker or field hardware acceptance |
+
+### Adoption gates
+
+| Gate | Required closure evidence | Status / accountable role |
+|---|---|---|
+| A1 engineering | Exact-head CI, native lab, scans, exact paired manifest | PASS for pinned synthetic source / engineering |
+| A2 custody | Retain complete original evidence and checksums; independently verify manifest, SBOM, source and image IDs; preserve exact artifact bytes or fully requalify newly built images | OPEN / release engineering |
+| A3 supply chain | Assess Wolfi package maintenance, ABI, licensing, architecture and update cadence; pin approved base and OS package resolution or control drift with per-build scans and full acceptance; document registry digest and provenance | OPEN / security/release engineering |
+| A4 mandatory gate migration | Review proposed production build paths and required checks, prove no fallback to vulnerable default, no scanner suppression, fail closed on absent evidence; explicit approval before replacement | OPEN / security reviewer and repository authority |
+| A5 operational security | Independent role/tenant validation, identity bootstrap and dual administration, managed secrets, least privilege, TLS, backup/restore, immutable audit and revocation drill | OPEN / independent security and operations |
+| A6 service readiness | Approved SLOs and workload envelope, soak/load, outage recovery, monitoring, incident response, capacity and cost controls; disposable staging only until separate approval | OPEN / operational owner |
+| A7 pilot | Written departmental authority, jurisdiction/roles, permitted FSI/NTCA/MP interfaces, site survey, approved hardware/communications, field safety and data governance | OPEN / statutory authority |
+| A8 production | Approved exact registry manifest/platform and provenance, rollback/forward-recovery, change window, responsible owner and explicit authorization | HOLD / designated release authority |
+
+No registry publication, deployment, production database access, default-gate replacement or PR merge authorized. Branch-protection inspection returned HTTP 403; repository authority must independently confirm required checks and review controls. Local image ID is not registry digest. Runner image retention beyond job completion not established; do not claim qualified binary is deployable without custody.
+
+### Controlled pilot sequence
+
+Reuse `docs/MP_TIGER_RESERVE_PILOT_MISSION.md` and statutory architecture. First office/lab qualification with fictional jurisdictions, simulated identities, events and devices; independently repeat RBAC, evidence chain, recovery and source revocation. Next authorized read-only integration/site survey. Then supervised shadow-mode field pilot with approved devices and calibration, permissions, no automatic public alert, dispatch, enforcement or habitat intervention. Live operational pilot requires separate written statutory approval and acceptance criteria agreed by department. Pench, Kanha and Bandhavgarh remain proposed candidates, not agreed sites. No procurement or hosting spend authorized.
+
+Next: independent evidence custody and adoption review (A2–A4). Engineering qualification is not operational TRL 9.
