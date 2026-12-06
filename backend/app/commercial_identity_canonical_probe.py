@@ -24,6 +24,8 @@ ORG="canonical-probe-org"
 A,B,T="canonical-probe-a","canonical-probe-b","canonical-probe-target"
 FN=SCHEMA+".execute_transition"
 DATABASE="aranya_canonical_identity_fixture"
+HTTP_ROLE="aranya_canonical_identity_http"
+HTTP_FN=SCHEMA+".execute_http"
 
 def setup(c, *, direct=False):
     if direct:
@@ -199,12 +201,116 @@ def run(engine):
         checks+=4
     return {"canonical_identity_execution_checks":checks,"rollback_only":True,"direct_login_qualified":False,"production_authorized":False}
 
+def setup_http(c):
+    """Dedicated HTTP service login; only its actor-bound wrapper is granted."""
+    pw=token_hex(32)
+    c.exec_driver_sql(f"CREATE ROLE {HTTP_ROLE} LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+    c.exec_driver_sql(f"GRANT CONNECT ON DATABASE {DATABASE} TO {HTTP_ROLE}")
+    c.exec_driver_sql(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {HTTP_ROLE}")
+    for uid in (A,B):
+        c.execute(text("INSERT INTO public.commercial_identity_epochs VALUES (:id,2)"),{"id":uid})
+    expires=int(scalar(c,"SELECT floor(extract(epoch FROM clock_timestamp()))::bigint"))+300
+    req=Request("canonical-http-revoke",ORG,T,A,Action.REVOKE,5,expires,"fixture-authority")
+    c.execute(text("""INSERT INTO public.commercial_identity_requests
+        (id,organization_id,initiator_id,target_id,action,expected_epoch,authority_ref,request_digest,created_at,expires_at)
+        VALUES (:id,:org,:a,:target,'REVOKE',5,'fixture-authority',:digest,now(),to_timestamp(:expires))"""),
+        {"id":req.request_id,"org":ORG,"a":A,"target":T,"digest":req.digest(),"expires":expires})
+    c.execute(text("""INSERT INTO public.commercial_identity_approvals
+        (request_id,approver_id,request_digest,approved_at) VALUES (:id,:b,:digest,clock_timestamp())"""),
+        {"id":req.request_id,"b":B,"digest":req.digest()})
+    c.exec_driver_sql(f"""CREATE FUNCTION {HTTP_FN}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_digest text)
+        RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $http_identity$
+        DECLARE q record; a record;
+        BEGIN
+          IF session_user<>'{HTTP_ROLE}' OR p_org<>'{ORG}' OR p_exp<=extract(epoch FROM clock_timestamp())
+             THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+          PERFORM pg_advisory_xact_lock(hashtextextended(p_id,0));
+          SELECT * INTO q FROM public.commercial_identity_requests WHERE id=p_id AND organization_id=p_org
+             AND initiator_id=p_actor AND request_digest=p_digest;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+          SELECT * INTO a FROM public.commercial_identity_approvals WHERE request_id=p_id AND request_digest=p_digest;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+          PERFORM id FROM public.users WHERE id IN(q.initiator_id,a.approver_id,q.target_id) ORDER BY id FOR UPDATE;
+          PERFORM user_id FROM public.commercial_identity_epochs WHERE user_id=p_actor AND epoch=p_epoch FOR SHARE;
+          IF NOT FOUND OR p_exp<=extract(epoch FROM clock_timestamp())
+             THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+          RETURN {FN}(p_id);
+        END $http_identity$""")
+    c.exec_driver_sql(f"ALTER FUNCTION {HTTP_FN}(text,text,text,bigint,bigint,text) OWNER TO {OWNER}")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {HTTP_FN}(text,text,text,bigint,bigint,text) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {HTTP_FN}(text,text,text,bigint,bigint,text) TO {HTTP_ROLE}")
+    return pw,req.digest()
+
+
+def qualify_http(admin):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import jwt,time
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
+    from .commercial_identity_token import verification_keys,ISSUER,AUDIENCE
+    from .department_token import KEY_ID
+    from .commercial_identity_execution_http_lab import make_execution_router
+    with admin.begin() as c:
+        pw,digest=setup_http(c)
+    engine=create_engine(admin.url.set(username=HTTP_ROLE,password=pw),poolclass=NullPool,hide_parameters=True)
+    checks=0
+    try:
+        with engine.begin() as c:
+            check_runtime_role(c)
+            require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,HTTP_ROLE,HTTP_ROLE),"Wrong HTTP login")
+            checks+=1
+            for sql in (f"SET ROLE {OWNER}",f"SET ROLE {EXEC}",f"SELECT {FN}('canonical-http-revoke')",
+                        "SELECT * FROM public.commercial_identity_requests",
+                        "UPDATE public.users SET active=false WHERE false",
+                        "INSERT INTO public.commercial_identity_execution_receipts SELECT * FROM public.commercial_identity_execution_receipts WHERE false"):
+                expect_sqlstate(c,sql,"42501")
+                checks+=1
+        key=Ed25519PrivateKey.generate()
+        trust=verification_keys(key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex())
+        app=FastAPI()
+        app.include_router(make_execution_router(engine,trust))
+        def headers(**changes):
+            now=int(time.time())
+            claims=dict(sub=A,org=ORG,role="ADMIN",epoch=2,iat=now,exp=now+120,iss=ISSUER,aud=AUDIENCE)
+            claims.update(changes)
+            return {"Authorization":"Bearer "+jwt.encode(claims,key,algorithm="EdDSA",headers={"kid":KEY_ID})}
+        url="/api/v1/identity/requests/canonical-http-revoke/execution"
+        body={"request_digest":digest}
+        with TestClient(app) as client:
+            for h,b,status in (
+                ({},body,401),(headers(role="PRODUCER"),body,403),
+                (headers(org="foreign"),body,403),(headers(sub=B),body,403),
+                (headers(epoch=1),body,403),(headers(aud="foreign"),body,401),
+                (headers(),{"request_digest":"a"*64},403),
+                (headers(),{**body,"actor":A},422),
+            ):
+                require(client.post(url,headers=h,json=b).status_code==status,"HTTP denial mismatch")
+                checks+=1
+            with admin.connect() as c:
+                require(scalar(c,"SELECT epoch FROM public.commercial_identity_epochs WHERE user_id=:id",{"id":T})==5,"Denied HTTP mutated epoch")
+                checks+=1
+            result=client.post(url,headers=headers(),json=body)
+            require(result.status_code==200 and result.json()["next_epoch"]==6,"HTTP execution failed")
+            checks+=1
+            require(client.post(url,headers=headers(),json=body).status_code==403,"HTTP replay accepted")
+            checks+=1
+        with admin.connect() as c:
+            require(tuple(c.execute(text("""SELECT u.active,e.epoch,
+                (SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=u.id)
+                FROM public.users u JOIN public.commercial_identity_epochs e ON e.user_id=u.id WHERE u.id=:id"""),{"id":T}).one())==(False,6,3),"HTTP receipt or state mismatch")
+            checks+=1
+        return checks
+    finally:
+        engine.dispose()
+
+
 def run_direct(lab):
     """Create isolated DB, migrate, commit synthetic transitions, drop database."""
     with lab.connect() as c:
         identity(c)
         require(scalar(c,"SELECT count(*) FROM pg_database WHERE datname=:db",{"db":DATABASE})==0,"Fixture database exists")
-        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e)",{"o":OWNER,"e":EXEC})==0,"Fixture roles exist")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e,:h)",{"o":OWNER,"e":EXEC,"h":HTTP_ROLE})==0,"Fixture roles exist")
     created=False
     roles_created=False
     admin=None
@@ -299,6 +405,7 @@ def run_direct(lab):
             require(state(c)==(True,5,2),"Activation not atomic")
             require(scalar(c,"SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=:id AND length(result_digest)=64",{"id":T})==2,"Receipts missing")
             checks+=2
+        http_checks=qualify_http(admin)
     finally:
         if executor is not None:
             executor.dispose()
@@ -311,16 +418,17 @@ def run_direct(lab):
         if roles_created:
             with lab.begin() as c:
                 identity(c)
+                c.exec_driver_sql(f"DROP ROLE IF EXISTS {HTTP_ROLE}")
                 c.exec_driver_sql(f"DROP ROLE {EXEC}")
                 c.exec_driver_sql(f"DROP ROLE {OWNER}")
     with lab.connect() as c:
         identity(c)
         require(scalar(c,"SELECT count(*) FROM pg_database WHERE datname=:db",{"db":DATABASE})==0,"Fixture database leaked")
-        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e)",{"o":OWNER,"e":EXEC})==0,"Fixture roles leaked")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e,:h)",{"o":OWNER,"e":EXEC,"h":HTTP_ROLE})==0,"Fixture roles leaked")
         require(scalar(c,"SELECT count(*) FROM public.users WHERE organization_id=:org",{"org":ORG})==0,"Source database changed")
         checks+=3
     return {"canonical_direct_login_checks":checks,"concurrent_commits":1,"concurrent_rejections":1,
-            "production_authorized":False,"populated_backup_restore_qualified":False}
+            "canonical_http_execution_checks":http_checks,"production_authorized":False,"populated_backup_restore_qualified":False}
 
 
 def main():
