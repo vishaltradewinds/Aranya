@@ -30,6 +30,8 @@ SNAPSHOT=SCHEMA+".grant_admin_snapshot"
 EXECUTE=SCHEMA+".execute_authenticated_grant"
 LIST=SCHEMA+".list_governed_grants"
 CAPABILITIES=SCHEMA+".grant_dashboard_capabilities"
+HISTORY=SCHEMA+".grant_documentary_history"
+LINK="public.commercial_review_grant_documentary_links"
 bearer=HTTPBearer(auto_error=False)
 
 class RequestBody(BaseModel):
@@ -53,6 +55,9 @@ def install(c,password):
     c.execute(text("INSERT INTO public.commercial_identity_epochs VALUES (:id,2)"),{"id":B})
     c.exec_driver_sql(f"GRANT SELECT,UPDATE(epoch) ON public.commercial_identity_epochs TO {OWNER}")
     c.exec_driver_sql(f"GRANT INSERT ON {REQ},{APP} TO {OWNER}")
+    # The restricted login gets no direct table access. The existing bounded
+    # definer receives only SELECT on historical documentary records.
+    c.exec_driver_sql(f"GRANT SELECT ON public.commercial_outcome_reviews,{LINK} TO {OWNER}")
     c.exec_driver_sql(f"""CREATE FUNCTION {ACTOR}(p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_action text,p_ref text)
        RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $actor$
        BEGIN
@@ -230,12 +235,55 @@ def install(c,password):
           RETURN jsonb_build_object('access_profile','REVIEW_GRANT_CAPABILITY_LAB','production_authorized',false,
             'mutation_enabled',false,'session_expires',p_exp,'creation_options',creation,'request_actions',actions);
         END $capabilities$""")
+    c.exec_driver_sql(f"""CREATE FUNCTION {HISTORY}(p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $history$
+        DECLARE report jsonb;
+        BEGIN
+          IF session_user<>'{ROLE}' OR p_task NOT IN ('{NEW}','{FIRST}') OR p_task IS NULL
+            THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          -- Current read entitlement is intentionally distinct from historical
+          -- review authority. Require the existing task-scoped ISSUE authority.
+          PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,p_task,'ISSUE','{REF}');
+          PERFORM t.id FROM public.work_tasks t JOIN public.journeys j ON j.id=t.journey_id
+            JOIN public.commercial_journey_scope s ON s.journey_id=j.id
+            WHERE t.id=p_task AND s.owner_id='{T}' AND s.organization_id='{ORG}'
+              AND j.stakeholder_id=s.owner_id FOR SHARE OF t,j,s;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          WITH classified AS (
+            SELECT d.outcome_id,l.outcome_id AS linked,
+              (l.outcome_id IS NOT NULL AND q.id IS NOT NULL AND x.request_id IS NOT NULL
+                AND l.task_id=d.task_id AND l.reviewer_id=d.reviewer_id AND l.authority_ref=d.authority_ref
+                AND l.grant_action='ISSUE' AND q.reviewer_org=d.reviewer_org_id AND q.task_org='{ORG}'
+                AND l.grant_version BETWEEN 1 AND 2147483647 AND length(l.grant_digest)=64) AS exact,
+              (l.outcome_id IS NOT NULL AND g.task_id IS NOT NULL AND g.active IS NOT TRUE) AS inactive,
+              (l.outcome_id IS NOT NULL AND v.version>l.grant_version) AS superseded
+            FROM public.commercial_outcome_reviews d
+            LEFT JOIN {LINK} l ON l.outcome_id=d.outcome_id
+            LEFT JOIN {REQ} q ON q.id=l.request_id AND q.action=l.grant_action AND q.authority_ref=l.authority_ref
+            LEFT JOIN {REC} x ON (x.request_id,x.task_id,x.reviewer_id,x.after_version,x.after_digest)=
+              (l.request_id,l.task_id,l.reviewer_id,l.grant_version,l.grant_digest)
+            LEFT JOIN {VER} v ON (v.task_id,v.reviewer_id)=(l.task_id,l.reviewer_id)
+            LEFT JOIN public.commercial_task_review_grants g ON (g.task_id,g.reviewer_id)=(l.task_id,l.reviewer_id)
+            WHERE d.task_id=p_task AND d.reviewer_id='{R}' AND d.reviewer_org_id='{BORG}' AND d.authority_ref='{REF}'
+          ) SELECT jsonb_build_object('documentary_receipts',count(*),
+            'linked_receipts',count(*) FILTER (WHERE linked IS NOT NULL),
+            'unlinked_receipts',count(*) FILTER (WHERE linked IS NULL),
+            'exact_structural_bindings',count(*) FILTER (WHERE exact IS TRUE),
+            'inconsistent_bindings',count(*) FILTER (WHERE linked IS NOT NULL AND exact IS NOT TRUE),
+            'linked_current_grant_inactive',count(*) FILTER (WHERE inactive IS TRUE),
+            'linked_newer_current_version',count(*) FILTER (WHERE superseded IS TRUE))
+          INTO report FROM classified;
+          IF p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          RETURN report||jsonb_build_object('access_profile','REVIEW_GRANT_HISTORY_LAB',
+            'task_id',p_task,'mutation_enabled',false,'historical_authority_verified',false,
+            'legacy_backfill_authorized',false,'production_authorized',false);
+        END $history$""")
     for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text,text"),(SNAPSHOT,"text,text"),
                    (CREATE,"text,text,text,bigint,bigint,text,text,text,text,bigint,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
-                   (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint"),(CAPABILITIES,"text,text,bigint,bigint")):
+                   (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint"),(CAPABILITIES,"text,text,bigint,bigint"),(HISTORY,"text,text,bigint,bigint,text")):
         c.exec_driver_sql(f"ALTER FUNCTION {fn}({sig}) OWNER TO {OWNER}")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
-        if fn in (CREATE,APPROVE,LIST,CAPABILITIES):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
+        if fn in (CREATE,APPROVE,LIST,CAPABILITIES,HISTORY):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
         if fn==EXECUTE:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {EXEC}")
     # Once the actor-bound wrapper exists, even a direct executor login
     # cannot bypass it through the previously qualified primitive.
@@ -274,6 +322,10 @@ def make_router(engine,trust,executor,*,governed_dashboard=False):
     @router.get("/capabilities")
     def capabilities(t=Depends(claims)):
         return run(f"SELECT {CAPABILITIES}(:actor,:org,:epoch,:exp)",t,{})
+    @router.get("/history/{task_id}")
+    def history(task_id:str,t=Depends(claims)):
+        if not 1<=len(task_id)<=40:raise HTTPException(403,"Authority denied")
+        return run(f"SELECT {HISTORY}(:actor,:org,:epoch,:exp,:task)",t,{"task":task_id})
     @router.post("/requests",status_code=201)
     def create(body:RequestBody,t=Depends(claims)):
         if governed_dashboard is True and (body.expected_version is None or body.expected_grant_digest is None):
@@ -304,7 +356,7 @@ def qualify(admin,executor):
     try:
         with service.begin() as c:
             check_runtime_role(c)
-            for sql in (f"SELECT * FROM {REQ}",f"INSERT INTO {APP} SELECT * FROM {APP} WHERE false",f"SELECT {FN}('canonical-issue')",
+            for sql in (f"SELECT * FROM {REQ}",f"SELECT * FROM {LINK}","SELECT * FROM public.commercial_outcome_reviews",f"INSERT INTO {APP} SELECT * FROM {APP} WHERE false",f"SELECT {FN}('canonical-issue')",
                         "UPDATE public.commercial_task_review_grants SET active=true WHERE false"):
                 expect_sqlstate(c,sql,"42501");checks+=1
         key=Ed25519PrivateKey.generate()
@@ -340,6 +392,32 @@ def qualify(admin,executor):
                     require(result["access_profile"]=="REVIEW_GRANT_CAPABILITY_LAB" and result["mutation_enabled"] is False
                         and result["production_authorized"] is False,"Capability unexpectedly enabled mutations")
                     return result
+            def history(task,headers,expected=200):
+                nonlocal checks
+                resp=client.get("/api/v1/reviewer-grants/history/"+task,headers=headers)
+                require(resp.status_code==expected,"Grant history HTTP mismatch: "+str(resp.status_code));checks+=1
+                if expected==200:
+                    result=resp.json()
+                    require(result["access_profile"]=="REVIEW_GRANT_HISTORY_LAB"
+                        and result["task_id"]==task and not any(result[k] for k in
+                        ("mutation_enabled","historical_authority_verified","legacy_backfill_authorized","production_authorized")),
+                        "Unsafe historical projection");checks+=1
+                    require(set(result)=={"access_profile","task_id","documentary_receipts","linked_receipts","unlinked_receipts",
+                        "exact_structural_bindings","inconsistent_bindings","linked_current_grant_inactive","linked_newer_current_version",
+                        "mutation_enabled","historical_authority_verified","legacy_backfill_authorized","production_authorized"},
+                        "Unexpected history disclosure");checks+=1
+                    return result
+            history(NEW,{},401)
+            history(NEW,header(A,ORG,1),403)
+            history(NEW,header(A,"foreign"),403)
+            history(NEW,header(R,BORG,2,role="COMPLIANCE"),403)
+            history("foreign-task",ha,403)
+            for credentials in (ha,hb):
+                historical=history(NEW,credentials)
+                require(historical["documentary_receipts"]==historical["linked_receipts"]==historical["exact_structural_bindings"]==1
+                    and historical["linked_current_grant_inactive"]==historical["linked_newer_current_version"]==1
+                    and historical["unlinked_receipts"]==historical["inconsistent_bindings"]==0,"Historical grant scope mismatch");checks+=1
+                require(history(FIRST,credentials)["documentary_receipts"]==0,"Foreign historical record exposed");checks+=1
             def flags(profile,rid):
                 row=next(x for x in profile["request_actions"] if x["id"]==rid)
                 return row["can_approve"],row["can_execute"]
@@ -383,6 +461,9 @@ def qualify(admin,executor):
             require(post(execute_path,approval,200,ha)["version"]==7,"Approved execution failed")
             post(execute_path,approval,403,ha)
             require(flags(capabilities(ha),rid)==(False,False),"Executed request remains actionable");checks+=1
+            after_reissue=history(NEW,ha)
+            require(after_reissue["exact_structural_bindings"]==1 and after_reissue["linked_newer_current_version"]==1
+                and after_reissue["linked_current_grant_inactive"]==0,"Reissue changed historical binding");checks+=1
             first={**body,"task_id":FIRST}
             post(url,{**first,"action":"REVOKE"},403,ha)
             issued=post(url,first,201,ha)
@@ -404,6 +485,8 @@ def qualify(admin,executor):
                 c.execute(text(f"UPDATE {AUTH} SET active=false WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
             require(all(x["task_id"]!=FIRST for x in read(hb)),"Revoked authority exposed records");checks+=1
             require(all(x["id"] not in (issued["id"],revoked["id"]) for x in capabilities(hb)["request_actions"]),"Revoked authority exposed capabilities");checks+=1
+            history(FIRST,hb,403)
+            require(history(NEW,hb)["exact_structural_bindings"]==1,"Unrelated authority removal hid authorized history");checks+=1
             with admin.begin() as c:
                 c.execute(text(f"UPDATE {AUTH} SET active=true WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
         with admin.connect() as c:
