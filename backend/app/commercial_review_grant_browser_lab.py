@@ -138,7 +138,12 @@ def main(*,governed_dashboard=False):
         if roles:
             with engine.begin() as c:
                 identity(c)
-                for role in ROLES:c.exec_driver_sql(f"DROP ROLE {role}")
+                # Preflight required all fixture roles absent. A failed
+                # startup may roll back admin-role installation; still clean
+                # up the other committed roles without masking the failure.
+                for role in ROLES:c.exec_driver_sql(f"DROP ROLE IF EXISTS {role}")
+                for role in ROLES:
+                    require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Fixture role cleanup failed")
 if __name__=="__main__":
     import sys
     require(sys.argv[1:] in ([],["--governed"]),"Unexpected browser mode")

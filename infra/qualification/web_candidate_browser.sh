@@ -159,6 +159,10 @@ if [ -n "$api_expected" ]; then
             test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$grant_cid")" = true
             ready=0
             for i in $(seq 1 60); do
+                if [ "$(docker inspect --format '{{.State.Running}}' "$grant_cid")" != true ]; then
+                    docker logs --tail 100 "$grant_cid" >&2 || true
+                    exit 1
+                fi
                 if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null; then ready=1; break; fi
                 sleep 2
             done
