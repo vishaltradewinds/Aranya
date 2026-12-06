@@ -47,7 +47,7 @@ def state(active,version):
                 WHERE g.task_id=:t AND g.reviewer_id=:r"""),{"t":FIRST,"r":R}).one())==(active,version,version),"Grant browser state mismatch")
     finally:owner.dispose()
 
-def main():
+def main(*,governed_dashboard=False):
     from .db import engine,RUNTIME
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     with engine.connect() as c:
@@ -94,7 +94,7 @@ def main():
         del key
         app=FastAPI()
         app.add_middleware(CORSMiddleware,allow_origins=["http://127.0.0.1:3000"],allow_methods=["GET","POST"],allow_headers=["Authorization","Content-Type"])
-        app.include_router(make_router(service,trust,executor))
+        app.include_router(make_router(service,trust,executor,governed_dashboard=governed_dashboard))
         @app.get("/health/ready")
         def ready():return {"ready":True}
         uvicorn.run(app,host="0.0.0.0",port=8000,access_log=False,log_level="warning")
@@ -109,4 +109,7 @@ def main():
             with engine.begin() as c:
                 identity(c)
                 for role in ROLES:c.exec_driver_sql(f"DROP ROLE {role}")
-if __name__=="__main__":main()
+if __name__=="__main__":
+    import sys
+    require(sys.argv[1:] in ([],["--governed"]),"Unexpected browser mode")
+    main(governed_dashboard=sys.argv[1:]==["--governed"])

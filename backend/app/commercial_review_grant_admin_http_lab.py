@@ -38,6 +38,8 @@ class RequestBody(BaseModel):
     reviewer_id:str=Field(min_length=1,max_length=40)
     action:Literal["ISSUE","REVOKE"]
     authority_ref:str=Field(min_length=1,max_length=500)
+    expected_version:int|None=Field(default=None,ge=0,lt=2147483647)
+    expected_grant_digest:str|None=Field(default=None,pattern="^[0-9a-f]{64}$")
 
 class ApprovalBody(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
@@ -91,7 +93,7 @@ def install(c,password):
          IF present AND v.grant_digest<>digest_value THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          RETURN jsonb_build_object('version',version_number,'digest',digest_value);
        END $snapshot$""")
-    c.exec_driver_sql(f"""CREATE FUNCTION {CREATE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_reviewer text,p_action text,p_ref text)
+    c.exec_driver_sql(f"""CREATE FUNCTION {CREATE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_reviewer text,p_action text,p_ref text,p_expected bigint,p_digest text)
        RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $create$
        DECLARE d text; expiry bigint; snapshot jsonb;
        BEGIN
@@ -99,6 +101,9 @@ def install(c,password):
            OR p_id !~ '^[0-9a-f]{{32}}$' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,p_task,p_action,p_ref);
          snapshot:={SNAPSHOT}(p_task,p_action);
+         IF (p_expected IS NULL)<>(p_digest IS NULL) OR
+           (p_expected IS NOT NULL AND ((snapshot->>'version')::bigint<>p_expected OR snapshot->>'digest'<>p_digest))
+           THEN RAISE EXCEPTION 'Stale grant snapshot' USING ERRCODE='42501'; END IF;
          IF p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          expiry:=floor(extract(epoch FROM clock_timestamp()))::bigint+300;
          d:={HASH}(jsonb_build_object('schema','aranya.review-grant.lifecycle.v1','request_id',p_id,'task_id',p_task,
@@ -226,7 +231,7 @@ def install(c,password):
             'mutation_enabled',false,'session_expires',p_exp,'creation_options',creation,'request_actions',actions);
         END $capabilities$""")
     for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text,text"),(SNAPSHOT,"text,text"),
-                   (CREATE,"text,text,text,bigint,bigint,text,text,text,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
+                   (CREATE,"text,text,text,bigint,bigint,text,text,text,text,bigint,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
                    (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint"),(CAPABILITIES,"text,text,bigint,bigint")):
         c.exec_driver_sql(f"ALTER FUNCTION {fn}({sig}) OWNER TO {OWNER}")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
@@ -236,7 +241,7 @@ def install(c,password):
     # cannot bypass it through the previously qualified primitive.
     c.exec_driver_sql(f"REVOKE EXECUTE ON FUNCTION {FN}({FN_SIGNATURE}) FROM {EXEC}")
 
-def make_router(engine,trust,executor):
+def make_router(engine,trust,executor,*,governed_dashboard=False):
     from .db import RUNTIME
     if not(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test" and engine.dialect.name=="postgresql"
            and engine.url.database==DATABASE and engine.url.username==ROLE and executor.dialect.name=="postgresql"
@@ -262,15 +267,21 @@ def make_router(engine,trust,executor):
         except SQLAlchemyError:raise HTTPException(503,"Administration unavailable") from None
     @router.get("/requests")
     def list_requests(t=Depends(claims)):
+        if governed_dashboard is True:
+            result=run(f"SELECT {LIST}(:actor,:org,:epoch,:exp)||jsonb_build_object('capability',{CAPABILITIES}(:actor,:org,:epoch,:exp))",t,{})
+            return {**result,"access_profile":"REVIEW_GRANT_GOVERNED_LAB","mutation_enabled":True}
         return run(f"SELECT {LIST}(:actor,:org,:epoch,:exp)",t,{})
     @router.get("/capabilities")
     def capabilities(t=Depends(claims)):
         return run(f"SELECT {CAPABILITIES}(:actor,:org,:epoch,:exp)",t,{})
     @router.post("/requests",status_code=201)
     def create(body:RequestBody,t=Depends(claims)):
+        if governed_dashboard is True and (body.expected_version is None or body.expected_grant_digest is None):
+            raise HTTPException(403,"Exact grant snapshot required")
         rid=uuid4().hex
-        d=run(f"SELECT {CREATE}(:id,:actor,:org,:epoch,:exp,:task,:reviewer,:action,:ref)",t,
-              {"id":rid,"task":body.task_id,"reviewer":body.reviewer_id,"action":body.action,"ref":body.authority_ref})
+        d=run(f"SELECT {CREATE}(:id,:actor,:org,:epoch,:exp,:task,:reviewer,:action,:ref,:version,:digest)",t,
+              {"id":rid,"task":body.task_id,"reviewer":body.reviewer_id,"action":body.action,"ref":body.authority_ref,
+               "version":body.expected_version,"digest":body.expected_grant_digest})
         return {"id":rid,"request_digest":d,"state":"PENDING","production_authorized":False}
     @router.post("/requests/{rid}/approval",status_code=201)
     def approve(rid:str,body:ApprovalBody,t=Depends(claims)):
