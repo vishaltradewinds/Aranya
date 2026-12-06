@@ -525,3 +525,32 @@ def test_assignment_discovery_managed_hold(api,monkeypatch):
     monkeypatch.setattr(transaction_api,"RUNTIME",SimpleNamespace(managed=True))
     assert c.get("/api/v1/work/review-assignments",headers=auth("reviewer","b",Role.COMPLIANCE)).status_code==503
     assert c.get("/api/v1/transactions/handovers",headers=auth("receiver")).status_code==503
+
+
+def test_commercial_identity_lifecycle_readiness(api):
+    from app.commercial_identity_readiness import assess
+    c,sessions,engine=api
+    j=make_journey(c);confirm(c,j);t=make_task(c,j)
+    with sessions() as s:
+        for user,org in (("reviewer","b"),("same-reviewer","a")):
+            s.add(db.CommercialTaskReviewGrant(task_id=t,reviewer_id=user,reviewer_org_id=org,
+                active=True,authority_ref="synthetic assignment"))
+        s.commit()
+    with engine.connect() as conn:
+        report=assess(conn)
+    assert report["eligible_admin_candidates"]==1
+    assert report["organizations_with_two_admin_candidates"]==0
+    assert report["readiness"]=="HOLD_NO_EXISTING_DUAL_CONTROL_PAIR"
+    assert report["active_review_grants"]==2 and report["ineligible_active_review_grants"]==1
+    assert report["identity_write_dependencies"]==16
+    assert report["current_connection_direct_write_dependencies"] is None
+    assert not report["production_authorized"] and not report["durable_token_revocation_qualified"]
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE users SET active=false WHERE id='reviewer'"))
+        conn.execute(text("UPDATE users SET role='ADMIN' WHERE id='foreign'"))
+        conn.execute(text("UPDATE users SET role='FOREST_FIELD' WHERE id='peer'"))
+        report=assess(conn)
+        assert report["eligible_admin_candidates"]==2 and report["organizations_with_two_admin_candidates"]==1
+        assert report["ineligible_active_review_grants"]==2 and report["active_domain_role_mismatches"]==1
+        assert report["readiness"]=="HOLD_LIFECYCLE_AUTHORITY_NOT_QUALIFIED"
+        assert not report["independent_admin_authority_verified"] and not report["production_authorized"]
