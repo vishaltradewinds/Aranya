@@ -228,6 +228,9 @@ def qualify(admin):
         from .commercial_review_grant_interlock_lab import qualify as qualify_interlock
         interlock=qualify_interlock(admin,executor,reviewer,seed)
         print(json.dumps({"documentary_grant_interlock_checks":interlock,"production_authorized":False}),flush=True)
+        from .commercial_review_grant_persistence_native_lab import qualify as qualify_persistence
+        persistence=qualify_persistence(admin,executor,reviewer)
+        print(json.dumps({"native_review_grant_persistence_checks":persistence,"production_authorized":False}),flush=True)
         return checks
     finally:
         executor.dispose();reviewer.dispose()
