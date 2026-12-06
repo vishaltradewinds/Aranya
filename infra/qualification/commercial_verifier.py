@@ -19,8 +19,13 @@ def run(args,**kwargs):
 def main():
     require(os.environ.get("COMPOSE_PROJECT_NAME")=="aranya-ci-lab")
     compose=["docker","compose","-f","compose.lab.yml"]
-    image=run(compose+["images","-q","api"],check=True).stdout.decode().strip()
-    require(bool(image) and "\n" not in image)
+    image_ref=run(compose+["images","-q","api"],check=True).stdout.decode().strip()
+    require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}",image_ref) is not None)
+    image=run(["docker","image","inspect","--format","{{.Id}}",image_ref],check=True).stdout.decode().strip()
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}",image) is not None)
+    container=run(compose+["ps","-q","api"],check=True).stdout.decode().strip()
+    require(re.fullmatch(r"[0-9a-f]{12,64}",container) is not None)
+    require(run(["docker","inspect","--format","{{.Image}}",container],check=True).stdout.decode().strip()==image)
     raw=run(compose+["exec","-T","api","python","-m","app.commercial_verifier_snapshot"],check=True).stdout
     require(len(raw)<=24*1024*1024)
     packets=json.loads(raw)
@@ -162,10 +167,7 @@ print(json.dumps(result))
         require(re.fullmatch(r"sha256:[0-9a-f]{64}",fixture) is not None and fixture!=image)
         actual=run(["docker","image","inspect","--format","{{.Id}}",fixture],check=True).stdout.decode().strip()
         require(actual==fixture)
-        container=run(compose+["ps","-q","api"],check=True).stdout.decode().strip()
-        require(re.fullmatch(r"[0-9a-f]{12,64}",container) is not None)
-        actual=run(["docker","inspect","--format","{{.Image}}",container],check=True).stdout.decode().strip()
-        require(actual==image)
+        require(run(["docker","inspect","--format","{{.Image}}",container],check=True).stdout.decode().strip()==image)
         require(all(os.environ.get(k) for k in ("DATABASE_URL","ARANYA_JWT_SECRET")))
         field_command=["docker","run","--rm","--network","container:"+container,"--read-only",
             "--tmpfs","/tmp:rw,nosuid,nodev,size=64m","--cap-drop","ALL","--security-opt","no-new-privileges",
