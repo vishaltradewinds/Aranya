@@ -4,7 +4,7 @@ from uuid import uuid4
 from typing import Any
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response, Query
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import select, and_, or_, func
 from pydantic import BaseModel, Field
 from .auth import Principal
 from .commercial_receipt_read import review_receipt, response as receipt_response
@@ -14,7 +14,7 @@ from .commercial_identity import require_active_permission
 from .commercial_work_authority import scoped_journey, scoped_task, owner_scope
 from .commercial_handover_packet import validated_packet
 from .commercial_identity import assert_current_commercial_identity
-from .db import CommercialJourneyScope, CommercialHandoverScope, HandoverRecord
+from .db import CommercialJourneyScope, CommercialHandoverScope, HandoverRecord, CommercialTaskReviewGrant
 from .network_api import scoped_network
 from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord, EvidenceObjectRecord, CommercialTaskEvidence, CommercialOutcomeReview, CommercialOutcomeManifest
 from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_task, outcome_evidence, reviewer_task, claim_digest, build_manifest, canonical_digest, load_review_manifest
@@ -222,6 +222,35 @@ def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_a
         return Response(content=binding.payload,media_type="application/octet-stream",headers={
             "Content-Disposition":'attachment; filename="task-evidence.bin"',
             "X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
+
+@router.get("/review-assignments")
+def list_review_assignments(limit:int=Query(25,ge=1,le=50),
+        after:str|None=Query(None,pattern=r"^ARO-[A-F0-9]{12}$"),
+        principal:Principal=require_active_permission("evidence:review")):
+    if principal.role.value!="COMPLIANCE":
+        raise HTTPException(403,"Independent reviewer role required")
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted discovery not qualified for managed runtime")
+    with SessionLocal() as db:
+        assert_current_commercial_identity(db.connection(),principal,lock=True)
+        o,t,g,s,r,m=(WorkOutcomeRecord,WorkTaskRecord,CommercialTaskReviewGrant,
+            CommercialJourneyScope,CommercialOutcomeReview,CommercialOutcomeManifest)
+        q=select(o.id.label("outcome_id"),t.id.label("task_id"),t.title,o.state).select_from(o).join(
+            t,t.id==o.task_id).join(JourneyRecord,JourneyRecord.id==t.journey_id).join(
+            s,s.journey_id==JourneyRecord.id).join(g,g.task_id==t.id).join(
+            m,and_(m.outcome_id==o.id,m.task_id==t.id)).outerjoin(r,r.outcome_id==o.id).where(
+            g.reviewer_id==principal.user_id,g.reviewer_org_id==principal.organization_id,
+            g.active.is_(True),func.length(func.trim(g.authority_ref))>0,
+            s.owner_id!=principal.user_id,s.organization_id!=principal.organization_id,
+            JourneyRecord.stakeholder_id==s.owner_id,o.evidence_id.is_not(None),
+            or_(and_(o.state=="CLAIMED",t.state=="EVIDENCE_PENDING",r.outcome_id.is_(None)),
+                and_(o.state=="DOCUMENTED",r.task_id==t.id,r.reviewer_id==principal.user_id,
+                    r.reviewer_org_id==principal.organization_id)))
+        if after is not None:q=q.where(o.id>after)
+        rows=db.execute(q.order_by(o.id).limit(limit+1)).mappings().all()
+        return JSONResponse({"items":[dict(row) for row in rows[:limit]],
+            "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None},
+            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 @router.get("/tasks/{task_id}/outcomes/{outcome_id}/review")
 def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=require_active_permission("evidence:review")):

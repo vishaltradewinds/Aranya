@@ -1,15 +1,18 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response, Query
+from fastapi.responses import JSONResponse
+from sqlalchemy import select, and_, or_
 from pydantic import BaseModel, Field
-from .auth import Principal
+from .auth import Principal, Role, FOREST_ROLES, allowed
 from .commercial_receipt_read import handover_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_handover
 from .db import RUNTIME
-from .commercial_identity import require_active_permission
+from .commercial_identity import require_active_permission, assert_current_commercial_identity
 from .db import SessionLocal, HandoverRecord, SettlementRecord, CommercialHandoverScope, CommercialHandoverPacket, CommercialHandoverAcknowledgement
 from .commercial_work_authority import scoped_task, active_party, recipient_handover
+from .db import JourneyRecord, WorkTaskRecord, CommercialJourneyScope, UserRecord
 from .commercial_task_evidence import build_manifest, canonical_digest, evidence_for_task
 from .commercial_handover_packet import make_packet, validated_packet
 
@@ -60,6 +63,36 @@ def create_handover(task_id:str,p:HandoverIn,principal:Principal=require_active_
             db.add(CommercialHandoverPacket(handover_id=h.id,packet=packet,packet_digest=canonical_digest(packet)))
         t.state="HANDOVER_PENDING";t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(h)
         return {"id":h.id,"task_id":h.task_id,"from_party":h.from_party,"to_party":h.to_party,"quantity":h.quantity,"unit":h.unit,"evidence_id":h.evidence_id,"state":h.state,"packet_digest":canonical_digest(packet) if packet else None}
+
+@router.get("/handovers")
+def list_incoming_handovers(limit:int=Query(25,ge=1,le=50),
+        after:str|None=Query(None,pattern=r"^ARH-[A-F0-9]{12}$"),
+        principal:Principal=require_active_permission("transaction:accept")):
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted discovery not qualified for managed runtime")
+    with SessionLocal() as db:
+        assert_current_commercial_identity(db.connection(),principal,lock=True)
+        h,s,p,a,t,j,scope,u=(HandoverRecord,CommercialHandoverScope,CommercialHandoverPacket,
+            CommercialHandoverAcknowledgement,WorkTaskRecord,JourneyRecord,CommercialJourneyScope,UserRecord)
+        roles=[role.value for role in Role if role not in FOREST_ROLES and
+            allowed(Principal("scope-check",principal.organization_id,role),"transaction:handover")]
+        q=select(h.id.label("handover_id"),t.id.label("task_id"),h.state,s.sender_id).select_from(h).join(
+            s,s.handover_id==h.id).join(p,p.handover_id==h.id).join(t,t.id==s.task_id).join(
+            j,j.id==t.journey_id).join(scope,scope.journey_id==j.id).join(
+            u,u.id==s.sender_id).outerjoin(a,a.handover_id==h.id).where(
+            s.recipient_id==principal.user_id,s.organization_id==principal.organization_id,
+            s.sender_id!=principal.user_id,h.task_id==t.id,s.journey_id==j.id,
+            scope.owner_id==s.sender_id,scope.organization_id==s.organization_id,
+            j.stakeholder_id==scope.owner_id,h.from_party==s.sender_id,h.to_party==s.recipient_id,
+            or_(and_(h.state=="PENDING_ACCEPTANCE",t.state=="HANDOVER_PENDING",
+                     a.handover_id.is_(None),u.active.is_(True),u.organization_id==s.organization_id,u.role.in_(roles)),
+                and_(h.state=="ACCEPTED",h.accepted_by==principal.user_id,h.accepted_at.is_not(None),
+                     a.recipient_id==principal.user_id,a.packet_digest==p.packet_digest)))
+        if after is not None:q=q.where(h.id>after)
+        rows=db.execute(q.order_by(h.id).limit(limit+1)).mappings().all()
+        return JSONResponse({"items":[dict(row) for row in rows[:limit]],
+            "next_cursor":rows[limit-1]["handover_id"] if len(rows)>limit else None},
+            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 @router.get("/handovers/{handover_id}/packet")
 def inspect_handover_packet(handover_id:str,principal:Principal=require_active_permission("transaction:accept")):

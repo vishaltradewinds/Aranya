@@ -14,6 +14,8 @@ type Session = {token:string;identity:Identity}
 type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
 type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
 type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string}
+type ReviewAssignment = {outcome_id:string;task_id:string;title:string;state:string}
+type IncomingHandover = {handover_id:string;task_id:string;state:string;sender_id:string}
 type Discovery<T> = {items:T[];next_cursor:string|null}
 type Recovery = {task_id:string;state:string;evidence:(Evidence & {evidence_type:string;size_bytes:number})[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
 type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
@@ -82,6 +84,7 @@ function validHandover(r:HandoverPacket,id:string,identity:Identity){
 }
 function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
   const [id,setId]=useState("")
+  const [incoming,setIncoming]=useState<Discovery<IncomingHandover>|null>(null)
   const [packet,setPacket]=useState<HandoverPacket|null>(null)
   const [verified,setVerified]=useState<string[]>([])
   const [note,setNote]=useState("")
@@ -104,6 +107,14 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
         mutation?"Acknowledgement not confirmed. Recover the historical receipt before another submission.":"Handover unavailable. Reload the exact packet.")
     }finally{if(!controller.signal.aborted){pending.current=null;setBusy(false)}}
   }
+  async function discover(signal:AbortSignal,after?:string){
+    setIncoming(null);clear();setId("")
+    const p=await call<Discovery<IncomingHandover>>(session.token,"/api/v1/transactions/handovers?limit=25"+(after?"&after="+idPath(after):""),signal)
+    if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.handover_id,"ARH")||!validId(r.task_id,"ART")||
+      !["PENDING_ACCEPTANCE","ACCEPTED"].includes(r.state)||typeof r.sender_id!=="string"||r.sender_id===session.identity.user_id)||
+      (p.next_cursor!==null&&!validId(p.next_cursor,"ARH")))throw new Error("Unexpected handover page")
+    setIncoming(p)
+  }
   const base="/api/v1/transactions/handovers/"+idPath(id)
   async function recover(signal:AbortSignal,expected?:string){
     const r=await call<HandoverReceipt>(session.token,base+"/receipt",signal)
@@ -118,6 +129,12 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
     <p>{session.identity.user_id} · {session.identity.organization_id} · {session.identity.role}</p>
     <button className="economy-action" onClick={disconnect}>Disconnect and clear workspace</button>
     <p>Only the exact authorized recipient may inspect and acknowledge a proposal. No payment, physical certification or cross-organization transfer is authorized here.</p>
+    <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discover(signal))}>Find my incoming handovers</button>
+    {incoming&&<div className="journey-card" aria-label="Incoming handovers">
+      {incoming.items.length===0?<span>No incoming handovers on this page.</span>:incoming.items.map(r=><button key={r.handover_id} disabled={busy} onClick={()=>{clear();setId(r.handover_id)}}>{r.state} · {r.sender_id} · {r.handover_id}</button>)}
+      {incoming.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discover(signal,incoming.next_cursor!))}>Next handovers</button>}
+      <span>Select a record, then inspect its current packet or recover its historical receipt.</span>
+    </div>}
     <div className="ask-row"><input aria-label="Handover identifier" value={id} disabled={busy} onChange={e=>{clear();setId(e.target.value.trim())}}/>
       <button disabled={busy||!validId(id,"ARH")} onClick={()=>void perform(async signal=>{
         clear();const r=await call<HandoverPacket>(session.token,base+"/packet",signal)
@@ -154,6 +171,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
 
 function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
   const [task,setTask]=useState("")
+  const [assignments,setAssignments]=useState<Discovery<ReviewAssignment>|null>(null)
   const [outcome,setOutcome]=useState("")
   const [packet,setPacket]=useState<Review|null>(null)
   const [verified,setVerified]=useState<string[]>([])
@@ -177,6 +195,14 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
         mutation?"Review not confirmed. Recover the recorded receipt before considering another submission.":"Review unavailable. Reload the exact packet.")
     }finally{if(!controller.signal.aborted){pending.current=null;setBusy(false)}}
   }
+  async function discover(signal:AbortSignal,after?:string){
+    setAssignments(null);clear();setTask("");setOutcome("")
+    const p=await call<Discovery<ReviewAssignment>>(session.token,"/api/v1/work/review-assignments?limit=25"+(after?"&after="+idPath(after):""),signal)
+    if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.outcome_id,"ARO")||!validId(r.task_id,"ART")||
+      !["CLAIMED","DOCUMENTED"].includes(r.state)||typeof r.title!=="string")||
+      (p.next_cursor!==null&&!validId(p.next_cursor,"ARO")))throw new Error("Unexpected assignment page")
+    setAssignments(p)
+  }
   const base="/api/v1/work/tasks/"+idPath(task)+"/outcomes/"+idPath(outcome)+"/review"
   const idsValid=validId(task,"ART")&&validId(outcome,"ARO")
   async function recover(signal:AbortSignal){
@@ -191,6 +217,12 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
     <p>{session.identity.user_id} · {session.identity.organization_id} · {session.identity.role}</p>
     <button className="economy-action" onClick={disconnect}>Disconnect and clear workspace</button>
     <p>Use the exact task and outcome identifiers provided through an authorized review assignment. The server checks the current independent grant. No physical certification or payment approval.</p>
+    <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discover(signal))}>Find my review assignments</button>
+    {assignments&&<div className="journey-card" aria-label="Review assignments">
+      {assignments.items.length===0?<span>No review assignments on this page.</span>:assignments.items.map(r=><button key={r.outcome_id} disabled={busy} onClick={()=>{clear();setTask(r.task_id);setOutcome(r.outcome_id)}}>{r.title} · {r.state} · {r.outcome_id}</button>)}
+      {assignments.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discover(signal,assignments.next_cursor!))}>Next assignments</button>}
+      <span>Select a record, then inspect its current claim or recover its historical receipt.</span>
+    </div>}
     <div className="ask-row"><input aria-label="Review task identifier" value={task} disabled={busy} onChange={e=>{clear();setTask(e.target.value.trim())}}/>
       <input aria-label="Review outcome identifier" value={outcome} disabled={busy} onChange={e=>{clear();setOutcome(e.target.value.trim())}}/></div>
     <div className="walk-actions"><button disabled={busy||!idsValid} onClick={()=>void perform(async signal=>{

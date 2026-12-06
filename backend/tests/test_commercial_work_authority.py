@@ -454,3 +454,74 @@ def test_discovery_fails_closed_in_managed_runtime(api,monkeypatch):
     for module in (journey_api,work_api):monkeypatch.setattr(module,"RUNTIME",SimpleNamespace(managed=True))
     for path in ("/api/v1/journeys","/api/v1/work/tasks?journey_id="+j,"/api/v1/work/tasks/"+t+"/recovery"):
         assert c.get(path,headers=auth()).status_code==503
+
+
+def test_reviewer_assignment_discovery(api):
+    c,sessions,engine=api
+    j=make_journey(c);confirm(c,j)
+    ids=[]
+    for _ in range(2):
+        t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+        e=capture(c,t).json()["id"]
+        o=c.post("/api/v1/work/tasks/"+t+"/outcomes",headers=auth(),
+            json={"outcome_type":"SERVICE","evidence_ids":[e]}).json()["id"]
+        ids.append((t,o))
+    path="/api/v1/work/review-assignments"
+    reviewer=auth("reviewer","b",Role.COMPLIANCE)
+    same=auth("same-reviewer","a",Role.COMPLIANCE)
+    assert c.get(path,headers=reviewer).json()["items"]==[]
+    assert c.get(path,headers=auth("admin","b",Role.ADMIN)).status_code==403
+    with sessions() as s:
+        for t,o in ids:
+            for user,org in (("reviewer","b"),("same-reviewer","a")):
+                s.add(db.CommercialTaskReviewGrant(task_id=t,reviewer_id=user,reviewer_org_id=org,active=True,authority_ref="synthetic assignment"))
+        s.commit()
+    assert c.get(path,headers=same).json()["items"]==[]
+    first=c.get(path+"?limit=1",headers=reviewer)
+    assert first.status_code==200 and first.headers["cache-control"]=="no-store"
+    data=first.json()
+    assert data["items"][0]["outcome_id"]==sorted(o for t,o in ids)[0]
+    assert c.get(path+"?limit=1&after="+data["next_cursor"],headers=reviewer).json()["items"][0]["outcome_id"]==sorted(o for t,o in ids)[1]
+    t,o=ids[0]
+    review="/api/v1/work/tasks/"+t+"/outcomes/"+o+"/review"
+    packet=c.get(review,headers=reviewer).json()
+    assert c.post(review,headers=reviewer,json={"expected_digest":packet["expected_digest"],"note":"synthetic review"}).status_code==201
+    assert {row["outcome_id"]:row["state"] for row in c.get(path,headers=reviewer).json()["items"]}[o]=="DOCUMENTED"
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE commercial_task_review_grants SET active=false WHERE task_id=:t AND reviewer_id='reviewer'"),{"t":t})
+    assert [row["outcome_id"] for row in c.get(path,headers=reviewer).json()["items"]]==[ids[1][1]]
+
+def test_incoming_handover_discovery(api):
+    c,_,engine=api
+    j=make_journey(c);confirm(c,j)
+    ids=[]
+    for _ in range(2):
+        t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+        e=capture(c,t).json()["id"]
+        h=c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),
+            json={"to_party":"receiver","evidence_ids":[e]}).json()
+        ids.append(h)
+    path="/api/v1/transactions/handovers"
+    receiver=auth("receiver")
+    for a in (auth(),auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get(path,headers=a).json()["items"]==[]
+    first=c.get(path+"?limit=1",headers=receiver)
+    assert first.status_code==200 and first.headers["cache-control"]=="no-store"
+    data=first.json()
+    assert data["items"][0]["handover_id"]==sorted(h["id"] for h in ids)[0]
+    assert c.get(path+"?limit=1&after="+data["next_cursor"],headers=receiver).json()["items"][0]["handover_id"]==sorted(h["id"] for h in ids)[1]
+    h=ids[0]
+    assert c.post(path+"/"+h["id"]+"/accept",headers=receiver,json={"expected_digest":h["packet_digest"]}).status_code==200
+    with engine.begin() as conn:conn.execute(text("UPDATE users SET active=false WHERE id='owner'"))
+    assert c.get(path,headers=receiver).json()["items"]==[{"handover_id":h["id"],"task_id":h["task_id"],"state":"ACCEPTED","sender_id":"owner"}]
+    assert c.get(path+"/"+h["id"]+"/receipt",headers=receiver).status_code==200
+    with engine.begin() as conn:conn.execute(text("UPDATE users SET active=false WHERE id='receiver'"))
+    assert c.get(path,headers=receiver).status_code==403
+
+def test_assignment_discovery_managed_hold(api,monkeypatch):
+    from types import SimpleNamespace
+    c,_,_=api
+    monkeypatch.setattr(work_api,"RUNTIME",SimpleNamespace(managed=True))
+    monkeypatch.setattr(transaction_api,"RUNTIME",SimpleNamespace(managed=True))
+    assert c.get("/api/v1/work/review-assignments",headers=auth("reviewer","b",Role.COMPLIANCE)).status_code==503
+    assert c.get("/api/v1/transactions/handovers",headers=auth("receiver")).status_code==503
