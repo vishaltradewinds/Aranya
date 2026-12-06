@@ -63,8 +63,12 @@ def ai_health():
 @router.get("/session")
 def commercial_session(principal: Principal = Depends(active_commercial_principal)):
     """Current identity check only; does not issue or refresh credentials."""
-    return JSONResponse({"user_id":principal.user_id,"organization_id":principal.organization_id,
-        "role":principal.role.value},headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+    body={"user_id":principal.user_id,"organization_id":principal.organization_id,
+          "role":principal.role.value}
+    if principal.identity_epoch is not None:
+        body.update(access_profile="EPOCH_READ_ONLY",mutation_enabled=False,
+                    session_expires=principal.session_expires)
+    return JSONResponse(body,headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 
 @router.post("/understand")

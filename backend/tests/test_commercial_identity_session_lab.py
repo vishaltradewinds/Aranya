@@ -159,7 +159,10 @@ def test_epoch_read_profile_existing_commercial_routes(lab,monkeypatch):
     claims=dict(sub="u",org="o",role="PRODUCER",epoch=3,iat=now,exp=now+120,iss=ISSUER,aud=AUDIENCE)
     h={"Authorization":"Bearer "+jwt.encode(claims,key,algorithm="EdDSA",headers={"kid":KEY_ID})}
     with TestClient(app) as client:
-        assert client.get("/api/v1/ai/session",headers=h).status_code==200
+        response=client.get("/api/v1/ai/session",headers=h)
+        assert response.status_code==200
+        assert response.json()=={"user_id":"u","organization_id":"o","role":"PRODUCER",
+                                 "access_profile":"EPOCH_READ_ONLY","mutation_enabled":False,"session_expires":now+120}
         assert client.post("/api/v1/networks",headers=h,json={"name":"Synthetic","network_type":"FPO"}).status_code==503
         assert client.post("/api/v1/ai/understand",headers=h,json={"message":"synthetic"}).status_code==503
         from app.auth import issue_token
