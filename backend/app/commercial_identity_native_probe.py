@@ -220,23 +220,23 @@ def run_direct(owner):
             ):
                 expect_sqlstate(c,stmt,"42501")
                 checks += 1
-        # Synthetic signing key, separate from existing application credentials.
-        signing_key = token_hex(32)
+        # Synthetic issuer held only by the lab harness; verifier receives public keys.
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from .commercial_identity_token import verify, verification_keys, ISSUER, AUDIENCE
+        from .department_token import KEY_ID
+        signing_key = Ed25519PrivateKey.generate()
+        trust = verification_keys(signing_key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex())
         def token(epoch, **overrides):
+            now = int(time.time())
             claims = {"sub":TARGET,"org":ORG,"role":"PRODUCER","epoch":epoch,
-                      "iss":"aranya-identity-lab","aud":"aranya-identity-lab-api",
-                      "exp":int(time.time())+120}
+                      "iss":ISSUER,"aud":AUDIENCE,"iat":now,"exp":now+120}
             claims.update(overrides)
-            return jwt.encode(claims,signing_key,algorithm="HS256")
+            return jwt.encode(claims,signing_key,algorithm="EdDSA",headers={"kid":KEY_ID})
         def accepted(encoded):
             try:
-                claims = jwt.decode(encoded, signing_key, algorithms=["HS256"],
-                    issuer="aranya-identity-lab", audience="aranya-identity-lab-api",
-                    options={"require":["sub","org","role","epoch","iss","aud","exp"]})
-            except jwt.InvalidTokenError:
-                return False
-            if (type(claims["epoch"]) is not int or not 0 <= claims["epoch"] <= 2147483647
-                or any(not isinstance(claims[k],str) for k in ("sub","org","role"))):
+                claims = verify(encoded,trust)
+            except (jwt.InvalidTokenError,ValueError,TypeError,OverflowError):
                 return False
             with restricted.connect() as c:
                 return scalar(c,f"SELECT {SESSION_FN}(:id,:org,:role,:epoch)",
