@@ -220,8 +220,14 @@ def qualify(admin):
         with admin.begin() as c:
             require(scalar(c,f"SELECT count(*) FROM {RECEIPT}")==3,"Receipt count mismatch");checks+=1
             for table in (REQUEST,RECEIPT):
-                for sql in (f"UPDATE {table} SET id=id",f"DELETE FROM {table}",f"TRUNCATE {table}"):
+                for sql in (f"UPDATE {table} SET id=id",f"DELETE FROM {table}"):
                     expect_sqlstate(c,sql,"23514");checks+=1
+            expect_sqlstate(c,f"TRUNCATE {REQUEST}","0A000");checks+=1
+            expect_sqlstate(c,f"TRUNCATE {REQUEST},{RECEIPT}","23514");checks+=1
+            expect_sqlstate(c,f"TRUNCATE {RECEIPT}","23514");checks+=1
+        from .commercial_review_grant_interlock_lab import qualify as qualify_interlock
+        interlock=qualify_interlock(admin,executor,reviewer,seed)
+        print(json.dumps({"documentary_grant_interlock_checks":interlock,"production_authorized":False}),flush=True)
         return checks
     finally:
         executor.dispose();reviewer.dispose()
