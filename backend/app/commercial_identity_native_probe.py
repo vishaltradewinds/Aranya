@@ -22,6 +22,8 @@ ORG = "identity-probe-org"
 A, B, TARGET = "identity-probe-a", "identity-probe-b", "identity-probe-target"
 FN = SCHEMA + ".execute_transition"
 SESSION_FN = SCHEMA + ".session_current"
+ENROLL_FN = SCHEMA + ".enroll"
+NEW = "identity-probe-new"
 
 
 def setup(c):
@@ -103,6 +105,141 @@ def setup(c):
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {SESSION_FN}(text,text,text,integer) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {SESSION_FN}(text,text,text,integer) TO {ROLE}")
 
+
+
+def setup_enrollment(c):
+    """Owner-prepared synthetic evidence, not a real invitation issuer."""
+    from .commercial_identity_invitation import Invitation
+    c.exec_driver_sql(f"""CREATE TABLE {SCHEMA}.invitations (
+        id text PRIMARY KEY, target text NOT NULL, role text NOT NULL,
+        initiator text NOT NULL, approver text NOT NULL, org text NOT NULL,
+        ref text NOT NULL, binding text NOT NULL, digest text NOT NULL,
+        approval_digest text NOT NULL, expires bigint NOT NULL,
+        consumed boolean NOT NULL DEFAULT false,
+        CHECK(initiator<>approver AND initiator<>target AND approver<>target))""")
+    c.exec_driver_sql(f"""CREATE TABLE {SCHEMA}.proofs (
+        id text PRIMARY KEY, target text NOT NULL, binding text NOT NULL, verified boolean NOT NULL)""")
+    c.exec_driver_sql(f"""CREATE TABLE {SCHEMA}.bindings (
+        binding text PRIMARY KEY, user_id text UNIQUE NOT NULL)""")
+    c.exec_driver_sql(f"""CREATE TABLE {SCHEMA}.enrollment_receipts (
+        id text PRIMARY KEY, target text NOT NULL, digest text NOT NULL, approver text NOT NULL)""")
+    expires = int(scalar(c,"SELECT extract(epoch FROM clock_timestamp())::bigint"))+300
+    binding = "a"*64
+    for iid,target in (("enroll",NEW),("duplicate","identity-probe-duplicate")):
+        invitation=Invitation(iid,ORG,target,A,"PRODUCER",binding,"fixture-authority",expires)
+        c.execute(text(f"""INSERT INTO {SCHEMA}.invitations
+            (id,target,role,initiator,approver,org,ref,binding,digest,approval_digest,expires)
+            VALUES (:id,:target,'PRODUCER',:a,:b,:org,'fixture-authority',:binding,:digest,:digest,:expires)"""),
+            {"id":iid,"target":target,"a":A,"b":B,"org":ORG,"binding":binding,
+             "digest":invitation.digest(),"expires":expires})
+        c.execute(text(f"INSERT INTO {SCHEMA}.proofs VALUES (:id,:target,:binding,true)"),
+                  {"id":iid,"target":target,"binding":binding})
+    activation=Request("activate-new",ORG,NEW,A,Action.ACTIVATE,0,expires,"fixture-authority")
+    c.execute(text(f"""INSERT INTO {SCHEMA}.requests
+        (id,org,target,initiator,approver,ref,digest,approval_digest,expected,expires,action)
+        VALUES ('activate-new',:org,:target,:a,:b,'fixture-authority',:digest,:digest,0,:expires,'ACTIVATE')"""),
+        {"org":ORG,"target":NEW,"a":A,"b":B,"digest":activation.digest(),"expires":expires})
+    c.exec_driver_sql(f"""CREATE FUNCTION {ENROLL_FN}(p_id text) RETURNS integer
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $aranya_enroll$
+        DECLARE q record; n integer;
+        BEGIN
+          IF session_user<>'{ROLE}' THEN
+            RAISE EXCEPTION 'Restricted enrollment login required' USING ERRCODE='42501'; END IF;
+          SELECT * INTO q FROM {SCHEMA}.invitations WHERE id=p_id FOR UPDATE;
+          IF NOT FOUND OR q.consumed OR q.digest<>q.approval_digest
+             OR q.expires<=extract(epoch FROM clock_timestamp()) OR q.org<>'{ORG}'
+             OR q.role NOT IN ('PRODUCER','FPO','AGGREGATOR','PROCESSOR','BUYER','TRANSPORTER','WAREHOUSE','RESEARCH')
+             OR q.binding !~ '^[0-9a-f]{{64}}$' THEN
+            RAISE EXCEPTION 'Invalid invitation' USING ERRCODE='42501'; END IF;
+          PERFORM id FROM public.users WHERE id IN(q.initiator,q.approver) ORDER BY id FOR UPDATE;
+          PERFORM id FROM public.organizations WHERE id=q.org AND org_type<>'FOREST_DEPARTMENT' FOR UPDATE;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Invalid domain' USING ERRCODE='42501'; END IF;
+          PERFORM user_id FROM {SCHEMA}.authority WHERE user_id IN(q.initiator,q.approver) ORDER BY user_id FOR UPDATE;
+          SELECT count(*) INTO n FROM public.users u JOIN {SCHEMA}.authority a ON a.user_id=u.id
+            WHERE u.id IN(q.initiator,q.approver) AND u.active AND u.role='ADMIN'
+              AND u.organization_id=q.org AND a.org=q.org AND a.ref=q.ref AND a.active;
+          IF n<>2 THEN RAISE EXCEPTION 'Invalid authority' USING ERRCODE='42501'; END IF;
+          PERFORM id FROM {SCHEMA}.proofs WHERE id=p_id AND target=q.target AND binding=q.binding AND verified FOR SHARE;
+          IF NOT FOUND OR EXISTS(SELECT 1 FROM public.users WHERE id=q.target)
+             OR EXISTS(SELECT 1 FROM {SCHEMA}.bindings WHERE binding=q.binding) THEN
+            RAISE EXCEPTION 'Invalid or duplicate identity' USING ERRCODE='42501'; END IF;
+          INSERT INTO public.users(id,organization_id,name,role,active,created_at)
+            VALUES(q.target,q.org,'Synthetic inactive stakeholder',q.role,false,clock_timestamp());
+          INSERT INTO {SCHEMA}.versions VALUES(q.target,0);
+          INSERT INTO {SCHEMA}.bindings VALUES(q.binding,q.target);
+          UPDATE {SCHEMA}.invitations SET consumed=true WHERE id=p_id;
+          INSERT INTO {SCHEMA}.enrollment_receipts VALUES(p_id,q.target,q.digest,q.approver);
+          RETURN 0;
+        END $aranya_enroll$""")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {ENROLL_FN}(text) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {ENROLL_FN}(text) TO {ROLE}")
+
+
+def qualify_enrollment(owner,restricted):
+    checks=0
+    with restricted.begin() as c:
+        for sql in (
+            f"SELECT * FROM {SCHEMA}.proofs",
+            f"UPDATE {SCHEMA}.proofs SET verified=true WHERE false",
+            f"UPDATE {SCHEMA}.invitations SET consumed=false WHERE false",
+            f"INSERT INTO {SCHEMA}.bindings VALUES('x','x')",
+            f"DELETE FROM {SCHEMA}.enrollment_receipts WHERE false",
+            f"SELECT {ENROLL_FN}('unknown')",
+            f"SELECT {FN}('activate-new')",
+        ):
+            expect_sqlstate(c,sql,"42501")
+            checks+=1
+    def state(c):
+        return tuple(c.execute(text(f"""SELECT
+            (SELECT count(*) FROM public.users WHERE id=:id),
+            (SELECT count(*) FROM {SCHEMA}.versions WHERE user_id=:id),
+            (SELECT count(*) FROM {SCHEMA}.bindings WHERE user_id=:id),
+            (SELECT consumed FROM {SCHEMA}.invitations WHERE id='enroll'),
+            (SELECT count(*) FROM {SCHEMA}.enrollment_receipts)"""),{"id":NEW}).one())
+    with restricted.connect() as c:
+        tx=c.begin()
+        try:
+            require(scalar(c,f"SELECT {ENROLL_FN}('enroll')")==0,"Tentative enrollment failed")
+        finally:
+            tx.rollback()
+    with owner.connect() as c:
+        require(state(c)==(0,0,0,False,0),"Enrollment rollback leaked state")
+        checks+=1
+    barrier=Barrier(2,timeout=10)
+    def submit():
+        try:
+            with restricted.begin() as c:
+                c.exec_driver_sql("SET LOCAL lock_timeout='10s'")
+                barrier.wait()
+                require(scalar(c,f"SELECT {ENROLL_FN}('enroll')")==0,"Wrong initial version")
+            return "committed"
+        except DBAPIError as exc:
+            if getattr(exc.orig,"sqlstate",None)!="42501":
+                raise
+            return "denied"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tasks=[pool.submit(submit) for _ in range(2)]
+        outcomes=sorted(t.result(timeout=30) for t in tasks)
+    require(outcomes==["committed","denied"],"Enrollment concurrency failed")
+    checks+=2
+    with owner.connect() as c:
+        require(state(c)==(1,1,1,True,1),"Enrollment state mismatch")
+        require(scalar(c,"SELECT NOT active FROM public.users WHERE id=:id",{"id":NEW}),"Initial account active")
+        checks+=2
+    with restricted.begin() as c:
+        expect_sqlstate(c,f"SELECT {ENROLL_FN}('enroll')","42501")
+        expect_sqlstate(c,f"SELECT {ENROLL_FN}('duplicate')","42501")
+        require(scalar(c,f"SELECT {FN}('activate-new')")==1,"Separate activation failed")
+        expect_sqlstate(c,f"SELECT {FN}('activate-new')","42501")
+        checks+=4
+    with owner.connect() as c:
+        require(tuple(c.execute(text(f"""SELECT u.active,v.version FROM public.users u
+            JOIN {SCHEMA}.versions v ON v.user_id=u.id WHERE u.id=:id"""),{"id":NEW}).one())==(True,1),
+            "Activated identity mismatch")
+        require(scalar(c,"SELECT count(*) FROM public.users WHERE id='identity-probe-duplicate'")==0,
+                "Duplicate identity leaked")
+        checks+=2
+    return checks
 
 
 def run(engine):
@@ -192,6 +329,7 @@ def run_direct(owner):
     try:
         with owner.begin() as c:
             setup(c)
+            setup_enrollment(c)
             c.exec_driver_sql(f"ALTER ROLE {ROLE} LOGIN PASSWORD '{pw}'")
             c.exec_driver_sql(f"GRANT CONNECT ON DATABASE aranya_lab TO {ROLE}")
         installed = True
@@ -291,6 +429,7 @@ def run_direct(owner):
         with owner.connect() as c:
             require(scalar(c,f"SELECT count(*) FROM {SCHEMA}.receipts")==2,"Activation receipt missing")
             session_checks += 1
+        enrollment_checks=qualify_enrollment(owner,restricted)
     finally:
         if restricted is not None:
             restricted.dispose()
@@ -311,6 +450,7 @@ def run_direct(owner):
     return {"direct_identity_login_checks":checks,"concurrent_commits":1,
             "concurrent_rejections":1,"production_authorized":False,
             "lab_session_epoch_checks":session_checks,
+            "native_enrollment_checks":enrollment_checks,
             "production_session_revocation_qualified":False}
 
 
