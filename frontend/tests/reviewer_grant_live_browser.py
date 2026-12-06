@@ -66,7 +66,21 @@ def main():
                 expect(region.get_by_text("Request digest: "+d["request_digest"],exact=True)).to_be_visible();checks+=1
                 expect(region.get_by_role("button",name="Approve independently")).to_have_count(0);checks+=1
             call("from app.commercial_review_grant_browser_lab import state; state("+str(action=="ISSUE")+","+str(next_version)+")")
+        # Browser fixture has executed grants, not documentary reviews. Zero
+        # is a legitimate scoped report, never a verified authority claim.
+        for page in (a,b):
+            region=panel(page)
+            with page.expect_response(lambda r:"/reviewer-grants/history/" in r.url and r.request.method=="GET") as event:
+                region.get_by_role("button",name="Load documentary history").click()
+            assert event.value.status==200;checks+=1
+            hist=region.get_by_role("region",name="Documentary grant history")
+            expect(hist.get_by_text("Documentary receipts: 0")).to_be_visible();checks+=1
+            expect(hist.get_by_text("Structural reconciliation only.",exact=False)).to_be_visible();checks+=1
         call("from app.commercial_review_grant_browser_lab import authority; authority(False)")
+        panel(b).get_by_role("button",name="Load documentary history").click()
+        expect(panel(b).get_by_text("Reviewer grant access denied. Records cleared.")).to_be_visible();checks+=1
+        expect(panel(b).get_by_role("region",name="Documentary grant history")).to_have_count(0);checks+=1
+        connect(b,data["b"])
         refresh(b)
         expect(panel(b).get_by_text("No authorized reviewer grant requests returned.")).to_be_visible();checks+=1
         expect(panel(b).get_by_role("region",name="Selected reviewer grant")).to_have_count(0);checks+=1

@@ -8,13 +8,20 @@ def main():
         browser=p.chromium.launch(headless=True)
         context=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
         page=context.new_page()
-        state={"deny":False,"bad":False,"empty":False}
+        state={"deny":False,"bad":False,"empty":False,"bad_history":False}
         methods=[]
         def respond(route):
             if route.request.method=="OPTIONS":
                 route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization","Access-Control-Allow-Methods":"GET,OPTIONS"})
                 return
             methods.append(route.request.method)
+            if "/history/" in route.request.url:
+                history=dict(access_profile="REVIEW_GRANT_HISTORY_LAB",task_id="synthetic-task",documentary_receipts=2,
+                    linked_receipts=1,unlinked_receipts=1,exact_structural_bindings=1,inconsistent_bindings=0,
+                    linked_current_grant_inactive=1,linked_newer_current_version=1,mutation_enabled=False,
+                    historical_authority_verified=state["bad_history"],legacy_backfill_authorized=False,production_authorized=False)
+                route.fulfill(status=403 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(history))
+                return
             row=dict(id="grant-r1",task_id="synthetic-task",reviewer_id="synthetic-reviewer",action="ISSUE",authority_ref="synthetic-authority",
                 expected_version=0,expected_grant_digest="a"*64,request_digest="b"*64,created_at="2026-12-06T00:00:00Z",expires_at="2026-12-06T00:05:00Z",state="EXECUTED",
                 receipt=dict(request_id="wrong" if state["bad"] else "grant-r1",request_digest="b"*64,before_version=0,before_digest="a"*64,after_version=1,after_digest="c"*64,executed_at="2026-12-06T00:01:00Z"))
@@ -33,6 +40,18 @@ def main():
         expect(panel.get_by_text("Grant version: 0 → 1")).to_be_visible();checks+=1
         expect(panel.get_by_text("After digest: "+"c"*64)).to_be_visible();checks+=1
         expect(panel.get_by_role("button",name="Approve independently")).to_have_count(0);checks+=1
+        panel.get_by_role("button",name="Load documentary history").click()
+        hist=panel.get_by_role("region",name="Documentary grant history")
+        expect(hist.get_by_text("Exact structural bindings: 1")).to_be_visible();checks+=1
+        expect(hist.get_by_text("Unlinked receipts: 1")).to_be_visible();checks+=1
+        expect(hist.get_by_text("Linked newer current version: 1")).to_be_visible();checks+=1
+        state["bad_history"]=True
+        panel.get_by_role("button",name="Load documentary history").click()
+        expect(panel.get_by_text("Reviewer grant history unavailable or response invalid. Records cleared.")).to_be_visible();checks+=1
+        expect(hist).to_have_count(0);checks+=1
+        state["bad_history"]=False
+        connect()
+        expect(panel.get_by_role("button",name="ISSUE · EXECUTED",exact=False)).to_be_visible()
         state["empty"]=True
         panel.get_by_role("button",name="Refresh reviewer grants").click()
         expect(panel.get_by_text("No authorized reviewer grant requests returned.")).to_be_visible();checks+=1
