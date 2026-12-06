@@ -29,6 +29,7 @@ ACTOR=SCHEMA+".assert_grant_actor"
 SNAPSHOT=SCHEMA+".grant_admin_snapshot"
 EXECUTE=SCHEMA+".execute_authenticated_grant"
 LIST=SCHEMA+".list_governed_grants"
+CAPABILITIES=SCHEMA+".grant_dashboard_capabilities"
 bearer=HTTPBearer(auto_error=False)
 
 class RequestBody(BaseModel):
@@ -173,12 +174,63 @@ def install(c,password):
           RETURN jsonb_build_object('access_profile','REVIEW_GRANT_READ_LAB','production_authorized',false,
             'mutation_enabled',false,'session_expires',p_exp,'requests',result);
         END $list$""")
+    c.exec_driver_sql(f"""CREATE FUNCTION {CAPABILITIES}(p_actor text,p_org text,p_epoch bigint,p_exp bigint)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $capabilities$
+        DECLARE profile jsonb; row_data jsonb; snapshot jsonb; actions jsonb:='[]'::jsonb;
+            creation jsonb:='[]'::jsonb; candidate record; permitted boolean;
+        BEGIN
+          profile:={LIST}(p_actor,p_org,p_epoch,p_exp);
+          FOR row_data IN SELECT value FROM jsonb_array_elements(profile->'requests') LOOP
+            permitted:=false;
+            IF row_data->>'id' ~ '^[0-9a-f]{{32}}$'
+              AND ((p_actor='{B}' AND row_data->>'state'='PENDING')
+                OR (p_actor='{A}' AND row_data->>'state'='APPROVED')) THEN
+              BEGIN
+                PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,row_data->>'task_id',row_data->>'action',row_data->>'authority_ref');
+                snapshot:={SNAPSHOT}(row_data->>'task_id',row_data->>'action');
+                permitted:=(snapshot->>'version')::bigint=(row_data->>'expected_version')::bigint
+                  AND snapshot->>'digest'=row_data->>'expected_grant_digest';
+                IF p_actor='{A}' AND permitted THEN
+                  permitted:=EXISTS(SELECT 1 FROM {AUTH} g JOIN public.users u ON u.id=g.actor_id AND u.organization_id=g.organization_id
+                    JOIN public.organizations o ON o.id=g.organization_id JOIN {APP} a ON a.approver_id=u.id
+                    WHERE a.request_id=row_data->>'id' AND a.request_digest=row_data->>'request_digest'
+                      AND g.actor_id='{B}' AND g.organization_id='{BORG}' AND g.task_id=row_data->>'task_id'
+                      AND g.action=row_data->>'action' AND g.authority_ref=row_data->>'authority_ref'
+                      AND g.active AND g.valid_from<=clock_timestamp() AND g.valid_until>clock_timestamp()
+                      AND u.active AND u.role='ADMIN' AND o.org_type='COMMERCIAL');
+                END IF;
+              EXCEPTION WHEN insufficient_privilege THEN permitted:=false;
+              END;
+            END IF;
+            actions:=actions||jsonb_build_array(jsonb_build_object('id',row_data->>'id',
+              'request_digest',row_data->>'request_digest','can_approve',permitted AND p_actor='{B}',
+              'can_execute',permitted AND p_actor='{A}'));
+          END LOOP;
+          IF p_actor='{A}' THEN
+            FOR candidate IN SELECT DISTINCT g.task_id,g.action,g.authority_ref FROM {AUTH} g
+              WHERE g.actor_id=p_actor AND g.organization_id=p_org AND g.task_id IN ('{NEW}','{FIRST}')
+                AND g.active AND g.valid_from<=clock_timestamp() AND g.valid_until>clock_timestamp()
+              ORDER BY g.task_id,g.action,g.authority_ref LIMIT 100 LOOP
+              BEGIN
+                PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,candidate.task_id,candidate.action,candidate.authority_ref);
+                snapshot:={SNAPSHOT}(candidate.task_id,candidate.action);
+                creation:=creation||jsonb_build_array(jsonb_build_object('task_id',candidate.task_id,
+                  'reviewer_id','{R}','action',candidate.action,'authority_ref',candidate.authority_ref,
+                  'expected_version',(snapshot->>'version')::bigint,'expected_grant_digest',snapshot->>'digest'));
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+            END LOOP;
+          END IF;
+          IF p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          RETURN jsonb_build_object('access_profile','REVIEW_GRANT_CAPABILITY_LAB','production_authorized',false,
+            'mutation_enabled',false,'session_expires',p_exp,'creation_options',creation,'request_actions',actions);
+        END $capabilities$""")
     for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text,text"),(SNAPSHOT,"text,text"),
                    (CREATE,"text,text,text,bigint,bigint,text,text,text,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
-                   (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint")):
+                   (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint"),(CAPABILITIES,"text,text,bigint,bigint")):
         c.exec_driver_sql(f"ALTER FUNCTION {fn}({sig}) OWNER TO {OWNER}")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
-        if fn in (CREATE,APPROVE,LIST):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
+        if fn in (CREATE,APPROVE,LIST,CAPABILITIES):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
         if fn==EXECUTE:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {EXEC}")
     # Once the actor-bound wrapper exists, even a direct executor login
     # cannot bypass it through the previously qualified primitive.
@@ -211,6 +263,9 @@ def make_router(engine,trust,executor):
     @router.get("/requests")
     def list_requests(t=Depends(claims)):
         return run(f"SELECT {LIST}(:actor,:org,:epoch,:exp)",t,{})
+    @router.get("/capabilities")
+    def capabilities(t=Depends(claims)):
+        return run(f"SELECT {CAPABILITIES}(:actor,:org,:epoch,:exp)",t,{})
     @router.post("/requests",status_code=201)
     def create(body:RequestBody,t=Depends(claims)):
         rid=uuid4().hex
@@ -265,6 +320,23 @@ def qualify(admin,executor):
                     require(result["access_profile"]=="REVIEW_GRANT_READ_LAB" and result["mutation_enabled"] is False
                         and result["production_authorized"] is False and len(result["requests"])<=100,"Unsafe dashboard projection")
                     return result["requests"]
+            def capabilities(headers,expected=200):
+                nonlocal checks
+                resp=client.get("/api/v1/reviewer-grants/capabilities",headers=headers)
+                require(resp.status_code==expected,"Grant capability HTTP mismatch: "+str(resp.status_code));checks+=1
+                if expected==200:
+                    result=resp.json()
+                    require(result["access_profile"]=="REVIEW_GRANT_CAPABILITY_LAB" and result["mutation_enabled"] is False
+                        and result["production_authorized"] is False,"Capability unexpectedly enabled mutations")
+                    return result
+            def flags(profile,rid):
+                row=next(x for x in profile["request_actions"] if x["id"]==rid)
+                return row["can_approve"],row["can_execute"]
+            capabilities({},401)
+            capabilities(header(A,ORG,1),403)
+            capabilities(header(A,"foreign"),403)
+            require(any(x["task_id"]==FIRST and x["action"]=="ISSUE" and x["expected_version"]==0 for x in capabilities(ha)["creation_options"]),"Absent grant issue option missing");checks+=1
+            require(capabilities(hb)["creation_options"]==[],"Reviewer administrator can initiate");checks+=1
             read({},401)
             read(header(A,ORG,1),403)
             read(header(A,"foreign"),403)
@@ -278,10 +350,14 @@ def qualify(admin,executor):
             response=post(url,body,201,ha)
             rid=response["id"];approval={"request_digest":response["request_digest"]};path=url+"/"+rid+"/approval"
             with executor.begin() as c:expect_sqlstate(c,f"SELECT {FN}('{rid}')","42501");checks+=1
+            require(flags(capabilities(ha),rid)==(False,False),"Initiator can approve own request");checks+=1
+            require(flags(capabilities(hb),rid)==(True,False),"Independent approver capability missing");checks+=1
             post(path,approval,403,ha)
             post(path,{"request_digest":"0"*64},403,hb)
             post(path,approval,403,header(B,BORG,1))
             post(path,approval,201,hb)
+            require(flags(capabilities(ha),rid)==(False,True),"Execution capability missing");checks+=1
+            require(flags(capabilities(hb),rid)==(False,False),"Reviewer administrator can execute");checks+=1
             post(path,approval,403,hb)
             with executor.begin() as c:
                 expect_sqlstate(c,f"SELECT {FN}('{rid}')","42501");checks+=1
@@ -295,6 +371,7 @@ def qualify(admin,executor):
             post(execute_path,{"request_digest":"0"*64},403,ha)
             require(post(execute_path,approval,200,ha)["version"]==7,"Approved execution failed")
             post(execute_path,approval,403,ha)
+            require(flags(capabilities(ha),rid)==(False,False),"Executed request remains actionable");checks+=1
             first={**body,"task_id":FIRST}
             post(url,{**first,"action":"REVOKE"},403,ha)
             issued=post(url,first,201,ha)
@@ -315,6 +392,7 @@ def qualify(admin,executor):
             with admin.begin() as c:
                 c.execute(text(f"UPDATE {AUTH} SET active=false WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
             require(all(x["task_id"]!=FIRST for x in read(hb)),"Revoked authority exposed records");checks+=1
+            require(all(x["id"] not in (issued["id"],revoked["id"]) for x in capabilities(hb)["request_actions"]),"Revoked authority exposed capabilities");checks+=1
             with admin.begin() as c:
                 c.execute(text(f"UPDATE {AUTH} SET active=true WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
         with admin.connect() as c:
