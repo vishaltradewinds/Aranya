@@ -45,10 +45,21 @@ def verify_archive(path, image, tag, user):
         require(config.get("config",{}).get("User")==user, "Unexpected runtime user")
         layers = entry.get("Layers")
         require(isinstance(layers,list) and layers and len(layers)==len(config["rootfs"]["diff_ids"]), "Incomplete layer inventory")
-        for layer in layers:
+        for layer,expected in zip(layers,config["rootfs"]["diff_ids"]):
+            require(ID.fullmatch(expected),"Invalid layer diff ID")
             require(layer in names and names[layer].isfile() and names[layer].size>0,"Missing layer")
+            with archive.extractfile(names[layer]) as raw:
+                magic=raw.read(4)
+                raw.seek(0)
+                require(magic!=b"\x28\xb5\x2f\xfd","Unsupported zstd layer; fail closed")
+                if magic.startswith(b"\x1f\x8b"):
+                    with gzip.GzipFile(fileobj=raw) as decoded:
+                        actual=hashlib.file_digest(decoded,"sha256").hexdigest()
+                else:
+                    actual=hashlib.file_digest(raw,"sha256").hexdigest()
+                require("sha256:"+actual==expected,"Layer diff ID mismatch")
         return {"image_id":image,"tag":tag,"platform":"linux/amd64","user":user,
-                "layer_count":len(layers),"archive_bytes":path.stat().st_size,"archive_sha256":digest(path)}
+                "layer_count":len(layers),"layer_diff_ids_verified":True,"archive_bytes":path.stat().st_size,"archive_sha256":digest(path)}
 
 def main(root, output):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch",
@@ -62,7 +73,9 @@ def main(root, output):
             and all(manifest.get(k) is False for k in ("production_authorized","release_authorized","default_runtime_security_gate_replaced")),
             "Unexpected candidate manifest")
     for name,expected in manifest["artifact_evidence_sha256"].items():
-        require(digest(root/name)==expected,"Evidence changed: "+name)
+        target=root/name
+        require(target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(root.resolve()),"Unsafe evidence path")
+        require(digest(target)==expected,"Evidence changed: "+name)
     checkout=json.loads((root/"checkout-provenance.json").read_text())
     require(checkout["checkout"]==manifest["source_commit"] and checkout["lab_only"] is True,"Provenance mismatch")
     rows=[]

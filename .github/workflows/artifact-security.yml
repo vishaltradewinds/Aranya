@@ -726,7 +726,8 @@ jobs:
           root=Path("wolfi-qualification")
           checkout=git("rev-parse","HEAD")
           assert (root/"source-commit.txt").read_text().strip()==checkout
-          parents=git("show","-s","--format=%P","HEAD").split()
+          # Read literal commit headers even on a depth-one checkout.
+          parents=[line.split()[1] for line in git("cat-file","-p","HEAD").split("\n\n",1)[0].splitlines() if line.startswith("parent ")]
           head=os.environ["ARANYA_PR_HEAD"]
           base=os.environ["ARANYA_PR_BASE"]
           if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
@@ -775,5 +776,34 @@ jobs:
         with:
           name: aranya-wolfi-runtime-diagnostic
           path: wolfi-qualification/
+          if-no-files-found: error
+          retention-days: 7
+
+  clean-lab-image-restoration:
+    needs: wolfi-api-qualification
+    if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aranya-qualified-lab-images
+          path: qualified-lab-images
+      - uses: actions/download-artifact@v4
+        with:
+          name: aranya-wolfi-runtime-diagnostic
+          path: wolfi-qualification
+      - name: Verify custody and restore exact images on separate hosted runner
+        run: |
+          set -euo pipefail
+          (cd qualified-lab-images && sha256sum -c SHA256SUMS)
+          (cd wolfi-qualification && sha256sum -c SHA256SUMS)
+          mkdir -p clean-load-evidence
+          python3 infra/qualification/restore_qualified_images.py qualified-lab-images wolfi-qualification | tee clean-load-evidence/restoration.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aranya-clean-lab-image-restoration
+          path: clean-load-evidence/
           if-no-files-found: error
           retention-days: 7

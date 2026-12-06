@@ -48,6 +48,9 @@ jobs:
       - name: Verify runtime candidate evidence contract
         working-directory: .
         run: python -m unittest discover -s infra/qualification -p test_release_candidate_evidence.py -v
+      - name: Verify lab archive custody contract
+        working-directory: .
+        run: python -m unittest discover -s infra/qualification -p test_retain_qualified_images.py -v
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest
