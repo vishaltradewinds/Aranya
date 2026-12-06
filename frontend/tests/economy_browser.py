@@ -211,6 +211,68 @@ def disconnected(page):
     expect(page.get_by_label("Handover identifier")).to_have_count(0)
     expect(page.get_by_text("Handover receipt recorded",exact=True)).to_have_count(0)
 
+def discover_record(page,find,region,next_page,endpoint,field,record_id,*,present=True,state=None):
+    """Navigate bounded discovery pages without entering a record identifier."""
+    control=find
+    seen=set()
+    for _ in range(50):
+        with page.expect_response(lambda r:r.url.startswith(API+endpoint+"?") and r.request.method=="GET") as event:
+            page.get_by_role("button",name=control,exact=True).click()
+        response=event.value
+        require(response.status==200 and response.headers.get("cache-control")=="no-store","Discovery unavailable or cacheable")
+        data=response.json()
+        require(isinstance(data["items"],list) and len(data["items"])<=25,"Unbounded discovery page")
+        panel=page.get_by_label(region,exact=True)
+        expect(panel).to_be_visible()
+        target=panel.get_by_role("button").filter(has_text=record_id)
+        matches=[r for r in data["items"] if r[field]==record_id]
+        require(len(matches)<=1,"Duplicate record")
+        if matches:
+            require(present,"Unauthorized record disclosed")
+            if state is not None:require(matches[0]["state"]==state,"Unexpected discovered state")
+            expect(target).to_have_count(1)
+            expect(target).to_be_enabled()
+            target.click()
+            return
+        expect(target).to_have_count(0)
+        cursor=data["next_cursor"]
+        if cursor is None:
+            require(not present,"Expected record missing")
+            return
+        require(cursor not in seen,"Discovery pagination loop")
+        seen.add(cursor)
+        control=next_page
+    raise RuntimeError("Discovery exceeds bounded fixture pages")
+
+def find_journey(page,journey,*,present=True):
+    discover_record(page,"Find my journeys","My journeys","Next journeys","/api/v1/journeys","id",journey,present=present)
+    if present:expect(page.get_by_label("Existing journey identifier")).to_have_value(journey)
+
+def find_task(page,task):
+    discover_record(page,"Find journey tasks","Journey tasks","Next tasks","/api/v1/work/tasks","id",task)
+    expect(page.get_by_label("Existing task identifier")).to_have_value(task)
+
+def find_review(page,task,outcome,*,present=True,state=None):
+    discover_record(page,"Find my review assignments","Review assignments","Next assignments",
+        "/api/v1/work/review-assignments","outcome_id",outcome,present=present,state=state)
+    expect(page.get_by_label("Review task identifier")).to_have_value(task if present else "")
+    expect(page.get_by_label("Review outcome identifier")).to_have_value(outcome if present else "")
+
+def find_handover(page,handover,*,present=True,state=None):
+    discover_record(page,"Find my incoming handovers","Incoming handovers","Next handovers",
+        "/api/v1/transactions/handovers","handover_id",handover,present=present,state=state)
+    expect(page.get_by_label("Handover identifier")).to_have_value(handover if present else "")
+
+def recover_task(page,task):
+    with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+task+"/recovery" and r.request.method=="GET") as event:
+        page.get_by_role("button",name="Recover saved task records",exact=True).click()
+    response=event.value
+    require(response.status==200 and response.headers.get("cache-control")=="no-store","Task recovery unavailable")
+    data=response.json()
+    require(data["task_id"]==task and data["payable"] is False and data["physical_outcome_verified"] is False,"Unexpected recovery authority")
+    expect(page.get_by_label("Recovered task records",exact=True)).to_be_visible()
+    return data
+
 def main():
     auth=tokens()
     checks=0
@@ -270,6 +332,20 @@ def main():
             require(committed(journey,task,evidence)=={"scoped":True,"journey":"INTENT_CONFIRMED","task":"IN_PROGRESS",
                 "type":"PHOTO","hash":sha,"bytes_hash":sha,"stored":True,"settlements":0},"Committed evidence mismatch");checks+=2
             require(not any("/evidence-objects" in u for _,u in requests),"Placeholder evidence request");checks+=1
+            stage="discover and recover saved photo after disconnect"
+            uploads=sum(m=="POST" and "/evidence?" in u for m,u in requests)
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page)
+            connect(page,auth["owner"])
+            find_journey(page,journey)
+            find_task(page,task)
+            saved=recover_task(page,task)
+            require(saved["state"]=="IN_PROGRESS" and saved["outcome"] is None and saved["handover"] is None
+                and saved["evidence"]==[{"id":evidence,"task_id":task,"evidence_type":"PHOTO","content_hash":sha,
+                    "size_bytes":len(PHOTO),"storage_status":"DB_STORED"}],"Saved evidence not exact")
+            page.get_by_role("button",name="Select saved photo",exact=True).click()
+            expect(page.get_by_text("Stored evidence: "+evidence,exact=False)).to_be_visible()
+            require(sum(m=="POST" and "/evidence?" in u for m,u in requests)==uploads,"Recovery reuploaded evidence");checks+=4
             stage="explicit outcome claim"
             page.get_by_label("Outcome claim note").fill("Synthetic browser service outcome")
             with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+task+"/outcomes" and r.request.method=="POST") as response:
@@ -284,6 +360,7 @@ def main():
             disconnected(page)
             require(page.evaluate("() => localStorage.length === 0 && sessionStorage.length === 0"),"Browser credential or draft storage");checks+=2
             connect(page,auth["foreign"])
+            find_journey(page,journey,present=False);checks+=1
             page.get_by_label("Existing journey identifier").fill(journey)
             page.get_by_role("button",name="Open journey",exact=True).click()
             expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
@@ -298,18 +375,20 @@ def main():
                 page.get_by_role("button",name="Open journey",exact=True).click()
                 disconnected(page);checks+=1
             finally:set_owner_active(True)
-            stage="recover existing task"
+            stage="recover existing claim"
             connect(page,auth["owner"])
-            page.get_by_label("Existing journey identifier").fill(journey)
-            page.get_by_role("button",name="Open journey",exact=True).click()
-            expect(page.get_by_label("Existing task identifier")).to_be_visible()
-            page.get_by_label("Existing task identifier").fill(task)
-            page.get_by_role("button",name="Open task",exact=True).click()
+            find_journey(page,journey)
+            find_task(page,task)
+            recovered=recover_task(page,task)
+            require(recovered["outcome"]=={"id":outcome,"task_id":task,"state":"CLAIMED","manifest_digest":manifest_digest},"Claim recovery mismatch")
+            expect(page.get_by_label("Recovered task records").get_by_text("Outcome: "+outcome+" · CLAIMED",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_have_count(0);checks+=2
             expect(page.get_by_label("Task photo",exact=True)).to_be_visible()
             page.reload(wait_until="load")
             disconnected(page);checks+=2
             stage="independent reviewer without grant"
             connect(page,auth["reviewer"])
+            find_review(page,task,outcome,present=False);checks+=1
             review_ids(page,task,outcome)
             page.get_by_role("button",name="Inspect submitted outcome",exact=True).click()
             expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
@@ -318,6 +397,7 @@ def main():
             grant(task,"same","insert")
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             connect(page,auth["same"])
+            find_review(page,task,outcome,present=False);checks+=1
             review_ids(page,task,outcome)
             page.get_by_role("button",name="Inspect submitted outcome",exact=True).click()
             expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible();checks+=1
@@ -325,7 +405,7 @@ def main():
             grant(task,"reviewer","insert")
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             connect(page,auth["reviewer"])
-            review_ids(page,task,outcome)
+            find_review(page,task,outcome,state="CLAIMED");checks+=1
             packet=inspect_review(page,task,outcome)
             require(packet["manifest_digest"]==manifest_digest and packet["manifest"]["items"]==
                 [{"id":evidence,"type":"PHOTO","sha256":sha,"bytes":len(PHOTO)}],"Manifest not exact");checks+=1
@@ -340,8 +420,10 @@ def main():
                 expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
                 expect(page.get_by_role("button",name="Record documentary review",exact=True)).to_have_count(0)
                 expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0);checks+=2
+                find_review(page,task,outcome,present=False);checks+=1
             finally:grant(task,"reviewer","restore")
             stage="authorized documentary receipt"
+            find_review(page,task,outcome,state="CLAIMED")
             packet=inspect_review(page,task,outcome)
             download_review(page,evidence)
             fill_review(page)
@@ -358,7 +440,7 @@ def main():
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page)
             connect(page,auth["reviewer"])
-            review_ids(page,task,outcome)
+            find_review(page,task,outcome,state="DOCUMENTED");checks+=1
             page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
             expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible();checks+=1
             grant(task,"reviewer","revoke")
@@ -366,7 +448,9 @@ def main():
                 page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
                 expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
                 expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_have_count(0);checks+=1
+                find_review(page,task,outcome,present=False);checks+=1
             finally:grant(task,"reviewer","restore")
+            find_review(page,task,outcome,state="DOCUMENTED")
             page.get_by_role("button",name="Recover documentary receipt",exact=True).click()
             expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible()
             page.get_by_role("button",name="Disconnect and clear workspace").click()
@@ -399,19 +483,34 @@ def main():
             proposal=response.value.json();hid=proposal["id"];hd=proposal["packet_digest"]
             require(proposal["state"]=="PENDING_ACCEPTANCE" and proposal["task_id"]==ht and re.fullmatch(r"[a-f0-9]{64}",hd),"Unexpected proposal")
             expect(page.get_by_text("Handover proposed: "+hid,exact=True)).to_be_visible();checks+=2
+            stage="sender recovers proposed handover"
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page)
+            connect(page,auth["owner"])
+            find_journey(page,journey)
+            find_task(page,ht)
+            recovered=recover_task(page,ht)
+            require(recovered["handover"]["id"]==hid and recovered["handover"]["packet_digest"]==hd and recovered["state"]=="HANDOVER_PENDING","Proposal recovery mismatch")
+            expect(page.get_by_label("Recovered task records").get_by_text("Handover: "+hid+" · PENDING_ACCEPTANCE",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="Submit handover proposal",exact=True)).to_have_count(0);checks+=3
             stage="sender and foreign recipient denial"
             page.get_by_role("button",name="Receive handover",exact=True).click()
+            find_handover(page,hid,present=False);checks+=1
             page.get_by_label("Handover identifier").fill(hid)
             page.get_by_role("button",name="Inspect handover packet",exact=True).click()
             expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page);checks+=1
             recipient_mode(page,auth["foreign"],hid)
+            find_handover(page,hid,present=False);checks+=1
+            page.get_by_label("Handover identifier").fill(hid)
             page.get_by_role("button",name="Inspect handover packet",exact=True).click()
             expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
             page.get_by_role("button",name="Disconnect and clear workspace").click();checks+=1
             stage="authorized handover inspection"
-            recipient_mode(page,auth["receiver"],hid)
+            connect(page,auth["receiver"])
+            page.get_by_role("button",name="Receive handover",exact=True).click()
+            find_handover(page,hid,state="PENDING_ACCEPTANCE");checks+=1
             packet=inspect_handover(page,hid)
             require(packet["packet_digest"]==hd and packet["packet"]["quantity"]==2 and packet["packet"]["unit"]=="kg"
                 and packet["packet"]["evidence"]["items"]==[{"id":he,"type":"PHOTO","sha256":sha,"bytes":len(PHOTO)}],"Handover packet mismatch")
@@ -425,8 +524,10 @@ def main():
                 expect(page.get_by_text("Request denied or unavailable (HTTP 404)",exact=True)).to_be_visible()
                 expect(page.get_by_role("button",name="Acknowledge exact handover",exact=True)).to_have_count(0)
                 expect(page.get_by_text("Handover receipt recorded",exact=True)).to_have_count(0);checks+=2
+                find_handover(page,hid,present=False);checks+=1
             finally:set_owner_active(True)
             stage="exact handover acknowledgement"
+            find_handover(page,hid,state="PENDING_ACCEPTANCE")
             inspect_handover(page,hid);download_handover(page,he);confirm_handover(page)
             with page.expect_response(lambda r:r.url==API+"/api/v1/transactions/handovers/"+hid+"/accept" and r.request.method=="POST") as response:
                 page.get_by_role("button",name="Acknowledge exact handover",exact=True).click()
@@ -436,9 +537,11 @@ def main():
             committed_handover(ht,hid,he,hd);checks+=3
             stage="historical receipt with sender revoked"
             page.get_by_role("button",name="Disconnect and clear workspace").click()
-            recipient_mode(page,auth["receiver"],hid)
+            connect(page,auth["receiver"])
+            page.get_by_role("button",name="Receive handover",exact=True).click()
             set_owner_active(False)
             try:
+                find_handover(page,hid,state="ACCEPTED");checks+=1
                 page.get_by_role("button",name="Recover handover receipt",exact=True).click()
                 expect(page.get_by_text("Handover receipt recorded",exact=True)).to_be_visible();checks+=1
             finally:set_owner_active(True)
@@ -453,6 +556,7 @@ def main():
         "committed_task_evidence":True,"current_identity_revocation":True,
         "independent_documentary_review":True,"review_grant_revocation":True,"historical_receipt_recovery":True,
         "handover_browser_receipt":True,"handover_sender_revocation":True,
+        "owner_discovery_and_recovery":True,"review_assignment_discovery":True,"incoming_handover_discovery":True,
         "production_sign_in":False,"production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
