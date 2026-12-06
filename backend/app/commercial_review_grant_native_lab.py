@@ -51,7 +51,7 @@ def install(c,pw,rpw):
     c.execute(text("INSERT INTO public.work_tasks(id,journey_id,task_type,title,state,evidence_required,created_at,updated_at) VALUES (:t,:j,'SERVICE','Synthetic grant fixture','EVIDENCE_PENDING','[]',now(),now())"),{"t":TASK,"j":J})
     c.exec_driver_sql(f"""CREATE TABLE {AUTH}(actor text,org text,task text,action text,ref text,active boolean NOT NULL,
        valid_from timestamptz NOT NULL,valid_until timestamptz NOT NULL,PRIMARY KEY(actor,task,action,ref))""")
-    c.exec_driver_sql(f"""CREATE TABLE {REQUEST}(id text PRIMARY KEY,payload jsonb NOT NULL,digest text NOT NULL,approver text NOT NULL,approval_digest text NOT NULL)""")
+    c.exec_driver_sql(f"""CREATE TABLE {REQUEST}(id text PRIMARY KEY,payload jsonb NOT NULL,digest text NOT NULL,approver text NOT NULL,approval_digest text NOT NULL,created_at timestamptz NOT NULL,approved_at timestamptz NOT NULL)""")
     c.exec_driver_sql(f"""CREATE TABLE {VERSION}(task text,reviewer text,version bigint NOT NULL CHECK(version BETWEEN 1 AND 2147483647),PRIMARY KEY(task,reviewer))""")
     c.exec_driver_sql(f"""CREATE TABLE {RECEIPT}(id text PRIMARY KEY REFERENCES {REQUEST}(id),request_digest text NOT NULL,before_digest text NOT NULL,after_digest text NOT NULL,
        version bigint NOT NULL,initiator text NOT NULL,approver text NOT NULL,executed_at timestamptz NOT NULL)""")
@@ -165,7 +165,7 @@ def qualify(admin):
         req=GrantRequest(rid,TASK,ORG,R,BORG,A,action,version,snapshot.digest(),REF,int(time.time())+(-1 if expired else 300))
         payload={"schema":"aranya.review-grant.lifecycle.v1",**asdict(req)}
         with admin.begin() as c:
-            c.execute(text(f"INSERT INTO {REQUEST} VALUES (:id,CAST(:payload AS jsonb),:d,:a,:ad)"),{"id":rid,"payload":json.dumps(payload),"d":req.digest(),"a":approver,"ad":"a"*64 if forged else req.digest()})
+            c.execute(text(f"INSERT INTO {REQUEST} VALUES (:id,CAST(:payload AS jsonb),:d,:a,:ad,clock_timestamp(),clock_timestamp())"),{"id":rid,"payload":json.dumps(payload),"d":req.digest(),"a":approver,"ad":"a"*64 if forged else req.digest()})
         return req
     def execute(rid,expected):
         with executor.begin() as c:
@@ -231,6 +231,8 @@ def qualify(admin):
         from .commercial_review_grant_persistence_native_lab import qualify as qualify_persistence
         persistence=qualify_persistence(admin,executor,reviewer)
         print(json.dumps({"native_review_grant_persistence_checks":persistence,"production_authorized":False}),flush=True)
+        from .commercial_review_grant_recovery_lab import prepare as prepare_recovery
+        print(json.dumps({"review_grant_recovery_source":prepare_recovery(admin),"production_authorized":False}),flush=True)
         return checks
     finally:
         executor.dispose();reviewer.dispose()

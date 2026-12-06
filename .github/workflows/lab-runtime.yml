@@ -166,6 +166,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
       - name: Canonical identity executor rollback and direct-login qualification
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
+      - name: Populated reviewer grant backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/reviewer_grant_recovery_acceptance.sh
       - name: Real HTTP epoch-aware commercial application read qualification
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_epoch_application_probe
       - name: Native Chromium epoch session dashboard contract (intercepted API)
