@@ -166,6 +166,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
       - name: Canonical identity executor rollback and direct-login qualification
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
+      - name: Real HTTP epoch-aware commercial application read qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_epoch_application_probe
       - name: Native Chromium identity administration read-only contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
