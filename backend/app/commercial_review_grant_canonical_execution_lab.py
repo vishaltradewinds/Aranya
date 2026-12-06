@@ -144,27 +144,31 @@ def install(c):
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}({FN_SIGNATURE}) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}({FN_SIGNATURE}) TO {EXEC}")
 
+def seed_request(admin,rid,action,version,active,*,task=NEW,approved=True,expired=False,forged=False):
+    now=datetime.now(timezone.utc).replace(microsecond=0)
+    expires=now+timedelta(seconds=-1 if expired else 300)
+    created=now-timedelta(seconds=10)
+    snapshot=Grant(task,R,BORG,active,REF if version else "",version,version>0)
+    req=GrantRequest(rid,task,ORG,R,BORG,A,action,version,snapshot.digest(),REF,int(expires.timestamp()))
+    digest="f"*64 if forged else req.digest()
+    with admin.begin() as c:
+        c.execute(text(f"""INSERT INTO {REQ}(id,task_id,task_org,reviewer_id,reviewer_org,initiator_id,action,expected_version,
+             expected_grant_digest,authority_ref,created_at,expires_at,request_digest)
+             VALUES (:id,:t,:o,:r,:ro,:a,:act,:v,:before,:ref,:created,:exp,:digest)"""),
+             {"id":rid,"t":task,"o":ORG,"r":R,"ro":BORG,"a":A,"act":action.value,"v":version,
+             "before":snapshot.digest(),"ref":REF,"created":created,"exp":expires,"digest":digest})
+        if approved:
+            c.execute(text(f"""INSERT INTO {APP}(request_id,request_digest,reviewer_org,initiator_id,reviewer_id,approver_id,approved_at)
+                VALUES (:id,:digest,:ro,:a,:r,:b,:at)"""),
+                {"id":rid,"digest":digest,"ro":BORG,"a":A,"r":R,"b":B,"at":created+timedelta(seconds=1)})
+    return req
+
+
 def qualify(admin,executor,reviewer):
     checks=0
     with admin.begin() as c:install(c)
-    def seed(rid,action,version,active,*,task=NEW,approved=True,expired=False,forged=False):
-        now=datetime.now(timezone.utc).replace(microsecond=0)
-        expires=now+timedelta(seconds=-1 if expired else 300)
-        created=now-timedelta(seconds=10)
-        snapshot=Grant(task,R,BORG,active,REF if version else "",version,version>0)
-        req=GrantRequest(rid,task,ORG,R,BORG,A,action,version,snapshot.digest(),REF,int(expires.timestamp()))
-        digest="f"*64 if forged else req.digest()
-        with admin.begin() as c:
-            c.execute(text(f"""INSERT INTO {REQ}(id,task_id,task_org,reviewer_id,reviewer_org,initiator_id,action,expected_version,
-                 expected_grant_digest,authority_ref,created_at,expires_at,request_digest)
-                 VALUES (:id,:t,:o,:r,:ro,:a,:act,:v,:before,:ref,:created,:exp,:digest)"""),
-                 {"id":rid,"t":task,"o":ORG,"r":R,"ro":BORG,"a":A,"act":action.value,"v":version,
-                 "before":snapshot.digest(),"ref":REF,"created":created,"exp":expires,"digest":digest})
-            if approved:
-                c.execute(text(f"""INSERT INTO {APP}(request_id,request_digest,reviewer_org,initiator_id,reviewer_id,approver_id,approved_at)
-                    VALUES (:id,:digest,:ro,:a,:r,:b,:at)"""),
-                    {"id":rid,"digest":digest,"ro":BORG,"a":A,"r":R,"b":B,"at":created+timedelta(seconds=1)})
-        return req
+    def seed(rid,action,version,active,**kwargs):
+        return seed_request(admin,rid,action,version,active,**kwargs)
     def deny(rid):
         with executor.begin() as c:expect_sqlstate(c,f"SELECT {FN}('{rid}')","42501")
     def run(rid,version):

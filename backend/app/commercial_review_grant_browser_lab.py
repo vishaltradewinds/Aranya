@@ -12,7 +12,7 @@ from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .commercial_identity_canonical_probe import setup,OWNER as ID_OWNER,EXEC as ID_EXEC
 from .commercial_review_grant_native_lab import DATABASE,OWNER,EXEC,REVIEW,A,ORG,B,BORG,R,REF,install as install_reference
-from .commercial_review_grant_canonical_execution_lab import install as install_canonical,FIRST,AUTH,VER,REC
+from .commercial_review_grant_canonical_execution_lab import install as install_canonical,FIRST,NEW,AUTH,VER,REC,FN,seed_request
 from .commercial_review_grant_admin_http_lab import ROLE,install as install_admin,make_router
 from .commercial_identity_token import verification_keys,ISSUER,AUDIENCE
 from .department_token import KEY_ID
@@ -47,6 +47,32 @@ def state(active,version):
                 WHERE g.task_id=:t AND g.reviewer_id=:r"""),{"t":FIRST,"r":R}).one())==(active,version,version),"Grant browser state mismatch")
     finally:owner.dispose()
 
+def prepare_documentary_history(owner,executor,reviewer):
+    """Actual committed synthetic issue, documentary review, then revocation."""
+    from .commercial_review_grant_interlock_lab import install as install_review,LINK
+    from .commercial_review_grant_lifecycle import Action,Grant
+    from .commercial_review_grant_native_lab import SCHEMA
+    doc=SCHEMA+".browser_documentary_review"
+    outcome="browser-history-outcome"
+    with owner.begin() as c:
+        digest=install_review(c,TASK=NEW,DOC=doc,PACKET=SCHEMA+".browser_documentary_packet",
+            OUTCOME=outcome,EVIDENCE=("browser-history-document","browser-history-photo"),canonical=True)
+    seed_request(owner,"browser-history-issue",Action.ISSUE,0,False)
+    with executor.begin() as c:
+        require(scalar(c,f"SELECT {FN}('browser-history-issue')")==1,"Historical issue failed")
+    with reviewer.begin() as c:
+        check_runtime_role(c)
+        require(scalar(c,f"SELECT {doc}(:o,:d,'Synthetic browser review')",{"o":outcome,"d":digest})=="DOCUMENTED","Documentary review failed")
+    seed_request(owner,"browser-history-revoke",Action.REVOKE,1,True)
+    with executor.begin() as c:
+        require(scalar(c,f"SELECT {FN}('browser-history-revoke')")==2,"Historical revocation failed")
+    with owner.connect() as c:
+        require(tuple(c.execute(text(f"""SELECT l.grant_version,l.grant_digest,v.version,g.active
+            FROM {LINK} l JOIN {VER} v USING(task_id,reviewer_id)
+            JOIN public.commercial_task_review_grants g USING(task_id,reviewer_id)
+            WHERE l.outcome_id=:o"""),{"o":outcome}).one())==
+            (1,Grant(NEW,R,BORG,True,REF,1,True).digest(),2,False),"Historical browser fixture mismatch")
+
 def main(*,governed_dashboard=False):
     from .db import engine,RUNTIME
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
@@ -71,10 +97,14 @@ def main(*,governed_dashboard=False):
             c.execute(text("INSERT INTO public.commercial_identity_epochs VALUES (:actor,2)"),{"actor":A})
             install_reference(c,ep,rp)
             install_canonical(c)
-            install_admin(c,sp)
         roles=True
-        service=create_engine(owner.url.set(username=ROLE,password=sp),poolclass=NullPool,hide_parameters=True)
         executor=create_engine(owner.url.set(username=EXEC,password=ep),poolclass=NullPool,hide_parameters=True)
+        if not governed_dashboard:
+            reviewer=create_engine(owner.url.set(username=REVIEW,password=rp),poolclass=NullPool,hide_parameters=True)
+            try:prepare_documentary_history(owner,executor,reviewer)
+            finally:reviewer.dispose()
+        with owner.begin() as c:install_admin(c,sp)
+        service=create_engine(owner.url.set(username=ROLE,password=sp),poolclass=NullPool,hide_parameters=True)
         with service.begin() as c:
             check_runtime_role(c)
             expect_sqlstate(c,"SELECT * FROM public.commercial_review_grant_requests","42501")
@@ -90,7 +120,7 @@ def main(*,governed_dashboard=False):
                               key,algorithm="EdDSA",headers={"kid":KEY_ID})
         fd=os.open(TOKEN_FILE,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w") as f:json.dump(dict(a=token(A,ORG),b=token(B,BORG),stale=token(A,ORG,1),
-             foreign=token(A,"foreign"),task=FIRST,reviewer=R,ref=REF),f)
+             foreign=token(A,"foreign"),task=FIRST,history_task=NEW,reviewer=R,ref=REF),f)
         del key
         app=FastAPI()
         app.add_middleware(CORSMiddleware,allow_origins=["http://127.0.0.1:3000"],allow_methods=["GET","POST"],allow_headers=["Authorization","Content-Type"])
