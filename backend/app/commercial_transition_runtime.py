@@ -42,6 +42,10 @@ def execute_handover(runtime,principal,handover_id,digest,note):
                     {'handover':handover_id,'digest':digest,'note':note},'ACCEPTED')
 
 def _execute(runtime,principal,passwords,bindings,statement,params,expected):
+    # These legacy synthetic SQL routines do not receive an epoch or expiry.
+    # Never let a newer authenticated profile bypass transaction-level checks.
+    if principal.identity_epoch is not None or principal.session_expires is not None:
+        raise HTTPException(503,"Epoch-bound restricted execution not qualified")
     if not (runtime.integrated_lab and runtime.environment=="test" and runtime.simulation and passwords):
         raise HTTPException(503,"Restricted transition execution unavailable")
     binding=bindings.get((principal.user_id,principal.organization_id,principal.role.value))

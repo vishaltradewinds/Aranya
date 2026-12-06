@@ -26,6 +26,7 @@ class LinkIn(BaseModel):
     evidence_id: str | None = None
 
 def scoped_network(db, network_id, principal):
+    assert_current_commercial_identity(db.connection(),principal)
     row = db.query(NetworkRecord).filter(
         NetworkRecord.id == network_id,
         NetworkRecord.organization_id == principal.organization_id,
@@ -53,6 +54,7 @@ def create_network(payload: NetworkIn, principal: Principal = require_active_per
 @router.get("")
 def list_networks(network_type: str | None = None, capability: str | None = None, need: str | None = None, principal: Principal = require_active_permission("network:read")):
     with SessionLocal() as db:
+        assert_current_commercial_identity(db.connection(),principal)
         rows=db.query(NetworkRecord).filter(NetworkRecord.active.is_(True), NetworkRecord.organization_id==principal.organization_id).all()
         result=[]
         for n in rows:

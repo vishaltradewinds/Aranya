@@ -103,3 +103,35 @@ def test_legacy_boundary_unchanged_for_existing_lab(lab):
     _,engine,_=lab
     with engine.connect() as c:
         assert_current_commercial_identity(c,Principal("u","o",Role.PRODUCER))
+
+
+@pytest.mark.parametrize("operation",["transition","review","handover"])
+def test_legacy_restricted_adapter_denies_epoch_session(operation):
+    from types import SimpleNamespace
+    from app.commercial_transition_runtime import execute_transition,execute_review,execute_handover
+    runtime=SimpleNamespace(commercial_writer_passwords=("unused",),commercial_review_passwords=("unused",),
+                            commercial_handover_passwords=("unused",))
+    principal=Principal("u","o",Role.PRODUCER,3,int(time.time())+120)
+    with pytest.raises(HTTPException) as exc:
+        if operation=="transition":
+            execute_transition(runtime,principal,"task","ACCEPTED")
+        elif operation=="review":
+            execute_review(runtime,principal,"outcome","a"*64,"synthetic")
+        else:
+            execute_handover(runtime,principal,"handover","a"*64,"synthetic")
+    assert exc.value.status_code==503
+
+def test_network_transaction_rechecks_identity(lab,monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app import network_api
+    _,engine,_=lab
+    monkeypatch.setattr(network_api,"SessionLocal",sessionmaker(bind=engine))
+    principal=Principal("u","o",Role.PRODUCER,3,int(time.time())+120)
+    with engine.begin() as c:
+        c.exec_driver_sql("UPDATE commercial_identity_epochs SET epoch=4")
+    for fn in (lambda:network_api.list_networks(principal=principal),
+               lambda:network_api.get_network("missing",principal=principal),
+               lambda:network_api.matches("missing",principal=principal)):
+        with pytest.raises(HTTPException) as exc:
+            fn()
+        assert exc.value.status_code==403
