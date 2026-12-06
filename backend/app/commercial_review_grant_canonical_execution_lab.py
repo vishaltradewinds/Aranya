@@ -201,4 +201,11 @@ def qualify(admin,executor,reviewer):
         require(scalar(c,f"SELECT count(*) FROM {REC}")==3,"Canonical receipt count");checks+=1
         require(scalar(c,f"SELECT count(*) FROM {REC} r JOIN {REC} p ON p.task_id=r.task_id AND p.reviewer_id=r.reviewer_id AND p.after_version=r.before_version AND p.after_digest=r.before_digest")==2,"Chain discontinuity");checks+=1
         require(scalar(c,f"SELECT count(*) FROM {VER} WHERE task_id=:t",{"t":TASK})==0,"Legacy backfill occurred");checks+=1
+    from .commercial_review_grant_interlock_lab import qualify as qualify_interlock
+    import json
+    interlock=qualify_interlock(admin,executor,reviewer,seed,TASK=NEW,
+        DOC=SCHEMA+".canonical_grant_documentary",PACKET=SCHEMA+".canonical_grant_packet",
+        OUTCOME="canonical-grant-outcome",EVIDENCE=("canonical-grant-evidence-a","canonical-grant-evidence-b"),
+        FN=FN,RECEIPT=REC,canonical=True)
+    print(json.dumps({"canonical_documentary_grant_interlock_checks":interlock,"production_authorized":False}),flush=True)
     return checks

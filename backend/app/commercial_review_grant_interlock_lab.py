@@ -16,7 +16,7 @@ PACKET=SCHEMA+".review_grant_packet"
 OUTCOME="grant-probe-outcome"
 EVIDENCE=("grant-probe-evidence-a","grant-probe-evidence-b")
 
-def install(c):
+def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENCE,canonical=False):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
     c.execute(text("UPDATE public.work_tasks SET evidence_required=CAST(:required AS json) WHERE id=:id"),{"id":TASK,"required":json.dumps(["DOCUMENT","PHOTO"])})
     items=[]
@@ -60,15 +60,33 @@ def install(c):
     other=f"        WHEN '{SAME}' THEN actor:='commercial-native-same'; org:='commercial-native-a';\n"
     require(candidate.count(other)==1,"Unexpected other reviewer")
     candidate=candidate.replace(other,"",1)
+    if canonical:
+        from .commercial_review_grant_native_lab import HASH
+        from .commercial_review_grant_canonical_execution_lab import VER,REC
+        # Existing writer holds the task and current grant locks. Require
+        # migrated version/receipt agreement, then retain the version lock
+        # until the evidence receipt commits. No legacy fallback.
+        marker="    SELECT o.id,o.task_id,o.state,o.outcome_type,o.notes,o.evidence_id,m.manifest::jsonb AS manifest,"
+        require(candidate.count(marker)==1,"Review writer guard marker changed")
+        guard=f"""    PERFORM v.version FROM {VER} v
+          JOIN {REC} x ON (v.last_request_id,v.task_id,v.reviewer_id,v.version,v.grant_digest)=
+            (x.request_id,x.task_id,x.reviewer_id,x.after_version,x.after_digest)
+          WHERE v.task_id=task.id AND v.reviewer_id=actor AND v.grant_digest={HASH}(
+            jsonb_build_object('schema','aranya.review-grant.snapshot.v1','task_id',task.id,
+             'reviewer_id',actor,'reviewer_org',org,'active',true,'authority_ref',authority,
+             'version',v.version,'exists',true)) FOR SHARE OF v;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Current governed review grant required' USING ERRCODE='42501'; END IF;
+"""
+        candidate=candidate.replace(marker,guard+marker,1)
     c.exec_driver_sql(candidate)
     c.exec_driver_sql(f"ALTER FUNCTION {DOC}(text,text,text) OWNER TO {OWNER}")
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {DOC}(text,text,text) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {DOC}(text,text,text) TO {REVIEW}")
     return digest
 
-def qualify(admin,executor,reviewer,seed):
+def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENCE,FN=FN,RECEIPT=RECEIPT,canonical=False):
     checks=0
-    with admin.begin() as c:digest=install(c)
+    with admin.begin() as c:digest=install(c,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENCE,canonical=canonical)
     params={"o":OUTCOME,"d":digest,"n":"Synthetic independent review"}
     statement=f"SELECT {DOC}(:o,:d,:n)"
     def state(c):
@@ -76,6 +94,16 @@ def qualify(admin,executor,reviewer,seed):
             FROM public.work_outcomes WHERE id=:id"""),{"id":OUTCOME}).one())
     def receipt(c):
         return tuple(c.execute(text("SELECT * FROM public.commercial_outcome_reviews WHERE outcome_id=:id"),{"id":OUTCOME}).one())
+    if canonical:
+        # Alter only a synthetic grant, then restore it. The existing
+        # grant flag remains active, but the governed digest must reject it.
+        with admin.begin() as c:
+            c.execute(text("UPDATE public.commercial_task_review_grants SET authority_ref='tampered-review' WHERE task_id=:t AND reviewer_id=:r"),{"t":TASK,"r":R})
+        with reviewer.begin() as c:
+            expect_sqlstate(c,f"SELECT {DOC}('{OUTCOME}','{digest}','denied')","42501");checks+=1
+        with admin.begin() as c:
+            require(state(c)==("CLAIMED",0),"Tampered review changed state");checks+=1
+            c.execute(text("UPDATE public.commercial_task_review_grants SET authority_ref=:ref WHERE task_id=:t AND reviewer_id=:r"),{"ref":REF,"t":TASK,"r":R})
     seed("review-revoke-first",Action.REVOKE,3,True)
     with executor.begin() as c:
         expect_sqlstate(c,f"SELECT {DOC}('{OUTCOME}','{digest}','denied')","42501");checks+=1
@@ -108,6 +136,15 @@ def qualify(admin,executor,reviewer,seed):
     with admin.begin() as c:
         require(state(c)==("DOCUMENTED",1) and receipt(c)==original,"Historical receipt changed");checks+=1
         require(scalar(c,f"SELECT count(*) FROM {RECEIPT}")==6,"Grant receipts missing");checks+=1
+        if canonical:
+            from .commercial_review_grant_canonical_execution_lab import VER
+            from .commercial_review_grant_lifecycle import Grant
+            final=Grant(TASK,R,BORG,False,REF,6,True)
+            require(tuple(c.execute(text(f"""SELECT g.active,v.version,v.grant_digest,v.last_request_id
+               FROM public.commercial_task_review_grants g JOIN {VER} v USING(task_id,reviewer_id)
+               WHERE g.task_id=:t AND g.reviewer_id=:r"""),{"t":TASK,"r":R}).one())
+               ==(False,6,final.digest(),"review-revoke-after"),"Canonical post-review pointer mismatch");checks+=1
+            require(scalar(c,f"SELECT count(*) FROM {RECEIPT} r JOIN {RECEIPT} p ON p.task_id=r.task_id AND p.reviewer_id=r.reviewer_id AND p.after_version=r.before_version AND p.after_digest=r.before_digest")==5,"Canonical review chain discontinuity");checks+=1
         for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'","TRUNCATE public.commercial_outcome_reviews"):
             expect_sqlstate(c,sql,"23514");checks+=1
     return checks
