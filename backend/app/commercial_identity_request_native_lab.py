@@ -139,6 +139,8 @@ def make_router(engine,trust,*,enrollment_lab=False):
         except DBAPIError as exc:
             if getattr(exc.orig,"sqlstate",None)=="42501":
                 raise HTTPException(403,"Administration denied") from None
+            # Diagnostic only in this disposable fixture; never print SQL or parameters.
+            print("Canonical identity lab database failure SQLSTATE="+str(getattr(exc.orig,"sqlstate",None)),flush=True)
             raise HTTPException(503,"Administration unavailable") from None
         except SQLAlchemyError:
             raise HTTPException(503,"Administration unavailable") from None

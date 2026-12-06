@@ -24,7 +24,7 @@ def install(c):
           AND valid_until>clock_timestamp() ORDER BY scope,authority_ref LIMIT 100) g;
         IF grants IS NULL THEN RAISE EXCEPTION 'Administration denied' USING ERRCODE='42501'; END IF;
         SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.created_at DESC,v.id),'[]'::jsonb) INTO records
-        FROM (SELECT r.id,r.action,r.target_id,r.created_at,r.expires_at,r.request_digest,
+        FROM (SELECT r.id,r.action,r.target_id,r.created_at,r.expires_at,r.request_digest,r.authority_ref,r.target_role,r.expected_epoch,r.identity_binding,
           CASE WHEN x.request_id IS NOT NULL THEN 'EXECUTED' WHEN r.expires_at<=clock_timestamp() THEN 'EXPIRED'
             WHEN a.request_id IS NOT NULL THEN 'APPROVED' ELSE 'PENDING' END AS state,
           (x.request_id IS NULL AND a.request_id IS NULL AND r.expires_at>clock_timestamp()

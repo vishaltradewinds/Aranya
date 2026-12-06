@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from "react"
 
-type Entry={id:string;action:string;target_id:string;created_at:string;expires_at:string;state:string;request_digest?:string;can_approve?:boolean;can_execute?:boolean}
+type Entry={id:string;action:string;target_id:string;created_at:string;expires_at:string;state:string;request_digest?:string;can_approve?:boolean;can_execute?:boolean;authority_ref?:string;target_role?:string|null;expected_epoch?:number|null;identity_binding?:string|null}
 type Authority={action:string;authority_ref:string}
 type Profile={requests:Entry[];mutation_enabled:boolean;access_profile?:string;creation_authorities?:Authority[];session_expires?:number;production_authorized?:boolean}
 type Receipt={request_id:string;target_id:string;request_digest:string;result_digest:string;before_epoch:number|null;after_epoch:number;executed_at:string}
@@ -29,12 +29,14 @@ function list(value:unknown):Profile{
     v.access_profile!=="GOVERNED_IDENTITY_LAB"||v.production_authorized!==false||
     !Number.isInteger(v.session_expires)||v.session_expires!<=Date.now()/1000||v.session_expires!>Date.now()/1000+300||
     !Array.isArray(v.creation_authorities)||v.creation_authorities.length>100||v.creation_authorities.some(a=>!a||!["INVITE","ACTIVATE","REVOKE"].includes(a.action)||typeof a.authority_ref!=="string"||!a.authority_ref)||
-    v.requests.some(r=>!digest(r.request_digest)||typeof r.can_approve!=="boolean"||typeof r.can_execute!=="boolean")))throw new Error("Invalid governed profile")
+    v.requests.some(r=>!digest(r.request_digest)||typeof r.can_approve!=="boolean"||typeof r.can_execute!=="boolean"||typeof r.authority_ref!=="string"||!r.authority_ref||
+      (r.action==="INVITE"?(!["PRODUCER","FPO","AGGREGATOR","PROCESSOR","BUYER","TRANSPORTER","WAREHOUSE","RESEARCH"].includes(r.target_role??"")||!digest(r.identity_binding)||r.expected_epoch!==null):
+      (!epoch(r.expected_epoch)||r.target_role!==null||r.identity_binding!==null)))))throw new Error("Invalid governed profile")
   return v
 }
 function receipt(value:unknown,entry:Entry):Receipt{
   const r=value as Receipt
-  if(!r||r.request_id!==entry.id||r.target_id!==entry.target_id||!digest(r.request_digest)||!digest(r.result_digest)||
+  if(!r||r.request_id!==entry.id||r.target_id!==entry.target_id||!digest(r.request_digest)||!digest(r.result_digest)||(entry.request_digest!==undefined&&entry.request_digest!==r.request_digest)||
     !epoch(r.after_epoch)||!date(r.executed_at)||
     !(entry.action==="INVITE"?r.before_epoch===null&&r.after_epoch===0:
       epoch(r.before_epoch)&&r.after_epoch===r.before_epoch+1))throw new Error("Unexpected receipt")
@@ -142,7 +144,9 @@ export default function Administration(){
       {selected&&<section className="journey-card" aria-label="Selected administration request">
         <h3>{selected.action} · {selected.state}</h3><span>Target: {selected.target_id}</span><span>Request: {selected.id}</span>
         <span>Created: {selected.created_at}</span><span>Expires: {selected.expires_at}</span>
-        {governed&&<><span>Request digest: {selected.request_digest}</span>
+        {governed&&<><span>Authority: {selected.authority_ref}</span>
+          {selected.action==="INVITE"?<><span>Requested role: {selected.target_role}</span><span>Opaque identity binding: {selected.identity_binding}</span></>:<span>Expected epoch: {selected.expected_epoch}</span>}
+          <span>Request digest: {selected.request_digest}</span>
           <label><input type="checkbox" checked={confirmed} disabled={busy||!(selected.can_approve||selected.can_execute)} onChange={e=>setConfirmed(e.target.checked)}/> I reviewed this exact request and its digest.</label>
           <button disabled={busy||!confirmed||selected.state!=="PENDING"||selected.can_approve!==true} onClick={()=>void run(signal=>mutate(selected,"approval",signal),true)}>Approve independently</button>
           <button disabled={busy||!confirmed||selected.state!=="APPROVED"||selected.can_execute!==true} onClick={()=>void run(signal=>mutate(selected,"execution",signal),true)}>Execute approved request</button>

@@ -104,7 +104,7 @@ def install_invitation_workflow(c):
       DECLARE expires bigint; d text;
       BEGIN
         IF p_actor=p_target OR p_id !~ '^[a-z0-9-]{{1,40}}$' OR p_target !~ '^[a-z0-9-]{{1,40}}$'
-           OR p_ref !~ '^[a-z0-9-]{{1,256}}$' OR p_binding !~ '^[0-9a-f]{{64}}$'
+           OR p_ref !~ '^[a-z0-9-]+$' OR length(p_ref) NOT BETWEEN 1 AND 256 OR p_binding !~ '^[0-9a-f]{{64}}$'
            OR p_role NOT IN ('PRODUCER','FPO','AGGREGATOR','PROCESSOR','BUYER','TRANSPORTER','WAREHOUSE','RESEARCH')
            THEN RAISE EXCEPTION 'Invitation denied' USING ERRCODE='42501'; END IF;
         PERFORM pg_advisory_xact_lock(hashtextextended('enroll-target:'||p_target,1));

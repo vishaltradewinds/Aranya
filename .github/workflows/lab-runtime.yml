@@ -206,6 +206,17 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_live_browser.py
+      - name: Native Chromium governed dual administrator enrollment lifecycle
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker stop -t 15 aranya-governed-admin-browser >/dev/null 2>&1 || true; docker rm -f aranya-governed-admin-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-governed-admin-browser api python -m app.commercial_identity_governed_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_governed_live_browser.py
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
