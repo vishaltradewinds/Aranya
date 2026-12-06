@@ -24,6 +24,66 @@ WRITE_DEPENDENCIES = (
     ("commercial_task_review_grants","authority_ref","UPDATE"),
 )
 
+CANONICAL_TABLES=("epochs","authorities","requests","approvals","execution_receipts","bindings","enrollment_proofs")
+
+def assess_canonical(connection):
+    """Aggregate schema coverage; neither grants nor identity data are emitted."""
+    counts={name:connection.execute(text("SELECT count(*) FROM commercial_identity_"+name)).scalar_one()
+            for name in CANONICAL_TABLES}
+    missing=connection.execute(text("""
+        SELECT count(*) FROM users u JOIN organizations o ON o.id=u.organization_id
+        LEFT JOIN commercial_identity_epochs e ON e.user_id=u.id
+        WHERE u.active=true AND o.org_type='COMMERCIAL' AND e.user_id IS NULL
+    """)).scalar_one()
+    groups=connection.execute(text("""
+        SELECT g.organization_id,g.scope,g.authority_ref,count(DISTINCT g.user_id) AS n
+        FROM commercial_identity_authorities g
+        JOIN users u ON u.id=g.user_id AND u.organization_id=g.organization_id
+        JOIN organizations o ON o.id=g.organization_id
+        JOIN commercial_identity_epochs e ON e.user_id=u.id
+        WHERE u.active=true AND u.role='ADMIN' AND o.org_type='COMMERCIAL'
+          AND g.active=true AND g.valid_from<=CURRENT_TIMESTAMP AND g.valid_until>CURRENT_TIMESTAMP
+          AND length(trim(g.authority_ref))>0
+        GROUP BY g.organization_id,g.scope,g.authority_ref
+    """)).mappings().all()
+    pairs={scope:sum(g["n"]>=2 for g in groups if g["scope"]==scope)
+           for scope in ("INVITE","ACTIVATE","REVOKE")}
+    paired_orgs=len({g["organization_id"] for g in groups if g["n"]>=2})
+    ineligible=connection.execute(text("""
+        SELECT count(*) FROM commercial_identity_authorities g
+        LEFT JOIN users u ON u.id=g.user_id
+        LEFT JOIN organizations o ON o.id=g.organization_id
+        LEFT JOIN commercial_identity_epochs e ON e.user_id=u.id
+        WHERE g.active=true AND (u.id IS NULL OR u.active=false OR u.role<>'ADMIN'
+          OR u.organization_id<>g.organization_id OR o.id IS NULL OR o.org_type<>'COMMERCIAL'
+          OR e.user_id IS NULL OR g.valid_from>CURRENT_TIMESTAMP OR g.valid_until<=CURRENT_TIMESTAMP
+          OR length(trim(g.authority_ref))=0)
+    """)).scalar_one()
+    binding_issues=connection.execute(text("""
+        SELECT count(*) FROM commercial_identity_bindings b
+        JOIN users u ON u.id=b.user_id
+        LEFT JOIN commercial_identity_requests r ON r.id=b.request_id
+        LEFT JOIN commercial_identity_execution_receipts x ON x.request_id=b.request_id
+        LEFT JOIN commercial_identity_enrollment_proofs p ON p.request_id=b.request_id
+        WHERE r.id IS NULL OR r.action<>'INVITE' OR r.target_id<>b.user_id
+          OR r.organization_id<>u.organization_id OR r.identity_binding IS NULL OR r.identity_binding<>b.binding
+          OR x.request_id IS NULL OR x.target_id<>b.user_id OR x.before_epoch IS NOT NULL OR x.after_epoch<>0
+          OR p.request_id IS NULL OR p.binding<>b.binding
+    """)).scalar_one()
+    direct=None
+    if connection.dialect.name=="postgresql":
+        direct=sum(bool(connection.execute(text("""
+            SELECT has_any_column_privilege(current_user,:relation,'INSERT')
+                OR has_any_column_privilege(current_user,:relation,'UPDATE')
+                OR has_table_privilege(current_user,:relation,'DELETE')
+                OR has_table_privilege(current_user,:relation,'TRUNCATE')
+        """),{"relation":"public.commercial_identity_"+name}).scalar_one()) for name in CANONICAL_TABLES)
+    return {"canonical_record_counts":counts,"active_commercial_missing_epoch":missing,
+            "current_authority_pair_groups_by_scope":pairs,"organizations_with_current_authority_pair":paired_orgs,
+            "ineligible_active_identity_authorities":ineligible,"inconsistent_enrollment_bindings":binding_issues,
+            "canonical_tables_with_direct_write_privilege":direct,
+            "production_authorized":False}
+
 def assess(connection):
     commercial_roles={r.value for r in Role if r not in FOREST_ROLES}
     organizations=connection.execute(text("""
@@ -69,7 +129,7 @@ def assess(connection):
             "SELECT has_column_privilege(current_user,:relation,:column,:privilege)"
         ),{"relation":"public."+table,"column":column,"privilege":privilege}).scalar_one())
             for table,column,privilege in WRITE_DEPENDENCIES)
-    return {"commercial_organizations":len(organizations),"active_commercial_identities":active_commercial,
+    return {**assess_canonical(connection),"commercial_organizations":len(organizations),"active_commercial_identities":active_commercial,
             "eligible_admin_candidates":eligible_admins,"organizations_with_two_admin_candidates":paired,
             "active_domain_role_mismatches":mismatches,"review_grants":rows["n"],
             "active_review_grants":rows["active"],"ineligible_active_review_grants":rows["ineligible"],
