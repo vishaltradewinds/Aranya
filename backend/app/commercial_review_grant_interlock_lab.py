@@ -166,6 +166,12 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
             require(scalar(c,f"SELECT count(*) FROM {RECEIPT} r JOIN {RECEIPT} p ON p.task_id=r.task_id AND p.reviewer_id=r.reviewer_id AND p.after_version=r.before_version AND p.after_digest=r.before_digest")==5,"Canonical review chain discontinuity");checks+=1
             reviewed=Grant(TASK,R,BORG,True,REF,5,True)
             require(tuple(c.execute(text(f"SELECT task_id,reviewer_id,authority_ref,request_id,grant_action,grant_version,grant_digest FROM {LINK} WHERE outcome_id=:o"),{"o":OUTCOME}).one())==(TASK,R,REF,"review-reissue","ISSUE",5,reviewed.digest()),"Review did not retain exact grant version");checks+=1
+            from .commercial_review_grant_readiness import assess_documentary_linkage
+            report=assess_documentary_linkage(c)
+            require(report["documentary_receipts"]==2 and report["linked_receipts"]==1 and report["unlinked_receipts"]==1,"Documentary linkage coverage mismatch");checks+=1
+            require(report["exact_structural_bindings"]==1 and report["inconsistent_bindings"]==report["orphaned_links"]==0,"Documentary reconciliation mismatch");checks+=1
+            require(report["linked_current_grant_inactive"]==report["linked_newer_current_version"]==1,"Historical grant revocation reconciliation mismatch");checks+=1
+            require(not report["historical_authority_verified"] and not report["legacy_backfill_authorized"] and not report["production_authorized"],"Reconciliation conferred authority");checks+=1
             for sql in (f"UPDATE {LINK} SET grant_version=6",f"DELETE FROM {LINK}",f"TRUNCATE {LINK}"):
                 expect_sqlstate(c,sql,"23514");checks+=1
         for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'"):

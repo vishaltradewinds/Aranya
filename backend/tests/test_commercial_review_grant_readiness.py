@@ -57,3 +57,80 @@ def test_historical_receipt_not_retroactively_invalidated(db):
     assert r["historical_review_receipts"]=={"total":2,"missing_grant":1,"inactive_grant":1,"changed_reference":1}
     assert r["historical_receipt_validity_determined"] is False
     assert db.exec_driver_sql("SELECT * FROM commercial_outcome_reviews ORDER BY reviewer_id").all()==before
+
+
+
+@pytest.fixture
+def linkage_db():
+    e=create_engine("sqlite://")
+    with e.begin() as c:
+        # Deliberately omit FKs to exercise detection of inconsistent imported
+        # records; the actual migration has independent constraint tests.
+        for ddl in (
+            "CREATE TABLE commercial_outcome_reviews(outcome_id text PRIMARY KEY,task_id text,reviewer_id text,reviewer_org_id text,authority_ref text)",
+            "CREATE TABLE commercial_review_grant_documentary_links(outcome_id text PRIMARY KEY,task_id text,reviewer_id text,authority_ref text,request_id text,grant_action text,grant_version int,grant_digest text)",
+            "CREATE TABLE commercial_review_grant_requests(id text PRIMARY KEY,action text,authority_ref text,reviewer_org text)",
+            "CREATE TABLE commercial_review_grant_receipts(request_id text PRIMARY KEY,task_id text,reviewer_id text,after_version int,after_digest text)",
+            "CREATE TABLE commercial_review_grant_versions(task_id text,reviewer_id text,version int)",
+            "CREATE TABLE commercial_task_review_grants(task_id text,reviewer_id text,active boolean)",
+        ):c.exec_driver_sql(ddl)
+        yield c
+    e.dispose()
+
+
+def test_empty_linkage_is_not_verified(linkage_db):
+    from app.commercial_review_grant_readiness import assess_documentary_linkage
+    report=assess_documentary_linkage(linkage_db)
+    assert report["documentary_receipts"]==report["linked_receipts"]==0
+    assert report["historical_authority_verified"] is False
+    assert report["production_authorized"] is False
+
+
+def seed_linkage(c):
+    d="a"*64
+    c.exec_driver_sql("INSERT INTO commercial_outcome_reviews VALUES ('o','t','r','b','ref'),('legacy','t','r','b','ref')")
+    c.exec_driver_sql("INSERT INTO commercial_review_grant_documentary_links VALUES ('o','t','r','ref','q','ISSUE',5,?)",(d,))
+    c.exec_driver_sql("INSERT INTO commercial_review_grant_requests VALUES ('q','ISSUE','ref','b')")
+    c.exec_driver_sql("INSERT INTO commercial_review_grant_receipts VALUES ('q','t','r',5,?)",(d,))
+    c.exec_driver_sql("INSERT INTO commercial_review_grant_versions VALUES ('t','r',6)")
+    c.exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','r',false)")
+
+
+def test_historical_link_survives_revocation(linkage_db):
+    from app.commercial_review_grant_readiness import assess_documentary_linkage
+    seed_linkage(linkage_db)
+    before=linkage_db.exec_driver_sql("SELECT * FROM commercial_review_grant_documentary_links").all()
+    r=assess_documentary_linkage(linkage_db)
+    assert r["documentary_receipts"]==2
+    assert r["unlinked_receipts"]==r["linked_receipts"]==r["exact_structural_bindings"]==1
+    assert r["linked_current_grant_inactive"]==r["linked_newer_current_version"]==1
+    assert r["inconsistent_bindings"]==r["orphaned_links"]==0
+    assert not r["historical_authority_verified"] and not r["legacy_backfill_authorized"]
+    assert linkage_db.exec_driver_sql("SELECT * FROM commercial_review_grant_documentary_links").all()==before
+
+
+@pytest.mark.parametrize("statement",[
+    "UPDATE commercial_review_grant_documentary_links SET grant_digest='bad'",
+    "UPDATE commercial_review_grant_documentary_links SET task_id='other'",
+    "UPDATE commercial_review_grant_requests SET action='REVOKE'",
+    "UPDATE commercial_review_grant_requests SET reviewer_org='other'",
+    "DELETE FROM commercial_review_grant_receipts",
+])
+def test_inconsistent_bindings_not_counted_as_exact(linkage_db,statement):
+    from app.commercial_review_grant_readiness import assess_documentary_linkage
+    seed_linkage(linkage_db)
+    linkage_db.exec_driver_sql(statement)
+    r=assess_documentary_linkage(linkage_db)
+    assert r["inconsistent_bindings"]==1 and r["exact_structural_bindings"]==0
+    assert not r["historical_authority_verified"]
+
+
+def test_missing_current_version_and_orphan(linkage_db):
+    from app.commercial_review_grant_readiness import assess_documentary_linkage
+    seed_linkage(linkage_db)
+    linkage_db.exec_driver_sql("DELETE FROM commercial_review_grant_versions")
+    linkage_db.exec_driver_sql("INSERT INTO commercial_review_grant_documentary_links SELECT 'orphan',task_id,reviewer_id,authority_ref,request_id,grant_action,grant_version,grant_digest FROM commercial_review_grant_documentary_links WHERE outcome_id='o'")
+    r=assess_documentary_linkage(linkage_db)
+    assert r["linked_missing_current_version"]==r["orphaned_links"]==1
+    assert r["exact_structural_bindings"]==1
+    assert not r["production_authorized"]

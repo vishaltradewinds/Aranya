@@ -56,3 +56,53 @@ def assess_review_grants(connection):
         "historical_review_receipts":dict(receipts),
         "historical_receipt_validity_determined":False,
         "grant_authority_verified":False,"grant_mutation_authorized":False}
+
+
+def assess_documentary_linkage(connection):
+    """Read-only structural reconciliation. No inference of historical authority.
+
+    A later revocation is not evidence against a prior review. An exact
+    relational match is not evidence of statutory authority or physical work.
+    Missing migrated tables are an error, not an empty/healthy report.
+    """
+    row=connection.execute(text("""
+        WITH classified AS (
+          SELECT d.outcome_id,l.outcome_id AS linked,
+            CASE WHEN l.outcome_id IS NOT NULL AND q.id IS NOT NULL AND x.request_id IS NOT NULL
+              AND l.task_id=d.task_id AND l.reviewer_id=d.reviewer_id
+              AND l.authority_ref=d.authority_ref AND l.grant_action='ISSUE'
+              AND q.reviewer_org=d.reviewer_org_id
+              AND l.grant_version BETWEEN 1 AND 2147483647 AND length(l.grant_digest)=64
+              THEN 1 ELSE 0 END AS exact_binding,
+            CASE WHEN l.outcome_id IS NOT NULL AND g.task_id IS NOT NULL AND g.active IS NOT TRUE
+              THEN 1 ELSE 0 END AS current_inactive,
+            CASE WHEN l.outcome_id IS NOT NULL AND v.version>l.grant_version THEN 1 ELSE 0 END AS newer_version,
+            CASE WHEN l.outcome_id IS NOT NULL AND v.task_id IS NULL THEN 1 ELSE 0 END AS missing_current_version
+          FROM commercial_outcome_reviews d
+          LEFT JOIN commercial_review_grant_documentary_links l ON l.outcome_id=d.outcome_id
+          LEFT JOIN commercial_review_grant_requests q
+            ON q.id=l.request_id AND q.action=l.grant_action AND q.authority_ref=l.authority_ref
+          LEFT JOIN commercial_review_grant_receipts x
+            ON x.request_id=l.request_id AND x.task_id=l.task_id AND x.reviewer_id=l.reviewer_id
+             AND x.after_version=l.grant_version AND x.after_digest=l.grant_digest
+          LEFT JOIN commercial_review_grant_versions v ON v.task_id=l.task_id AND v.reviewer_id=l.reviewer_id
+          LEFT JOIN commercial_task_review_grants g ON g.task_id=l.task_id AND g.reviewer_id=l.reviewer_id
+        )
+        SELECT count(*) AS documentary_receipts,
+          COALESCE(SUM(CASE WHEN linked IS NULL THEN 1 ELSE 0 END),0) AS unlinked_receipts,
+          COALESCE(SUM(CASE WHEN linked IS NOT NULL THEN 1 ELSE 0 END),0) AS linked_receipts,
+          COALESCE(SUM(exact_binding),0) AS exact_structural_bindings,
+          COALESCE(SUM(CASE WHEN linked IS NOT NULL AND exact_binding=0 THEN 1 ELSE 0 END),0) AS inconsistent_bindings,
+          COALESCE(SUM(current_inactive),0) AS linked_current_grant_inactive,
+          COALESCE(SUM(newer_version),0) AS linked_newer_current_version,
+          COALESCE(SUM(missing_current_version),0) AS linked_missing_current_version
+        FROM classified
+    """)).mappings().one()
+    orphaned=connection.execute(text("""
+        SELECT count(*) FROM commercial_review_grant_documentary_links l
+        LEFT JOIN commercial_outcome_reviews d ON d.outcome_id=l.outcome_id
+        WHERE d.outcome_id IS NULL
+    """)).scalar_one()
+    return {**dict(row),"orphaned_links":orphaned,
+            "historical_authority_verified":False,"legacy_backfill_authorized":False,
+            "production_authorized":False}

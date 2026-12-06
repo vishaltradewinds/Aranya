@@ -101,8 +101,9 @@ def assess(connection):
     mismatches=sum(r["n"] for r in identities if r["active"] and (
         (r["org_type"]=="FOREST_DEPARTMENT" and r["role"] in commercial_roles) or
         (r["org_type"]!="FOREST_DEPARTMENT" and r["role"] not in commercial_roles)))
-    from .commercial_review_grant_readiness import assess_review_grants
+    from .commercial_review_grant_readiness import assess_review_grants,assess_documentary_linkage
     grants=assess_review_grants(connection)
+    grants["documentary_linkage_reconciliation"]=assess_documentary_linkage(connection)
     eligible_admins=sum(r["admins"] for r in organizations)
     paired=sum(r["admins"]>=2 for r in organizations)
     direct=None
