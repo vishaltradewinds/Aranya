@@ -101,26 +101,8 @@ def assess(connection):
     mismatches=sum(r["n"] for r in identities if r["active"] and (
         (r["org_type"]=="FOREST_DEPARTMENT" and r["role"] in commercial_roles) or
         (r["org_type"]!="FOREST_DEPARTMENT" and r["role"] not in commercial_roles)))
-    # Count only existing grants; eligibility is not independent authority.
-    rows=connection.execute(text("""
-        SELECT COUNT(*) AS n,
-            COALESCE(SUM(CASE WHEN g.active=true THEN 1 ELSE 0 END),0) AS active,
-            COALESCE(SUM(CASE WHEN g.active=true AND
-                (u.id IS NULL OR u.active=false OR u.role<>'COMPLIANCE'
-                 OR u.organization_id<>g.reviewer_org_id OR ro.id IS NULL
-                 OR ro.org_type='FOREST_DEPARTMENT' OR s.journey_id IS NULL
-                 OR j.stakeholder_id<>s.owner_id OR s.owner_id=g.reviewer_id
-                 OR s.organization_id=g.reviewer_org_id OR so.id IS NULL
-                 OR so.org_type='FOREST_DEPARTMENT' OR length(trim(g.authority_ref))=0)
-                THEN 1 ELSE 0 END),0) AS ineligible
-        FROM commercial_task_review_grants g
-        LEFT JOIN users u ON u.id=g.reviewer_id
-        LEFT JOIN organizations ro ON ro.id=g.reviewer_org_id
-        LEFT JOIN work_tasks t ON t.id=g.task_id
-        LEFT JOIN journeys j ON j.id=t.journey_id
-        LEFT JOIN commercial_journey_scope s ON s.journey_id=j.id
-        LEFT JOIN organizations so ON so.id=s.organization_id
-    """)).mappings().one()
+    from .commercial_review_grant_readiness import assess_review_grants
+    grants=assess_review_grants(connection)
     eligible_admins=sum(r["admins"] for r in organizations)
     paired=sum(r["admins"]>=2 for r in organizations)
     direct=None
@@ -131,8 +113,7 @@ def assess(connection):
             for table,column,privilege in WRITE_DEPENDENCIES)
     return {**assess_canonical(connection),"commercial_organizations":len(organizations),"active_commercial_identities":active_commercial,
             "eligible_admin_candidates":eligible_admins,"organizations_with_two_admin_candidates":paired,
-            "active_domain_role_mismatches":mismatches,"review_grants":rows["n"],
-            "active_review_grants":rows["active"],"ineligible_active_review_grants":rows["ineligible"],
+            "active_domain_role_mismatches":mismatches,**grants,
             "identity_write_dependencies":len(WRITE_DEPENDENCIES),"current_connection_direct_write_dependencies":direct,
             "readiness":"HOLD_NO_EXISTING_DUAL_CONTROL_PAIR" if paired==0 else "HOLD_LIFECYCLE_AUTHORITY_NOT_QUALIFIED",
             "independent_admin_authority_verified":False,"durable_token_revocation_qualified":False,
