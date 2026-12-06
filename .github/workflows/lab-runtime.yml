@@ -185,6 +185,16 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_live_browser.py
+      - name: Native Chromium scoped operational mutation and immutable receipt acceptance
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker rm -f aranya-epoch-mutation-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-mutation-browser api sleep 600
+          docker exec -u 0 aranya-epoch-mutation-browser python -m pip install --no-cache-dir httpx==0.28.1
+          docker exec aranya-epoch-mutation-browser python -m app.commercial_epoch_mutation_browser_lab &
+          fixture_pid=$!
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_mutation_live_browser.py
+          wait "$fixture_pid"
       - name: Native Chromium real PostgreSQL identity administration read journey
         run: |
           docker compose -f compose.lab.yml stop api
