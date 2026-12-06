@@ -414,6 +414,8 @@ def run_direct(lab):
             require(scalar(c,"SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=:id AND length(result_digest)=64",{"id":T})==2,"Receipts missing")
             checks+=2
         http_checks,request_checks=qualify_http(admin)
+        from .commercial_review_grant_native_lab import qualify as qualify_review_grants
+        print(json.dumps({"native_review_grant_checks":qualify_review_grants(admin),"production_authorized":False},sort_keys=True),flush=True)
     finally:
         if executor is not None:
             executor.dispose()
