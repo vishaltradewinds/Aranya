@@ -19,6 +19,7 @@ class RuntimeConfig:
     commercial_writer_passwords: tuple[str,str] | None = field(default=None, repr=False)
     commercial_review_passwords: tuple[str,str] | None = field(default=None, repr=False)
     commercial_handover_passwords: tuple[str,str] | None = field(default=None, repr=False)
+    commercial_epoch_read_key: str | None = field(default=None, repr=False)
 
     @property
     def forest_enabled(self) -> bool:
@@ -133,9 +134,17 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Handover credentials must be separate")
     elif any(handover_passwords):
         raise RuntimeError("Unexpected handover mediation credentials")
+    epoch_key=env.get("ARANYA_LAB_COMMERCIAL_EPOCH_READ_KEY")
+    if epoch_key is not None:
+        if not (lab and mode=="test" and simulation and domain=="combined_lab" and not create
+                and not mediated and not review_mediated and not handover_mediated
+                and not any("ARANYA_SYNTHETIC_"+name+"_VERIFY_KEY" in env for name in ("READ","DOSSIER"))):
+            raise RuntimeError("Epoch read qualification requires isolated non-mediated lab")
+        if not re.fullmatch(r"[0-9a-f]{64}",epoch_key):
+            raise RuntimeError("Explicit epoch public verification key required")
     return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None,
                          review_passwords if review_mediated else None,
-                         handover_passwords if handover_mediated else None)
+                         handover_passwords if handover_mediated else None, epoch_key)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:

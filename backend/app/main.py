@@ -37,6 +37,9 @@ async def lifespan(_app):
 
 require_release_authority(RUNTIME)
 app=FastAPI(title="ARANYA API",version="0.6.0",lifespan=lifespan)
+if RUNTIME.commercial_epoch_read_key is not None:
+    from .commercial_identity_session_lab import install_read_profile
+    install_read_profile(app,RUNTIME)
 allowed_origins=[x.strip() for x in os.getenv("ARANYA_ALLOWED_ORIGINS","http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
 # Domain exposure is selected at registration, not by hiding UI links.

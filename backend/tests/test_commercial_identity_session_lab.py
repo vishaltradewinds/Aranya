@@ -135,3 +135,56 @@ def test_network_transaction_rechecks_identity(lab,monkeypatch):
         with pytest.raises(HTTPException) as exc:
             fn()
         assert exc.value.status_code==403
+
+
+def test_epoch_read_profile_existing_commercial_routes(lab,monkeypatch):
+    from app.runtime_config import RuntimeConfig
+    from app.commercial_identity_session_lab import install_read_profile
+    from app.auth import current_principal
+    from app.ai_api import router as ai_router
+    from app.network_api import router as network_router
+    from sqlalchemy.orm import sessionmaker
+    from app import network_api
+    _,engine,_=lab
+    key=Ed25519PrivateKey.generate()
+    raw=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex()
+    runtime=RuntimeConfig("test","postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+        True,False,True,"combined_lab",commercial_epoch_read_key=raw)
+    app=FastAPI()
+    app.include_router(ai_router)
+    app.include_router(network_router)
+    monkeypatch.setattr(network_api,"SessionLocal",sessionmaker(bind=engine))
+    install_read_profile(app,runtime)
+    now=int(time.time())
+    claims=dict(sub="u",org="o",role="PRODUCER",epoch=3,iat=now,exp=now+120,iss=ISSUER,aud=AUDIENCE)
+    h={"Authorization":"Bearer "+jwt.encode(claims,key,algorithm="EdDSA",headers={"kid":KEY_ID})}
+    with TestClient(app) as client:
+        assert client.get("/api/v1/ai/session",headers=h).status_code==200
+        assert client.post("/api/v1/networks",headers=h,json={"name":"Synthetic","network_type":"FPO"}).status_code==503
+        assert client.post("/api/v1/ai/understand",headers=h,json={"message":"synthetic"}).status_code==503
+        from app.auth import issue_token
+        old=issue_token(Principal("u","o",Role.PRODUCER))
+        assert client.get("/api/v1/ai/session",headers={"Authorization":"Bearer "+old}).status_code==401
+        with engine.begin() as c:
+            c.exec_driver_sql("UPDATE commercial_identity_epochs SET epoch=4")
+        assert client.get("/api/v1/ai/session",headers=h).status_code==403
+    with pytest.raises(RuntimeError):
+        install_read_profile(app,runtime)
+
+
+@pytest.mark.parametrize("override",[
+    {"ARANYA_ENV":"production"},
+    {"ARANYA_INTEGRATED_LAB":"false"},
+    {"ARANYA_SIMULATION":"false"},
+    {"ARANYA_LAB_COMMERCIAL_EPOCH_READ_KEY":"bad"},
+    {"ARANYA_SYNTHETIC_READ_VERIFY_KEY":"a"*64},
+    {"ARANYA_LAB_COMMERCIAL_MEDIATION":"true","ARANYA_LAB_COMMERCIAL_WRITER_A":"b"*64,"ARANYA_LAB_COMMERCIAL_WRITER_B":"c"*64},
+])
+def test_runtime_epoch_read_profile_rejects_conflicts(override):
+    from app.runtime_config import load_runtime
+    env={"ARANYA_ENV":"test","ARANYA_INTEGRATED_LAB":"true","ARANYA_SIMULATION":"true",
+         "DATABASE_URL":"postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+         "ARANYA_JWT_SECRET":"a"*32,"ARANYA_LAB_COMMERCIAL_EPOCH_READ_KEY":"a"*64}
+    assert load_runtime(env).commercial_epoch_read_key=="a"*64
+    with pytest.raises(RuntimeError):
+        load_runtime({**env,**override})
