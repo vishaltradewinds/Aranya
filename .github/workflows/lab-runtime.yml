@@ -93,6 +93,8 @@ jobs:
 
       - name: Native backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
+      - name: Populated canonical identity backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/identity_recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
       - name: Reduced backend actor-bound dossier HTTP acceptance
@@ -169,7 +171,7 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_readiness
       - name: Rollback-only native restricted commercial identity execution
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
-      - name: Rollback-only canonical identity executor qualification
+      - name: Canonical identity executor rollback and direct-login qualification
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
       - name: Container diagnostics on failure
         if: failure()
