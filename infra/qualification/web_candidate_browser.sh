@@ -261,7 +261,8 @@ if [ -n "$api_expected" ]; then
         # The integrity verifier runs in its own networkless container
         # derived from the exact candidate image, with no DB credentials.
         test "$(docker image inspect --format '{{.Id}}' "$("${compose[@]}" images -q api)")" = "$api_expected"
-        python3 infra/qualification/commercial_verifier.py | tee qualification/full-commercial-verifier.txt
+        field_fixture=$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)
+        ARANYA_COMMERCIAL_FIELD_FIXTURE_IMAGE="$field_fixture" python3 infra/qualification/commercial_verifier.py | tee qualification/full-commercial-verifier.txt
         for probe in commercial_challenge_probe commercial_source_event_probe commercial_source_authority_probe \
                      commercial_source_attested_probe commercial_source_governance_probe; do
             commercial_fixture_probe "$probe" | tee "qualification/commercial-fixture-$probe.txt"

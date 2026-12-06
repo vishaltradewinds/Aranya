@@ -74,7 +74,18 @@ def verify(root, commit, api, web):
     require(type(epoch.get("epoch_dashboard_live_checks")) is int and epoch["epoch_dashboard_live_checks"]>=19
             and epoch.get("intercepted_api") is False and epoch.get("production_authorized") is False,"Invalid epoch read evidence")
     require(document("paired-web/full-commercial-identity-readiness.json").get("read_only_transaction") is True,"Missing read-only readiness")
-    read("paired-web/full-commercial-verifier.txt")
+    verifier_records=[json.loads(line) for line in read("paired-web/full-commercial-verifier.txt").splitlines()
+                      if line.startswith("{")]
+    field_preparation=[v for v in verifier_records if "field_preparation_separate_fixture" in v]
+    require(len(field_preparation)==1,"Missing field fixture identity evidence")
+    field=field_preparation[0]
+    require(field.get("field_preparation_separate_fixture") is True and field.get("networkless_verifier_image_id")==api
+            and isinstance(field.get("field_fixture_image_id"),str) and ID.fullmatch(field["field_fixture_image_id"])
+            and field["field_fixture_image_id"] not in (api,web) and field.get("production_authorized") is False,
+            "Invalid field fixture identity")
+    require(any(type(v.get("committed_field_measurement_checks")) is int and v["committed_field_measurement_checks"]>=8
+                and v.get("networkless_calculation") is True and v.get("production_authorized") is False for v in verifier_records),
+            "Missing committed field measurement verification")
     for probe in ("commercial_native_probe","commercial_read_login_probe","commercial_reviewer_login_probe",
                   "commercial_handover_native_probe","commercial_write_probe","commercial_mediated_api_probe",
                   "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",

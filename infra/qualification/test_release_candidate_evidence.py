@@ -40,7 +40,10 @@ class CandidateEvidence(unittest.TestCase):
         self.put("paired-web/full-commercial-browser.json",json.dumps(commercial))
         self.put("paired-web/full-epoch-read-browser.json",json.dumps({"epoch_dashboard_live_checks":19,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-commercial-identity-readiness.json",json.dumps({"read_only_transaction":True}))
-        self.put("paired-web/full-commercial-verifier.txt","fixture verifier")
+        self.put("paired-web/full-commercial-verifier.txt","\n".join(json.dumps(v) for v in (
+            {"field_preparation_separate_fixture":True,"field_fixture_image_id":"sha256:"+"e"*64,
+             "networkless_verifier_image_id":self.api,"production_authorized":False},
+            {"committed_field_measurement_checks":8,"networkless_calculation":True,"production_authorized":False})))
         for probe in ("commercial_native_probe","commercial_read_login_probe","commercial_reviewer_login_probe",
                       "commercial_handover_native_probe","commercial_write_probe","commercial_mediated_api_probe",
                       "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",
@@ -134,4 +137,8 @@ class CandidateEvidence(unittest.TestCase):
     def test_missing_exact_epoch_api_lifecycle(self):
         path="paired-web/full-epoch-mutation-exact-api.jsonl"
         self.put(path,"\n".join((self.root/path).read_text().splitlines()[:3]))
+        with self.assertRaises(ValueError):self.check()
+
+    def test_missing_field_verifier_identity(self):
+        self.put("paired-web/full-commercial-verifier.txt","fixture verifier")
         with self.assertRaises(ValueError):self.check()

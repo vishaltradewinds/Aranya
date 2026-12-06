@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import subprocess
 
 def require(ok):
@@ -151,7 +152,34 @@ print(json.dumps(result))
         "production_authorized":False},sort_keys=True))
     # Qualify field arithmetic from a freshly committed measurement handover,
     # after the preceding receipt and signed-documentary snapshot checks.
-    raw_field=run(compose+["exec","-T","api","python","-m","app.commercial_field_native_probe"],check=True).stdout
+    fixture=os.environ.get("ARANYA_COMMERCIAL_FIELD_FIXTURE_IMAGE")
+    if fixture is None:
+        field_command=compose+["exec","-T","api","python","-m","app.commercial_field_native_probe"]
+    else:
+        # HTTP fixture creation requires httpx; only the verifier workers
+        # run in the exact scanned API image with networking disabled.
+        require(os.environ.get("GITHUB_ACTIONS")=="true")
+        require(re.fullmatch(r"sha256:[0-9a-f]{64}",fixture) is not None and fixture!=image)
+        actual=run(["docker","image","inspect","--format","{{.Id}}",fixture],check=True).stdout.decode().strip()
+        require(actual==fixture)
+        container=run(compose+["ps","-q","api"],check=True).stdout.decode().strip()
+        require(re.fullmatch(r"[0-9a-f]{12,64}",container) is not None)
+        actual=run(["docker","inspect","--format","{{.Image}}",container],check=True).stdout.decode().strip()
+        require(actual==image)
+        require(all(os.environ.get(k) for k in ("DATABASE_URL","ARANYA_JWT_SECRET")))
+        field_command=["docker","run","--rm","--network","container:"+container,"--read-only",
+            "--tmpfs","/tmp:rw,nosuid,nodev,size=64m","--cap-drop","ALL","--security-opt","no-new-privileges",
+            "-e","DATABASE_URL","-e","ARANYA_JWT_SECRET","-e","ARANYA_ENV=test",
+            "-e","ARANYA_SIMULATION=true","-e","ARANYA_INTEGRATED_LAB=true","-e","ARANYA_ALLOW_CREATE_ALL=false",
+            "--entrypoint","python",fixture,"-m","app.commercial_field_native_probe"]
+    try:
+        raw_field=run(field_command,check=True).stdout
+    except subprocess.CalledProcessError as error:
+        # Never echo raw fixture exceptions, SQL credentials or packet contents.
+        raise RuntimeError("Field fixture preparation failed (exit "+str(error.returncode)+")") from None
+    print(json.dumps({"field_preparation_separate_fixture":fixture is not None,
+                      "field_fixture_image_id":fixture,"networkless_verifier_image_id":image,
+                      "production_authorized":False},sort_keys=True))
     require(len(raw_field)<=16384)
     field=json.loads(raw_field)
     field_worker="""import json,sys
