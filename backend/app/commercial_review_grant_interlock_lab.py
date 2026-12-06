@@ -69,11 +69,22 @@ def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENC
         # until the evidence receipt commits. No legacy fallback.
         marker="    SELECT o.id,o.task_id,o.state,o.outcome_type,o.notes,o.evidence_id,m.manifest::jsonb AS manifest,"
         require(candidate.count(marker)==1,"Review writer guard marker changed")
+        # Disposable native qualification of the exact candidate parent bindings.
+        # Permanent Alembic revision and production privileges remain untouched.
+        c.exec_driver_sql("ALTER TABLE public.commercial_outcome_reviews ADD CONSTRAINT uq_crg_review_binding UNIQUE(outcome_id,task_id,reviewer_id,authority_ref)")
+        c.exec_driver_sql("ALTER TABLE public.commercial_review_grant_requests ADD CONSTRAINT uq_crg_issue_binding UNIQUE(id,action,authority_ref)")
         c.exec_driver_sql(f"""CREATE TABLE {LINK}(
-            outcome_id varchar(40) PRIMARY KEY REFERENCES public.commercial_outcome_reviews(outcome_id),
+            outcome_id varchar(40) PRIMARY KEY,
             task_id varchar(40) NOT NULL,reviewer_id varchar(40) NOT NULL,
-            request_id varchar(40) NOT NULL,grant_version bigint NOT NULL,grant_digest varchar(64) NOT NULL,
-            FOREIGN KEY(request_id,task_id,reviewer_id,grant_version,grant_digest)
+            authority_ref varchar(500) NOT NULL,
+            request_id varchar(40) NOT NULL,grant_action varchar(16) NOT NULL DEFAULT 'ISSUE',
+            grant_version bigint NOT NULL,grant_digest varchar(64) NOT NULL,
+            CONSTRAINT ck_crg_documentary_issue CHECK(grant_action='ISSUE' AND grant_version BETWEEN 1 AND 2147483647 AND length(grant_digest)=64),
+            CONSTRAINT fk_crg_documentary_review FOREIGN KEY(outcome_id,task_id,reviewer_id,authority_ref)
+                REFERENCES public.commercial_outcome_reviews(outcome_id,task_id,reviewer_id,authority_ref),
+            CONSTRAINT fk_crg_documentary_issue FOREIGN KEY(request_id,grant_action,authority_ref)
+                REFERENCES public.commercial_review_grant_requests(id,action,authority_ref),
+            CONSTRAINT fk_crg_documentary_receipt FOREIGN KEY(request_id,task_id,reviewer_id,grant_version,grant_digest)
                 REFERENCES {REC}(request_id,task_id,reviewer_id,after_version,after_digest))""")
         c.exec_driver_sql(f"REVOKE ALL ON {LINK} FROM PUBLIC")
         c.exec_driver_sql(f"GRANT INSERT,SELECT ON {LINK} TO {OWNER}")
@@ -94,8 +105,8 @@ def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENC
         candidate=candidate.replace(marker,guard+marker,1)
         mutation="    UPDATE public.work_outcomes SET state='DOCUMENTED' WHERE id=p_outcome;"
         require(candidate.count(mutation)==1,"Unexpected documentary mutation")
-        candidate=candidate.replace(mutation,f"""    INSERT INTO {LINK}(outcome_id,task_id,reviewer_id,request_id,grant_version,grant_digest)
-          VALUES(p_outcome,task.id,actor,governed_version.last_request_id,governed_version.version,governed_version.grant_digest);
+        candidate=candidate.replace(mutation,f"""    INSERT INTO {LINK}(outcome_id,task_id,reviewer_id,authority_ref,request_id,grant_version,grant_digest)
+          VALUES(p_outcome,task.id,actor,authority,governed_version.last_request_id,governed_version.version,governed_version.grant_digest);
 """+mutation,1)
     c.exec_driver_sql(candidate)
     c.exec_driver_sql(f"ALTER FUNCTION {DOC}(text,text,text) OWNER TO {OWNER}")
@@ -168,7 +179,7 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
                ==(False,6,final.digest(),"review-revoke-after"),"Canonical post-review pointer mismatch");checks+=1
             require(scalar(c,f"SELECT count(*) FROM {RECEIPT} r JOIN {RECEIPT} p ON p.task_id=r.task_id AND p.reviewer_id=r.reviewer_id AND p.after_version=r.before_version AND p.after_digest=r.before_digest")==5,"Canonical review chain discontinuity");checks+=1
             reviewed=Grant(TASK,R,BORG,True,REF,5,True)
-            require(tuple(c.execute(text(f"SELECT task_id,reviewer_id,request_id,grant_version,grant_digest FROM {LINK} WHERE outcome_id=:o"),{"o":OUTCOME}).one())==(TASK,R,"review-reissue",5,reviewed.digest()),"Review did not retain exact grant version");checks+=1
+            require(tuple(c.execute(text(f"SELECT task_id,reviewer_id,authority_ref,request_id,grant_action,grant_version,grant_digest FROM {LINK} WHERE outcome_id=:o"),{"o":OUTCOME}).one())==(TASK,R,REF,"review-reissue","ISSUE",5,reviewed.digest()),"Review did not retain exact grant version");checks+=1
             for sql in (f"UPDATE {LINK} SET grant_version=6",f"DELETE FROM {LINK}",f"TRUNCATE {LINK}"):
                 expect_sqlstate(c,sql,"23514");checks+=1
         for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'"):
