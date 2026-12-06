@@ -109,9 +109,18 @@ DOCKERFILE
             -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
             --entrypoint python aranya-paired-testclient-fixture -m "$1"
     }
+    departmental_fixture_id=$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)
+    test "$departmental_fixture_id" != "$api_expected"
+    test "$departmental_fixture_id" != "$candidate"
+    test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+    fixture_probe app.db_login_probe | tee qualification/full-department-login-fixture.json
     for probe in fsi_acceptance advisory_native_probe advisory_write_probe advisory_task_native_probe incident_native_probe; do
         "${compose[@]}" exec -T api python -m "app.$probe" | tee "qualification/full-$probe.txt"
     done
+    "${compose[@]}" exec -T api python -m app.lifecycle_read_probe | tee qualification/full-lifecycle-read-native.json
+    fixture_probe app.lifecycle_login_probe | tee qualification/full-lifecycle-login-fixture.json
+    test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('aranya_read_a','aranya_read_b','aranya_lifecycle_direct')")" = 0
+    printf 'fixture %s\napi %s\n' "$departmental_fixture_id" "$api_expected" > qualification/full-department-login-fixture-identities.txt
     fixture_probe app.restricted_runtime_probe | tee qualification/full-dossier-fixture.txt
     test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$api_expected"
     bash infra/qualification/reduced_dossier.sh | tee qualification/full-dossier-http.txt

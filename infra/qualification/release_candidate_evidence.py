@@ -48,6 +48,19 @@ def verify(root, commit, api, web):
                  "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                  "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
         read(name)
+    departmental=document("paired-web/full-department-login-fixture.json")
+    lifecycle=document("paired-web/full-lifecycle-login-fixture.json")
+    for report,key,minimum in ((departmental,"restricted_login_sql_checks",38),
+                               (departmental,"restricted_router_checks",56),(departmental,"department_profile_denials",4),
+                               (lifecycle,"lifecycle_direct_login_checks",40)):
+        require(type(report.get(key)) is int and report[key]>=minimum,"Insufficient departmental fixture checks: "+key)
+    require(departmental.get("live_api_role_changed") is False and departmental.get("synthetic") is True
+            and lifecycle.get("network_http_verified") is False and lifecycle.get("production_rls_installed") is False
+            and lifecycle.get("lifecycle_write_mediation_verified") is False,"Misclassified departmental fixture evidence")
+    department_pair=read("paired-web/full-department-login-fixture-identities.txt").split()
+    require(len(department_pair)==4 and department_pair[0]=="fixture" and ID.fullmatch(department_pair[1])
+            and department_pair[1] not in (api,web) and department_pair[2:]==["api",api],"Departmental fixture identity mismatch")
+    read("paired-web/full-lifecycle-read-native.json")
     history=document("paired-web/full-grant-history-browser.json")
     governed=document("paired-web/full-grant-governed-browser.json")
     for report,key in ((history,"reviewer_grant_live_browser_read_checks"),(governed,"governed_reviewer_grant_live_browser_checks")):
@@ -132,6 +145,7 @@ def verify(root, commit, api, web):
             "qualification_scope":"synthetic_targeted_and_paired",
             "exact_paired_grant_browser_qualified":True,
             "exact_paired_identity_browser_qualified":True,
+            "departmental_login_separate_fixture_qualified":True,
             "exact_paired_commercial_browser_qualified":True,"exact_paired_epoch_read_browser_qualified":True,
             "commercial_secondary_http_fixture":True,"epoch_mutation_exact_image_qualified":True,
             "epoch_mutation_separate_orchestration_qualified":True,"epoch_mutation_fixture_image_id":pair[1],

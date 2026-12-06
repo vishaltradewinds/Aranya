@@ -60,6 +60,10 @@ class CandidateEvidence(unittest.TestCase):
         self.put("paired-web/full-epoch-mutation-paired-image-identities.txt","api "+self.api+"\nweb "+self.web)
         self.put("paired-web/full-epoch-mutation-exact-api.jsonl","\n".join(json.dumps({"exact_epoch_api_operation":op,
             "clean_runtime":True,"production_authorized":False}) for op in ("prepare","transition","review","handover")))
+        self.put("paired-web/full-department-login-fixture.json",json.dumps({"restricted_login_sql_checks":38,"restricted_router_checks":56,"department_profile_denials":4,"live_api_role_changed":False,"synthetic":True}))
+        self.put("paired-web/full-lifecycle-login-fixture.json",json.dumps({"lifecycle_direct_login_checks":40,"lifecycle_write_mediation_verified":False,"network_http_verified":False,"production_rls_installed":False}))
+        self.put("paired-web/full-lifecycle-read-native.json","fixture native lifecycle evidence")
+        self.put("paired-web/full-department-login-fixture-identities.txt","fixture sha256:"+"e"*64+"\napi "+self.api)
     def put(self,name,content):
         p=self.root/name
         p.parent.mkdir(parents=True,exist_ok=True)
@@ -141,4 +145,11 @@ class CandidateEvidence(unittest.TestCase):
 
     def test_missing_field_verifier_identity(self):
         self.put("paired-web/full-commercial-verifier.txt","fixture verifier")
+        with self.assertRaises(ValueError):self.check()
+
+    def test_missing_departmental_login_fixture(self):
+        (self.root/"paired-web/full-department-login-fixture.json").unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_departmental_fixture_not_exact_image(self):
+        self.put("paired-web/full-department-login-fixture-identities.txt","fixture "+self.api+"\napi "+self.api)
         with self.assertRaises(ValueError):self.check()
