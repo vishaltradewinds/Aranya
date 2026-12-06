@@ -7,6 +7,7 @@ COPY public ./public
 COPY tsconfig.json ./tsconfig.json
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NEXT_PUBLIC_ARANYA_API_URL=http://127.0.0.1:8000
+ENV NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true
 RUN npm run build
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 WORKDIR /app

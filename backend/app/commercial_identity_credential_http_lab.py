@@ -71,17 +71,26 @@ def make_router(engine,provider_key,session_key):
         except SQLAlchemyError as exc:failure(exc)
     return router
 
-def qualify(engine,provider,signer,assertion):
+def qualify(admin,engine,provider,signer,assertion):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from .commercial_identity_token import verify,verification_keys
     from .db_security_probe import require
+    from unittest.mock import patch
+    from .auth import current_principal
+    from .ai_api import commercial_session
+    from .commercial_identity_session_lab import make_epoch_principal
+    from .commercial_identity_enrollment_native_lab import NEW
     app=FastAPI()
     app.include_router(make_router(engine,provider.public_key(),signer))
     trust=verification_keys(signer.public_key().public_bytes_raw().hex())
+    # Reuse only the existing GET session handler and shared identity dependency.
+    # The owner connection is a fixture read bridge, not production read authority.
+    app.add_api_route("/api/v1/ai/session",commercial_session,methods=["GET"])
+    app.dependency_overrides[current_principal]=make_epoch_principal(trust)
     base="/api/v1/identity/credential"
     checks=0
-    with TestClient(app) as client:
+    with patch("app.db.engine",admin),TestClient(app) as client:
         def post(path,body,status):
             nonlocal checks
             r=client.post(base+path,json=body)
@@ -102,4 +111,21 @@ def qualify(engine,provider,signer,assertion):
         claims=verify(issued.json()["access_token"],trust)
         require(claims["epoch"]==3 and claims["role"]=="PRODUCER","HTTP canonical identity mismatch");checks+=1
         post("/exchange",{"assertion":signed},403)
+        session="/api/v1/ai/session"
+        headers={"Authorization":"Bearer "+issued.json()["access_token"]}
+        require(client.get(session).status_code==401,"Missing credential accepted");checks+=1
+        result=client.get(session,headers=headers)
+        require(result.status_code==200 and result.json()["user_id"]==NEW and result.json()["access_profile"]=="EPOCH_READ_ONLY" and result.json()["mutation_enabled"] is False,"Issued credential session mismatch");checks+=1
+        with admin.begin() as c:
+            c.execute(text("UPDATE public.users SET active=false WHERE id=:id"),{"id":NEW})
+            c.execute(text("UPDATE public.commercial_identity_epochs SET epoch=4 WHERE user_id=:id"),{"id":NEW})
+        require(client.get(session,headers=headers).status_code==403,"Revoked issued credential accepted");checks+=1
+        with admin.begin() as c:
+            c.execute(text("UPDATE public.users SET active=true WHERE id=:id"),{"id":NEW})
+            c.execute(text("UPDATE public.commercial_identity_epochs SET epoch=5 WHERE user_id=:id"),{"id":NEW})
+        require(client.get(session,headers=headers).status_code==403,"Old credential accepted after reactivation");checks+=1
+        fresh=post("/challenge",{},201).json()
+        token=post("/exchange",{"assertion":assertion(fresh["nonce"])},200).json()["access_token"]
+        require(verify(token,trust)["epoch"]==5,"Fresh credential epoch mismatch");checks+=1
+        require(client.get(session,headers={"Authorization":"Bearer "+token}).status_code==200,"Fresh credential rejected");checks+=1
     return checks

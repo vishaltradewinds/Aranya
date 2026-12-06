@@ -51,7 +51,7 @@ async function request(token:string,path:string,signal:AbortSignal,body?:object|
     throw new Error("API must use HTTPS or loopback")
   const multipart=body instanceof FormData
   const response=await fetch(url.origin+path,{method:body?"POST":"GET",
-    headers:{Authorization:"Bearer "+token,...(body&&!multipart?{"Content-Type":"application/json"}:{})},
+    headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body&&!multipart?{"Content-Type":"application/json"}:{})},
     body:body?(multipart?body:JSON.stringify(body)):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal})
   if(!response.ok)throw new RequestError(response.status)
   return response
@@ -503,24 +503,27 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
 
 export default function EconomyHome(){
   const [token,setToken]=useState("")
+  const [providerMode,setProviderMode]=useState(false)
+  const [challenge,setChallenge]=useState<{nonce:string;expires_at:number}|null>(null)
+  const [assertion,setAssertion]=useState("")
   const [session,setSession]=useState<Session|null>(null)
   const [mode,setMode]=useState<"work"|"handover">("work")
   const [message,setMessage]=useState("")
   const [busy,setBusy]=useState(false)
   const pending=useRef<AbortController|null>(null)
   useEffect(()=>()=>pending.current?.abort(),[])
-  function disconnect(){pending.current?.abort();pending.current=null;setSession(null);setMode("work");setToken("");setBusy(false);setMessage("Disconnected. Workspace data cleared.")}
+  function disconnect(){pending.current?.abort();pending.current=null;setSession(null);setMode("work");setToken("");setProviderMode(false);setChallenge(null);setAssertion("");setBusy(false);setMessage("Disconnected. Workspace data cleared.")}
   useEffect(()=>{
     if(!session?.readOnly)return
     const remaining=session.identity.session_expires!*1000-Date.now()
     const timeout=window.setTimeout(()=>disconnect(),Math.max(0,remaining))
     return ()=>window.clearTimeout(timeout)
   },[session])
-  async function connect(){
-    if(pending.current||!token.trim())return
+  async function connect(key=token.trim(),provider=false){
+    if(pending.current||!key)return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
     try{
-      const identity=await call<Identity>(token.trim(),"/api/v1/ai/session",controller.signal)
+      const identity=await call<Identity>(key,"/api/v1/ai/session",controller.signal)
       if(!identity.user_id||!identity.organization_id||!identity.role||identity.role.startsWith("FOREST_"))throw new Error("Invalid identity")
       const readOnly=identity.access_profile==="EPOCH_READ_ONLY"||identity.access_profile==="EPOCH_SCOPED_WRITE"
       if(identity.access_profile!==undefined||identity.mutation_enabled!==undefined||identity.session_expires!==undefined||identity.mutation_scope!==undefined){
@@ -533,10 +536,38 @@ export default function EconomyHome(){
           if(identity.mutation_enabled!==true||!prefix||!scope||!validId(scope.object_id,prefix))throw new Error("Invalid mutation scope")
         }
       }
+      if(provider&&(!readOnly||identity.access_profile!=="EPOCH_READ_ONLY"||identity.mutation_enabled!==false))throw new Error("Unqualified provider session")
       if(controller.signal.aborted)return
-      setSession({token:token.trim(),identity,readOnly});setToken("")
+      setSession({token:key,identity,readOnly});setToken("");setAssertion("");setChallenge(null);setProviderMode(false)
     }catch{if(!controller.signal.aborted){setToken("");setMessage("Connection denied or unavailable. Use an existing authorized commercial access token.")}}
     finally{if(!controller.signal.aborted){pending.current=null;setBusy(false)}}
+  }
+  useEffect(()=>{
+    if(!challenge)return
+    const timer=window.setTimeout(()=>{setChallenge(null);setAssertion("");setMessage("Authentication challenge expired. Request a new challenge.")},Math.max(0,challenge.expires_at*1000-Date.now()))
+    return ()=>window.clearTimeout(timer)
+  },[challenge])
+  async function beginProvider(){
+    if(pending.current||process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB!=="true")return
+    const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("");setAssertion("");setChallenge(null)
+    try{
+      const c=await call<{nonce:string;expires_at:number;production_authorized:boolean}>("","/api/v1/identity/credential/challenge",controller.signal,{})
+      if(!isDigest(c.nonce)||!Number.isInteger(c.expires_at)||c.expires_at<=Date.now()/1000||c.expires_at>Date.now()/1000+120||c.production_authorized!==false)throw new Error("Invalid challenge")
+      if(!controller.signal.aborted){setProviderMode(true);setChallenge(c)}
+    }catch{if(!controller.signal.aborted)setMessage("Identity provider qualification service unavailable.")}
+    finally{if(!controller.signal.aborted){pending.current=null;setBusy(false)}}
+  }
+  async function exchangeProvider(){
+    if(pending.current||!challenge||challenge.expires_at<=Date.now()/1000||!assertion.trim())return
+    const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
+    let issued:string|undefined
+    try{
+      const result=await call<{access_token:string;expires_at:number;production_authorized:boolean}>("","/api/v1/identity/credential/exchange",controller.signal,{assertion:assertion.trim()})
+      if(typeof result.access_token!=="string"||!result.access_token||result.access_token.length>8192||!Number.isInteger(result.expires_at)||result.expires_at<=Date.now()/1000||result.expires_at>Date.now()/1000+300||result.production_authorized!==false)throw new Error("Invalid exchanged credential")
+      if(!controller.signal.aborted)issued=result.access_token
+    }catch{if(!controller.signal.aborted)setMessage("Credential exchange denied or unconfirmed. Request a new challenge; do not reuse the assertion.")}
+    finally{if(!controller.signal.aborted){pending.current=null;setBusy(false);setAssertion("");setChallenge(null)}}
+    if(issued&&!controller.signal.aborted)await connect(issued,true)
   }
   return <main className="aranya-shell" data-economy-session={session?"connected":"disconnected"}><section className="aranya-world">
     <div className="topline"><span>ARANYA</span><span className="status">Pilot workspace · production HOLD</span></div>
@@ -554,6 +585,13 @@ export default function EconomyHome(){
     </>}</>:<form className="walk-panel" onSubmit={e=>{e.preventDefault();void connect()}}>
       <div className="walk-label">AUTHORIZED ACCESS</div><p>Use a token provided by an authorized operator. Tokens remain in page memory only.</p>
       <div className="ask-row"><input aria-label="Commercial access token" type="password" autoComplete="off" maxLength={8192} value={token} disabled={busy} onChange={e=>setToken(e.target.value)}/><button disabled={busy||!token.trim()}>Connect</button></div>
+      {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<section className="journey-card" aria-label="Identity provider qualification">
+        <h2>Identity provider sign-in (laboratory)</h2><p>Independent provider assertion required. This is not production authentication.</p>
+        <button type="button" disabled={busy} onClick={()=>void beginProvider()}>Request authentication challenge</button>
+        {providerMode&&challenge&&<><span>Challenge: {challenge.nonce}</span><p>Provide this challenge to the authorized synthetic verifier, then enter its signed assertion.</p>
+          <label>Signed provider assertion<textarea aria-label="Signed provider assertion" autoComplete="off" maxLength={8192} disabled={busy} value={assertion} onChange={e=>setAssertion(e.target.value)}/></label>
+          <button type="button" disabled={busy||!assertion.trim()} onClick={()=>void exchangeProvider()}>Exchange assertion and connect</button></>}
+      </section>}
       <p role="status">{message}</p><p>Offline synchronization is not qualified. Existing local drafts are not opened or transmitted.</p>
     </form>}
     <div className="principle"><b>WALK THE ARANYA</b><span>Evidence is not proof of physical outcome or payment authority.</span></div>

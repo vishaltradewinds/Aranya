@@ -171,6 +171,9 @@ jobs:
       - name: Native Chromium epoch session dashboard contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_browser.py
+      - name: Native Chromium provider assertion login contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/credential_login_browser.py
       - name: Native Chromium identity administration read-only contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
