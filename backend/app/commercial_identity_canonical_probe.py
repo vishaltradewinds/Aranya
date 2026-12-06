@@ -1,0 +1,194 @@
+"""Rollback-only qualification of canonical 0029 lifecycle execution.
+
+Synthetic authority and a non-login routine owner. No production routine,
+actual executor login, enrollment, API mount or grant is installed.
+"""
+import json
+from sqlalchemy import text
+from .db_security_probe import identity, require, scalar, expect_sqlstate
+from .commercial_identity_lifecycle import Request, Action
+
+SCHEMA="aranya_canonical_identity_probe"
+OWNER="aranya_canonical_identity_owner"
+EXEC="aranya_canonical_identity_exec"
+ORG="canonical-probe-org"
+A,B,T="canonical-probe-a","canonical-probe-b","canonical-probe-target"
+FN=SCHEMA+".execute_transition"
+
+def setup(c):
+    identity(c)
+    require(scalar(c,"SELECT to_regnamespace(:s) IS NULL",{"s":SCHEMA}),"Probe schema exists")
+    for role in (OWNER,EXEC):
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Probe role exists")
+        c.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+    c.exec_driver_sql(f"CREATE SCHEMA {SCHEMA} AUTHORIZATION {OWNER}")
+    c.exec_driver_sql(f"REVOKE ALL ON SCHEMA {SCHEMA} FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT USAGE ON SCHEMA {SCHEMA} TO {EXEC}")
+    c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {OWNER}")
+    c.execute(text("INSERT INTO public.organizations(id,name,org_type,created_at) VALUES (:org,'Synthetic canonical probe','COMMERCIAL',now())"),{"org":ORG})
+    for uid,role in ((A,"ADMIN"),(B,"ADMIN"),(T,"PRODUCER")):
+        c.execute(text("INSERT INTO public.users(id,organization_id,name,role,active,created_at) VALUES (:id,:org,'Synthetic canonical probe',:role,true,now())"),{"id":uid,"org":ORG,"role":role})
+    c.execute(text("INSERT INTO public.commercial_identity_epochs VALUES (:id,3)"),{"id":T})
+    for uid in (A,B):
+        c.execute(text("""INSERT INTO public.commercial_identity_authorities
+            (id,user_id,organization_id,authority_ref,scope,valid_from,valid_until,active)
+            VALUES (:id,:uid,:org,'fixture-authority','REVOKE',now()-interval '1 hour',now()+interval '1 hour',true)"""),
+            {"id":uid+"-grant","uid":uid,"org":ORG})
+    expires=int(scalar(c,"SELECT floor(extract(epoch FROM clock_timestamp()))::bigint"))+300
+    for rid,approver,digest_ok in (("canonical-probe-r",B,True),("canonical-probe-self",A,True),
+                                   ("canonical-probe-forged",B,False),("canonical-probe-unapproved",None,True)):
+        req=Request(rid,ORG,T,A,Action.REVOKE,3,expires,"fixture-authority")
+        digest=req.digest() if digest_ok else "a"*64
+        c.execute(text("""INSERT INTO public.commercial_identity_requests
+            (id,organization_id,initiator_id,target_id,action,expected_epoch,authority_ref,request_digest,created_at,expires_at)
+            VALUES (:id,:org,:a,:target,'REVOKE',3,'fixture-authority',:digest,now(),to_timestamp(:expires))"""),
+            {"id":rid,"org":ORG,"a":A,"target":T,"digest":digest,"expires":expires})
+        if approver:
+            c.execute(text("""INSERT INTO public.commercial_identity_approvals
+                (request_id,approver_id,request_digest,approved_at)
+                VALUES (:id,:b,:digest,clock_timestamp())"""),{"id":rid,"b":approver,"digest":digest})
+    # FOR UPDATE/SHARE row locking requires UPDATE privilege on a column.
+    # The non-login owner receives no request/approval mutation privileges.
+    c.exec_driver_sql(f"GRANT SELECT ON public.users,public.organizations,public.commercial_identity_epochs,public.commercial_identity_authorities,public.commercial_identity_requests,public.commercial_identity_approvals,public.commercial_identity_execution_receipts TO {OWNER}")
+    c.exec_driver_sql(f"GRANT UPDATE(active) ON public.users,public.commercial_identity_authorities TO {OWNER}")
+    c.exec_driver_sql(f"GRANT UPDATE(epoch) ON public.commercial_identity_epochs TO {OWNER}")
+    c.exec_driver_sql(f"GRANT UPDATE(org_type) ON public.organizations TO {OWNER}")
+    c.exec_driver_sql(f"GRANT INSERT ON public.commercial_identity_execution_receipts TO {OWNER}")
+    c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_id text) RETURNS bigint
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $canonical_body$
+        DECLARE q record; a record; n integer; canonical text; next_epoch bigint; result_hash text;
+        BEGIN
+          PERFORM pg_advisory_xact_lock(hashtextextended(p_id,0));
+          SELECT * INTO q FROM public.commercial_identity_requests WHERE id=p_id AND organization_id='{ORG}';
+          IF NOT FOUND OR q.action NOT IN ('ACTIVATE','REVOKE') OR q.expected_epoch IS NULL
+             OR q.expires_at<=clock_timestamp() OR q.created_at>clock_timestamp()
+             OR EXISTS(SELECT 1 FROM public.commercial_identity_execution_receipts WHERE request_id=p_id)
+             THEN RAISE EXCEPTION 'Request unavailable' USING ERRCODE='42501'; END IF;
+          -- Restrict this digest proof to ASCII synthetic IDs and references.
+          IF q.id !~ '^[a-z0-9-]+$' OR q.organization_id !~ '^[a-z0-9-]+$'
+             OR q.target_id !~ '^[a-z0-9-]+$' OR q.initiator_id !~ '^[a-z0-9-]+$'
+             OR q.authority_ref !~ '^[a-z0-9-]+$'
+             OR extract(epoch FROM q.expires_at)<>floor(extract(epoch FROM q.expires_at))
+             THEN RAISE EXCEPTION 'Unsupported fixture digest' USING ERRCODE='42501'; END IF;
+          canonical := '{{"action":'||to_json(q.action)::text||',"authority_ref":'||to_json(q.authority_ref)::text||
+             ',"expected_version":'||q.expected_epoch::text||',"expires_at":'||extract(epoch FROM q.expires_at)::bigint::text||
+             ',"initiator_id":'||to_json(q.initiator_id)::text||',"organization_id":'||to_json(q.organization_id)::text||
+             ',"request_id":'||to_json(q.id)::text||',"schema":"aranya.identity.lifecycle.v1","target_id":'||to_json(q.target_id)::text||'}}';
+          IF encode(sha256(convert_to(canonical,'UTF8')),'hex')<>q.request_digest
+             THEN RAISE EXCEPTION 'Digest mismatch' USING ERRCODE='42501'; END IF;
+          SELECT * INTO a FROM public.commercial_identity_approvals WHERE request_id=p_id AND request_digest=q.request_digest;
+          IF NOT FOUND OR a.approver_id IN (q.initiator_id,q.target_id)
+             OR a.approved_at<q.created_at OR a.approved_at>=q.expires_at OR a.approved_at>clock_timestamp()
+             THEN RAISE EXCEPTION 'Independent approval required' USING ERRCODE='42501'; END IF;
+          PERFORM id FROM public.users WHERE id IN(q.initiator_id,a.approver_id,q.target_id) ORDER BY id FOR UPDATE;
+          PERFORM id FROM public.organizations WHERE id=q.organization_id AND org_type<>'FOREST_DEPARTMENT' FOR SHARE;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Invalid organization' USING ERRCODE='42501'; END IF;
+          PERFORM id FROM public.commercial_identity_authorities WHERE user_id IN(q.initiator_id,a.approver_id)
+             AND organization_id=q.organization_id ORDER BY id FOR SHARE;
+          SELECT count(DISTINCT u.id) INTO n FROM public.users u
+             JOIN public.commercial_identity_authorities g ON g.user_id=u.id AND g.organization_id=u.organization_id
+             WHERE u.id IN(q.initiator_id,a.approver_id) AND u.active AND u.role='ADMIN'
+             AND u.organization_id=q.organization_id AND g.active AND g.scope=q.action AND g.authority_ref=q.authority_ref
+             AND g.valid_from<=clock_timestamp() AND g.valid_until>clock_timestamp();
+          IF n<>2 OR q.expires_at<=clock_timestamp() THEN RAISE EXCEPTION 'Authority invalid' USING ERRCODE='42501'; END IF;
+          UPDATE public.commercial_identity_epochs SET epoch=epoch+1 WHERE user_id=q.target_id AND epoch=q.expected_epoch
+             AND epoch<2147483647 RETURNING epoch INTO next_epoch;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Stale epoch' USING ERRCODE='42501'; END IF;
+          UPDATE public.users SET active=(q.action='ACTIVATE') WHERE id=q.target_id AND organization_id=q.organization_id
+             AND active=(q.action='REVOKE') AND role IN ('PRODUCER','FPO','AGGREGATOR','PROCESSOR','BUYER','TRANSPORTER','WAREHOUSE','COMPLIANCE','RESEARCH');
+          IF NOT FOUND THEN RAISE EXCEPTION 'Invalid target' USING ERRCODE='42501'; END IF;
+          result_hash:=encode(sha256(convert_to(q.request_digest||':'||next_epoch::text||':'||q.action,'UTF8')),'hex');
+          INSERT INTO public.commercial_identity_execution_receipts(request_id,target_id,request_digest,result_digest,before_epoch,after_epoch,executed_at)
+             VALUES(p_id,q.target_id,q.request_digest,result_hash,q.expected_epoch,next_epoch,clock_timestamp());
+          RETURN next_epoch;
+        END $canonical_body$""")
+    c.exec_driver_sql(f"ALTER FUNCTION {FN}(text) OWNER TO {OWNER}")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}(text) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}(text) TO {EXEC}")
+
+def run(engine):
+    checks=0
+    with engine.connect() as c:
+        tx=c.begin()
+        try:
+            setup(c)
+            def state():
+                return tuple(c.execute(text("""SELECT
+                    (SELECT active FROM public.users WHERE id=:t),
+                    (SELECT epoch FROM public.commercial_identity_epochs WHERE user_id=:t),
+                    (SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=:t)"""),{"t":T}).one())
+            def restricted():
+                c.exec_driver_sql(f"SET LOCAL ROLE {EXEC}")
+            def reset():
+                c.exec_driver_sql("RESET ROLE")
+            restricted()
+            require(scalar(c,"SELECT current_user")==EXEC,"Wrong execution role")
+            checks+=1
+            for sql in (
+                "SELECT * FROM public.users",
+                "UPDATE public.users SET active=false WHERE false",
+                "UPDATE public.commercial_identity_epochs SET epoch=0 WHERE false",
+                "UPDATE public.commercial_identity_authorities SET active=true WHERE false",
+                "INSERT INTO public.commercial_identity_approvals SELECT * FROM public.commercial_identity_approvals WHERE false",
+                "INSERT INTO public.commercial_identity_execution_receipts SELECT * FROM public.commercial_identity_execution_receipts WHERE false",
+                "DELETE FROM public.commercial_identity_requests WHERE false",
+                f"SET ROLE {OWNER}",
+                f"SELECT {FN}('unknown')",
+                f"SELECT {FN}('canonical-probe-self')",
+                f"SELECT {FN}('canonical-probe-forged')",
+                f"SELECT {FN}('canonical-probe-unapproved')",
+            ):
+                # SET ROLE can succeed from superuser session even after SET ROLE;
+                # exclude that test in rollback-only profile.
+                if sql.startswith("SET ROLE "):
+                    continue
+                expect_sqlstate(c,sql,"42501")
+                checks+=1
+            reset()
+            require(state()==(True,3,0),"Denied transition changed state")
+            checks+=1
+            for sql in (
+                f"UPDATE public.users SET active=false WHERE id='{B}'",
+                f"UPDATE public.commercial_identity_authorities SET active=false WHERE user_id='{A}'",
+                f"UPDATE public.commercial_identity_epochs SET epoch=4 WHERE user_id='{T}'",
+            ):
+                nested=c.begin_nested()
+                c.exec_driver_sql(sql)
+                restricted()
+                expect_sqlstate(c,f"SELECT {FN}('canonical-probe-r')","42501")
+                reset()
+                nested.rollback()
+                require(state()==(True,3,0),"Denied transition leaked state")
+                checks+=1
+            nested=c.begin_nested()
+            restricted()
+            require(scalar(c,f"SELECT {FN}('canonical-probe-r')")==4,"Canonical execution failed")
+            reset()
+            require(state()==(False,4,1),"Canonical execution not atomic")
+            nested.rollback()
+            require(state()==(True,3,0),"Rollback failed")
+            checks+=3
+            restricted()
+            require(scalar(c,f"SELECT {FN}('canonical-probe-r')")==4,"Canonical execution failed")
+            expect_sqlstate(c,f"SELECT {FN}('canonical-probe-r')","42501")
+            reset()
+            require(state()==(False,4,1),"Replay changed state")
+            checks+=3
+        finally:
+            tx.rollback()
+    with engine.connect() as c:
+        identity(c)
+        require(scalar(c,"SELECT to_regnamespace(:s) IS NULL",{"s":SCHEMA}),"Schema leaked")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e)",{"o":OWNER,"e":EXEC})==0,"Roles leaked")
+        require(scalar(c,"SELECT count(*) FROM public.users WHERE organization_id=:org",{"org":ORG})==0,"Users leaked")
+        require(scalar(c,"SELECT count(*) FROM public.commercial_identity_requests WHERE organization_id=:org",{"org":ORG})==0,"Requests leaked")
+        checks+=4
+    return {"canonical_identity_execution_checks":checks,"rollback_only":True,"direct_login_qualified":False,"production_authorized":False}
+
+def main():
+    from .db import engine,RUNTIME
+    require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test" and engine.dialect.name=="postgresql","Disposable native lab required")
+    print(json.dumps(run(engine),sort_keys=True))
+
+if __name__=="__main__":
+    main()
