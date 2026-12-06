@@ -60,7 +60,7 @@ def setup(c):
         VALUES ('activate',:org,:target,:a,:b,'fixture-authority',:digest,:digest,4,:expires,'ACTIVATE')"""),
         {"org": ORG, "target": TARGET, "a": A, "b": B, "digest": activation.digest(), "expires": expires})
     c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_id text) RETURNS integer
-        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $aranya_body$
         DECLARE q record; n integer;
         BEGIN
           SELECT * INTO q FROM {SCHEMA}.requests WHERE id=p_id FOR UPDATE;
@@ -86,20 +86,20 @@ def setup(c):
           UPDATE {SCHEMA}.requests SET consumed=true WHERE id=p_id;
           INSERT INTO {SCHEMA}.receipts VALUES (p_id,q.digest,q.target,q.expected+1);
           RETURN q.expected+1;
-        END $""")
+        END $aranya_body$""")
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}(text) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT USAGE ON SCHEMA {SCHEMA}, public TO {ROLE}")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}(text) TO {ROLE}")
     # Lab-only verification of trusted signed claims, restricted to this target.
     c.exec_driver_sql(f"""CREATE FUNCTION {SESSION_FN}(p_id text,p_org text,p_role text,p_epoch integer)
-        RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $
+        RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $aranya_body$
         SELECT EXISTS(SELECT 1 FROM public.users u
           JOIN public.organizations o ON o.id=u.organization_id
           JOIN {SCHEMA}.versions v ON v.user_id=u.id
           WHERE u.id=p_id AND u.id='{TARGET}' AND u.organization_id=p_org
             AND u.organization_id='{ORG}' AND u.role=p_role AND u.active
             AND o.org_type<>'FOREST_DEPARTMENT' AND v.version=p_epoch)
-        $""")
+        $aranya_body$""")
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {SESSION_FN}(text,text,text,integer) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {SESSION_FN}(text,text,text,integer) TO {ROLE}")
 
