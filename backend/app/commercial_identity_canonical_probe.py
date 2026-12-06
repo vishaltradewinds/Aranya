@@ -305,6 +305,9 @@ def qualify_http(admin):
         from .commercial_identity_enrollment_native_lab import qualify as qualify_enrollment
         enrollment_checks=qualify_enrollment(admin,engine,trust,headers)
         print(json.dumps({"canonical_enrollment_http_checks":enrollment_checks,"production_authorized":False},sort_keys=True))
+        from .commercial_identity_credential_native_lab import qualify as qualify_credentials
+        credential_checks=qualify_credentials(admin)
+        print(json.dumps({"canonical_credential_exchange_checks":credential_checks,"production_authorized":False},sort_keys=True))
         return checks,request_checks
     finally:
         engine.dispose()
