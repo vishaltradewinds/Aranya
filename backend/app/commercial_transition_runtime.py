@@ -18,6 +18,8 @@ ACTOR_BINDINGS={
 CALL=text("SELECT public.aranya_probe_commercial_transition(:task,:target)")
 
 def execute_transition(runtime,principal,task_id,target):
+    if principal.identity_epoch is not None or principal.session_expires is not None:
+        return _epoch_execute(runtime,principal,"transition",task_id,{"task":task_id,"target":target},target)
     return _execute(runtime,principal,runtime.commercial_writer_passwords,ACTOR_BINDINGS,CALL,
                     {'task':task_id,'target':target},target)
 
@@ -28,6 +30,8 @@ REVIEW_BINDINGS={
 REVIEW_CALL=text('SELECT public.aranya_probe_documentary_review(:outcome,:digest,:note)')
 
 def execute_review(runtime,principal,outcome_id,digest,note):
+    if principal.identity_epoch is not None or principal.session_expires is not None:
+        return _epoch_execute(runtime,principal,"review",outcome_id,{"outcome":outcome_id,"digest":digest,"note":note},"DOCUMENTED")
     return _execute(runtime,principal,runtime.commercial_review_passwords,REVIEW_BINDINGS,REVIEW_CALL,
                     {'outcome':outcome_id,'digest':digest,'note':note},'DOCUMENTED')
 
@@ -38,13 +42,41 @@ HANDOVER_BINDINGS={
 HANDOVER_CALL=text('SELECT public.aranya_probe_handover_ack(:handover,:digest,:note)')
 
 def execute_handover(runtime,principal,handover_id,digest,note):
+    if principal.identity_epoch is not None or principal.session_expires is not None:
+        return _epoch_execute(runtime,principal,"handover",handover_id,{"handover":handover_id,"digest":digest,"note":note},"ACCEPTED")
     return _execute(runtime,principal,runtime.commercial_handover_passwords,HANDOVER_BINDINGS,HANDOVER_CALL,
                     {'handover':handover_id,'digest':digest,'note':note},'ACCEPTED')
 
-def _execute(runtime,principal,passwords,bindings,statement,params,expected):
+EPOCH_WRITERS={
+    "transition":(("commercial-native-owner","commercial-native-a","PRODUCER"),"aranya_commercial_writer_a_epoch",
+                  text("SELECT public.aranya_probe_commercial_transition_epoch(:task,:target,:epoch,:expires)")),
+    "review":(("commercial-native-reviewer","commercial-native-b","COMPLIANCE"),"aranya_probe_review_writer_b_epoch",
+              text("SELECT public.aranya_probe_documentary_review_epoch(:outcome,:digest,:note,:epoch,:expires)")),
+    "handover":(("commercial-native-receiver","commercial-native-a","PRODUCER"),"aranya_probe_handover_recipient_epoch",
+                text("SELECT public.aranya_probe_handover_ack_epoch(:handover,:digest,:note,:epoch,:expires)")),
+}
+
+def _epoch_execute(runtime,principal,operation,object_id,params,expected):
+    import time
+    fixture=getattr(runtime,"commercial_epoch_write_fixture",None)
+    if not (fixture and getattr(runtime,"commercial_epoch_read_key",None)
+            and runtime.integrated_lab and runtime.environment=="test" and runtime.simulation
+            and runtime.application_domain=="combined_lab"
+            and fixture[:2]==(operation,object_id)):
+        raise HTTPException(503,"Epoch-bound restricted execution not qualified")
+    if (type(principal.identity_epoch) is not int or not 0<=principal.identity_epoch<=2147483647
+            or type(principal.session_expires) is not int or principal.session_expires<=int(time.time())):
+        raise HTTPException(403,"Current commercial session required")
+    actor,role,statement=EPOCH_WRITERS[operation]
+    return _execute(runtime,principal,(fixture[2],),{actor:(role,0)},statement,
+                    {**params,"epoch":principal.identity_epoch,"expires":principal.session_expires},
+                    expected,epoch_bound=True)
+
+def _execute(runtime,principal,passwords,bindings,statement,params,expected,*,epoch_bound=False):
     # These legacy synthetic SQL routines do not receive an epoch or expiry.
     # Never let a newer authenticated profile bypass transaction-level checks.
-    if principal.identity_epoch is not None or principal.session_expires is not None:
+    if not epoch_bound and (principal.identity_epoch is not None or principal.session_expires is not None
+                            or getattr(runtime,"commercial_epoch_write_fixture",None) is not None):
         raise HTTPException(503,"Epoch-bound restricted execution not qualified")
     if not (runtime.integrated_lab and runtime.environment=="test" and runtime.simulation and passwords):
         raise HTTPException(503,"Restricted transition execution unavailable")

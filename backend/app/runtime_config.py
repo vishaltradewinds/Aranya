@@ -20,6 +20,7 @@ class RuntimeConfig:
     commercial_review_passwords: tuple[str,str] | None = field(default=None, repr=False)
     commercial_handover_passwords: tuple[str,str] | None = field(default=None, repr=False)
     commercial_epoch_read_key: str | None = field(default=None, repr=False)
+    commercial_epoch_write_fixture: tuple[str,str,str] | None = field(default=None, repr=False)
 
     @property
     def forest_enabled(self) -> bool:
@@ -142,9 +143,19 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             raise RuntimeError("Epoch read qualification requires isolated non-mediated lab")
         if not re.fullmatch(r"[0-9a-f]{64}",epoch_key):
             raise RuntimeError("Explicit epoch public verification key required")
+    epoch_write=(env.get("ARANYA_LAB_EPOCH_WRITE_OPERATION"),env.get("ARANYA_LAB_EPOCH_WRITE_OBJECT"),env.get("ARANYA_LAB_EPOCH_WRITE_PASSWORD"))
+    if any(value is not None for value in epoch_write):
+        operation,object_id,password=epoch_write
+        prefixes={"transition":"ART","review":"ARO","handover":"ARH"}
+        if (epoch_key is None or operation not in prefixes or not object_id or not password
+                or not re.fullmatch(prefixes[operation]+r"-[A-F0-9]{12}",object_id)
+                or not re.fullmatch(r"[0-9a-f]{64}",password)):
+            raise RuntimeError("Explicit single-object epoch write qualification required")
+    else:
+        epoch_write=None
     return RuntimeConfig(mode, url, simulation, create, lab, domain, passwords if mediated else None,
                          review_passwords if review_mediated else None,
-                         handover_passwords if handover_mediated else None, epoch_key)
+                         handover_passwords if handover_mediated else None, epoch_key, epoch_write)
 
 
 def require_release_authority(runtime: RuntimeConfig) -> None:

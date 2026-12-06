@@ -191,3 +191,69 @@ def test_runtime_epoch_read_profile_rejects_conflicts(override):
     assert load_runtime(env).commercial_epoch_read_key=="a"*64
     with pytest.raises(RuntimeError):
         load_runtime({**env,**override})
+
+
+@pytest.mark.parametrize("operation,prefix", [("transition","ART"),("review","ARO"),("handover","ARH")])
+def test_epoch_write_fixture_configuration(operation,prefix):
+    from app.runtime_config import load_runtime
+    env={"ARANYA_ENV":"test","ARANYA_INTEGRATED_LAB":"true","ARANYA_SIMULATION":"true",
+         "DATABASE_URL":"postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+         "ARANYA_JWT_SECRET":"a"*32,"ARANYA_LAB_COMMERCIAL_EPOCH_READ_KEY":"a"*64,
+         "ARANYA_LAB_EPOCH_WRITE_OPERATION":operation,"ARANYA_LAB_EPOCH_WRITE_OBJECT":prefix+"-ABCDEF123456",
+         "ARANYA_LAB_EPOCH_WRITE_PASSWORD":"b"*64}
+    runtime=load_runtime(env)
+    assert runtime.commercial_epoch_write_fixture==(operation,prefix+"-ABCDEF123456","b"*64)
+    assert "b"*64 not in repr(runtime)
+    for invalid in ({"ARANYA_LAB_EPOCH_WRITE_OBJECT":"other"},{"ARANYA_LAB_EPOCH_WRITE_PASSWORD":"bad"},
+                    {"ARANYA_LAB_EPOCH_WRITE_OPERATION":"unknown"},{"ARANYA_LAB_COMMERCIAL_EPOCH_READ_KEY":""}):
+        with pytest.raises(RuntimeError):
+            load_runtime({**env,**invalid})
+
+def test_epoch_fixture_exact_route_gate(lab):
+    from app.runtime_config import RuntimeConfig
+    from app.commercial_identity_session_lab import install_read_profile
+    from app.commercial_identity import require_active_permission
+    from app.auth import current_principal
+    _,_,_=lab
+    key=Ed25519PrivateKey.generate()
+    raw=key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex()
+    runtime=RuntimeConfig("test","postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+        True,False,True,"combined_lab",commercial_epoch_read_key=raw,
+        commercial_epoch_write_fixture=("transition","ART-ABCDEF123456","b"*64))
+    app=FastAPI()
+    @app.post("/api/v1/work/tasks/{task_id}/state")
+    def transition(task_id:str,principal:Principal=require_active_permission("work:update")):
+        return {"epoch":principal.identity_epoch}
+    @app.post("/api/v1/work/tasks")
+    def create(principal:Principal=require_active_permission("work:create")):
+        return {"unexpected":True}
+    install_read_profile(app,runtime)
+    now=int(time.time())
+    claims=dict(sub="u",org="o",role="PRODUCER",epoch=3,iat=now,exp=now+120,iss=ISSUER,aud=AUDIENCE)
+    h={"Authorization":"Bearer "+jwt.encode(claims,key,algorithm="EdDSA",headers={"kid":KEY_ID})}
+    with TestClient(app) as client:
+        assert client.post("/api/v1/work/tasks/ART-ABCDEF123456/state",headers=h).json()=={"epoch":3}
+        assert client.post("/api/v1/work/tasks/ART-ABCDEF123457/state",headers=h).status_code==503
+        assert client.post("/api/v1/work/tasks",headers=h).status_code==503
+        assert client.post("/api/v1/work/tasks/ART-ABCDEF123456/state").status_code==401
+
+@pytest.mark.parametrize("operation",["transition","review","handover"])
+def test_epoch_adapter_exact_binding(operation,monkeypatch):
+    from app.runtime_config import RuntimeConfig
+    from app import commercial_transition_runtime as runtime_adapter
+    actor,role,statement=runtime_adapter.EPOCH_WRITERS[operation]
+    fixture_id={"transition":"ART","review":"ARO","handover":"ARH"}[operation]+"-ABCDEF123456"
+    runtime=RuntimeConfig("test","postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+        True,False,True,"combined_lab",commercial_epoch_read_key="a"*64,
+        commercial_epoch_write_fixture=(operation,fixture_id,"b"*64))
+    principal=Principal(actor[0],actor[1],Role(actor[2]),3,int(time.time())+120)
+    def execute(runtime,p,passwords,bindings,sql,params,expected,*,epoch_bound=False):
+        assert epoch_bound and bindings=={actor:(role,0)} and sql is statement
+        assert params["epoch"]==3 and params["expires"]==principal.session_expires
+        assert passwords==("b"*64,)
+        return expected
+    monkeypatch.setattr(runtime_adapter,"_execute",execute)
+    assert runtime_adapter._epoch_execute(runtime,principal,operation,fixture_id,{},"expected")=="expected"
+    with pytest.raises(HTTPException) as exc:
+        runtime_adapter._epoch_execute(runtime,principal,operation,"wrong",{},"expected")
+    assert exc.value.status_code==503

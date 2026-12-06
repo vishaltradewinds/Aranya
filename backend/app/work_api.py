@@ -129,7 +129,7 @@ def get_task(task_id:str,principal:Principal=require_active_permission("work:rea
 
 @router.post("/tasks/{task_id}/state")
 def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_permission("work:update")):
-    if RUNTIME.commercial_writer_passwords is not None:
+    if RUNTIME.commercial_writer_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # Do not hold an owner transaction across the restricted write.
         # This lab-only read is scoped, and never writes task state.
         with SessionLocal() as db:
@@ -268,7 +268,7 @@ def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=requir
 @router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
 def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                    principal:Principal=require_active_permission("evidence:review")):
-    if RUNTIME.commercial_review_passwords is not None:
+    if RUNTIME.commercial_review_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # Read-only scoped lookup; never hold owner locks across mediated writes.
         with SessionLocal() as db:
             task,scope,_=reviewer_task(db,task_id,principal)

@@ -46,7 +46,19 @@ def install_read_profile(app,runtime):
     verify_principal=make_epoch_principal(verification_keys(runtime.commercial_epoch_read_key))
     def read_principal(request:Request,principal:Principal=Depends(verify_principal)):
         if request.method!="GET":
-            raise HTTPException(503,"Epoch-bound application writes not qualified")
+            fixture=runtime.commercial_epoch_write_fixture
+            # Match the registered FastAPI route template and the server-bound
+            # object identifier. Never grant access from a caller-supplied flag.
+            routes={
+                "transition":("/api/v1/work/tasks/{task_id}/state","task_id"),
+                "review":("/api/v1/work/tasks/{task_id}/outcomes/{outcome_id}/review","outcome_id"),
+                "handover":("/api/v1/transactions/handovers/{handover_id}/accept","handover_id"),
+            }
+            if fixture is None or request.method!="POST" or fixture[0] not in routes:
+                raise HTTPException(503,"Epoch-bound application writes not qualified")
+            route,param=routes[fixture[0]]
+            if getattr(request.scope.get("route"),"path",None)!=route or request.path_params.get(param)!=fixture[1]:
+                raise HTTPException(503,"Epoch-bound application writes not qualified")
         return principal
     # Resolve Request annotation at module scope for FastAPI introspection.
     app.dependency_overrides[current_principal]=read_principal

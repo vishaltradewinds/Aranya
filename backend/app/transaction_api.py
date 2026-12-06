@@ -117,7 +117,7 @@ def read_handover_evidence(handover_id:str,evidence_id:str,principal:Principal=r
 
 @router.post("/handovers/{handover_id}/accept")
 def accept_handover(handover_id:str,p:AcceptIn,principal:Principal=require_active_permission("transaction:accept")):
-    if RUNTIME.commercial_handover_passwords is not None:
+    if RUNTIME.commercial_handover_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # The restricted routine checks exact binding, both current actors,
         # evidence, terms, digest and state. No owner locks or owner mutation
         # before this transaction, and never fall back to the legacy path.
