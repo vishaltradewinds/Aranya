@@ -14,6 +14,8 @@ type Session = {token:string;identity:Identity}
 type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
 type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
 type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string}
+type Discovery<T> = {items:T[];next_cursor:string|null}
+type Recovery = {task_id:string;state:string;evidence:(Evidence & {evidence_type:string;size_bytes:number})[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
 type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
 type ReviewItem = {id:string;type:string;sha256:string;bytes:number}
 type Review = {outcome_id:string;task_id:string;state:string;outcome_type:string;notes:string|null;expected_digest:string;manifest_digest:string;manifest:{version:number;task_id:string;items:ReviewItem[];required_types:string[]}|null}
@@ -231,6 +233,9 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [task,setTask]=useState<Task|null>(null)
   const [taskId,setTaskId]=useState("")
   const [title,setTitle]=useState("")
+  const [journeyList,setJourneyList]=useState<Discovery<Journey>|null>(null)
+  const [taskList,setTaskList]=useState<Discovery<Task>|null>(null)
+  const [recovered,setRecovered]=useState<Recovery|null>(null)
   const [evidence,setEvidence]=useState<Evidence|null>(null)
   const [file,setFile]=useState<File|null>(null)
   const [claim,setClaim]=useState<Claim|null>(null)
@@ -261,11 +266,37 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   function setJourneyRecord(j:Journey){
     if(!validId(j.id,"ARJ")||j.stakeholder_id!==undefined&&j.stakeholder_id!==session.identity.user_id)throw new Error("Unexpected journey")
-    setJourney(j);setJourneyId(j.id);setTask(null);setTaskId("");setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
+    setJourney(j);setJourneyId(j.id);setTaskList(null);setRecovered(null);setTask(null);setTaskId("");setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
   }
   function setTaskRecord(t:Task){
     if(!journey||!validId(t.id,"ART")||t.journey_id!==journey.id)throw new Error("Unexpected task")
-    setTask(t);setTaskId(t.id);setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
+    setTask(t);setTaskId(t.id);setRecovered(null);setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
+  }
+  async function discoverJourneys(signal:AbortSignal,after?:string){
+    setJourneyList(null)
+    const p=await call<Discovery<Journey>>(session.token,"/api/v1/journeys?limit=25"+(after?"&after="+idPath(after):""),signal)
+    if(!Array.isArray(p.items)||p.items.length>25||p.items.some(j=>!validId(j.id,"ARJ")||j.stakeholder_id!==session.identity.user_id)||
+      (p.next_cursor!==null&&!validId(p.next_cursor,"ARJ")))throw new Error("Unexpected discovery page")
+    setJourneyList(p)
+  }
+  async function discoverTasks(signal:AbortSignal,after?:string){
+    if(!journey)return
+    setTaskList(null)
+    const p=await call<Discovery<Task>>(session.token,"/api/v1/work/tasks?journey_id="+idPath(journey.id)+"&limit=25"+(after?"&after="+idPath(after):""),signal)
+    if(!Array.isArray(p.items)||p.items.length>25||p.items.some(t=>!validId(t.id,"ART")||t.journey_id!==journey.id)||
+      (p.next_cursor!==null&&!validId(p.next_cursor,"ART")))throw new Error("Unexpected task page")
+    setTaskList(p)
+  }
+  async function recoverTask(signal:AbortSignal){
+    if(!task)return
+    setRecovered(null);setEvidence(null);setClaim(null);setFile(null);clearProposal()
+    const r=await call<Recovery>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/recovery",signal)
+    if(r.task_id!==task.id||r.physical_outcome_verified!==false||r.payable!==false||!Array.isArray(r.evidence)||r.evidence.length>8||
+      r.evidence.some(e=>e.task_id!==task.id||!validId(e.id,"AREO")||!isDigest(e.content_hash)||e.storage_status!=="DB_STORED")||
+      (r.outcome&&(!validId(r.outcome.id,"ARO")||r.outcome.task_id!==task.id||!isDigest(r.outcome.manifest_digest)))||
+      (r.handover&&(!validId(r.handover.id,"ARH")||r.handover.task_id!==task.id||r.handover.from_party!==session.identity.user_id||!isDigest(r.handover.packet_digest))))
+      throw new Error("Unexpected recovery records")
+    setTask({...task,state:r.state});setRecovered(r);setClaim(r.outcome);setProposal(r.handover)
   }
   function speak(){
     const Speech=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition
@@ -298,6 +329,11 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
       <p>Voice recognition may use your browser provider. AI advice does not create work automatically.</p>
       {reply&&<div className="journey-card"><b>Advisory only</b><span>{reply.ai?.reply||reply.journey?.next_action||"Review your intent."}</span></div>}
       <button className="economy-action" disabled={busy||!input.trim()||!!journey} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys",signal,{message:input,context})),true)}>Create journey</button>
+      <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverJourneys(signal))}>Find my journeys</button>
+      {journeyList&&<div className="journey-card" aria-label="My journeys">
+        {journeyList.items.length===0?<span>No journeys on this page.</span>:journeyList.items.map(j=><button key={j.id} disabled={busy} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(j.id),signal)))}>{j.journey_key} · {j.state} · {j.id}</button>)}
+        {journeyList.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discoverJourneys(signal,journeyList.next_cursor!))}>Next journeys</button>}
+      </div>}
       <div className="ask-row"><input aria-label="Existing journey identifier" value={journeyId} disabled={busy} onChange={e=>setJourneyId(e.target.value.trim())}/><button disabled={busy||!validId(journeyId,"ARJ")} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journeyId),signal)))}>Open journey</button></div>
       {journey&&<div className="journey-card"><b>{journey.id}</b><span>{journey.journey_key} · {journey.state}</span><span>{journey.next_action}</span>
         {journey.state==="INTENT_IDENTIFIED"&&<button className="economy-action" disabled={busy||journey.intent_type==="UNKNOWN"} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journey.id)+"/advance",signal,{state:"INTENT_CONFIRMED",next_action:"plan_work"})),true)}>Confirm intent</button>}</div>}
@@ -305,8 +341,22 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
     {journey?.state==="INTENT_CONFIRMED"&&<div className="walk-panel" aria-label="Task workspace">
       <div className="walk-label">2 · PLAN AND EXECUTE WORK</div>
       <div className="ask-row"><input aria-label="Task title" maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/><button disabled={busy||title.trim().length<2||!!task} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks",signal,{journey_id:journey.id,task_type:"SERVICE",title:title.trim(),evidence_required:["PHOTO"]})),true)}>Create photo-evidence task</button></div>
+      <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverTasks(signal))}>Find journey tasks</button>
+      {taskList&&<div className="journey-card" aria-label="Journey tasks">
+        {taskList.items.length===0?<span>No tasks on this page.</span>:taskList.items.map(t=><button key={t.id} disabled={busy} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(t.id),signal)))}>{t.title} · {t.state} · {t.id}</button>)}
+        {taskList.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discoverTasks(signal,taskList.next_cursor!))}>Next tasks</button>}
+      </div>}
       <div className="ask-row"><input aria-label="Existing task identifier" value={taskId} disabled={busy} onChange={e=>setTaskId(e.target.value.trim())}/><button disabled={busy||!validId(taskId,"ART")} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(taskId),signal)))}>Open task</button></div>
       {task&&<div className="journey-card"><b>{task.id} · {task.title}</b><span>{task.state}</span>
+        <button className="economy-action" disabled={busy} onClick={()=>void perform(recoverTask)}>Recover saved task records</button>
+        {recovered&&<div aria-label="Recovered task records">
+          <b>Committed task records</b>
+          {recovered.evidence.map(e=><div key={e.id}><span>{e.evidence_type} · {e.id} · {e.size_bytes} bytes</span>
+            {e.evidence_type==="PHOTO"&&["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&!recovered.handover&&<button disabled={busy} onClick={()=>{setEvidence(e);setFile(null)}}>Select saved photo</button>}</div>)}
+          {recovered.outcome&&<span>Outcome: {recovered.outcome.id} · {recovered.outcome.state}</span>}
+          {recovered.handover&&<span>Handover: {recovered.handover.id} · {recovered.handover.state}</span>}
+          <span>Recovered records are not physical verification or payment authorization.</span>
+        </div>}
         {nextState&&<button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
         {["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&<><label>Task photo (maximum 1 MiB)<input aria-label="Task photo" type="file" accept="image/*" capture="environment" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setEvidence(null)}}/></label>
         <button className="economy-action" disabled={busy||!file||file.size<1||file.size>1048576} onClick={()=>void perform(async signal=>{
@@ -326,7 +376,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
           },true)}>Submit outcome claim</button>
         </>}
         {claim&&<div className="journey-card"><b>Outcome claimed: {claim.id}</b><span>Manifest digest: {claim.manifest_digest}</span><span>Provide the task and outcome identifiers through an authorized independent review assignment. No payment or physical verification.</span></div>}
-        {evidence&&task.evidence_required.length===1&&task.evidence_required[0]==="PHOTO"&&<div className="journey-card">
+        {evidence&&!proposal&&task.evidence_required.length===1&&task.evidence_required[0]==="PHOTO"&&<div className="journey-card">
           <b>Propose evidence-bound handover</b>
           <p>Only an eligible active counterparty within your organization can receive the proposal.</p>
           <label>Recipient identifier<input aria-label="Handover recipient identifier" maxLength={100} value={recipient} disabled={busy} onChange={e=>setRecipient(e.target.value)}/></label>
@@ -345,7 +395,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
             },true)}>Submit handover proposal</button>
         </div>}
         </>}
-        {proposal&&<div className="journey-card"><b>Handover proposed: {proposal.id}</b><span>Recipient: {proposal.to_party}</span><span>Packet digest: {proposal.packet_digest}</span><span>Share the identifier with the authorized recipient. Acknowledgement is pending; no settlement.</span></div>}
+        {proposal&&<div className="journey-card"><b>Handover proposed: {proposal.id}</b><span>Recipient: {proposal.to_party}</span><span>Packet digest: {proposal.packet_digest}</span><span>{proposal.state==="ACCEPTED"?"Acknowledgement recorded; no settlement.":"Share the identifier with the authorized recipient. Acknowledgement is pending; no settlement."}</span></div>}
       </div>}
     </div>}
     <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}</div>

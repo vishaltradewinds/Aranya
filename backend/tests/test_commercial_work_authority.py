@@ -397,3 +397,60 @@ def test_handover_receipt_recovery_after_sender_revocation(api):
     with sessions() as s:
         s.get(db.UserRecord,"receiver").active=False;s.commit()
     assert c.get(base+"/receipt",headers=receiver).status_code==403
+
+
+def test_owner_discovery_pages_and_scope(api):
+    c,sessions,engine=api
+    j=make_journey(c);confirm(c,j)
+    j2=make_journey(c)
+    t=make_task(c,j);t2=make_task(c,j)
+    other=c.post("/api/v1/journeys",headers=auth("peer"),json={"message":"I have honey"}).json()["id"]
+    with sessions() as s:
+        now=datetime.now(timezone.utc)
+        s.add(db.JourneyRecord(id="legacy",stakeholder_id="owner",intent_type="I_HAVE",journey_key="legacy",
+            state="INTENT_IDENTIFIED",intent_payload={},next_action="intent_confirm",created_at=now,updated_at=now))
+        s.commit()
+    for path,ids in (("/api/v1/journeys",[j,j2]),("/api/v1/work/tasks?journey_id="+j,[t,t2])):
+        sep="&" if "?" in path else "?"
+        first=c.get(path+sep+"limit=1",headers=auth())
+        assert first.status_code==200 and first.headers["cache-control"]=="no-store"
+        page=first.json()
+        assert [x["id"] for x in page["items"]]==sorted(ids)[:1]
+        second=c.get(path+sep+"limit=1&after="+page["next_cursor"],headers=auth()).json()
+        assert [x["id"] for x in second["items"]]==sorted(ids)[1:] and second["next_cursor"] is None
+        assert c.get(path+sep+"limit=51",headers=auth()).status_code==422
+    assert [x["id"] for x in c.get("/api/v1/journeys",headers=auth("peer")).json()["items"]]==[other]
+    for h in (auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN)):
+        assert c.get("/api/v1/work/tasks?journey_id="+j,headers=h).status_code==404
+    with engine.begin() as conn:conn.execute(text("UPDATE users SET active=false WHERE id='owner'"))
+    assert c.get("/api/v1/journeys",headers=auth()).status_code==403
+
+def test_task_recovery_after_committed_writes(api):
+    c,_,engine=api
+    j=make_journey(c);confirm(c,j);t=make_task(c,j,evidence_required=["PHOTO"]);progress(c,t)
+    eid=capture(c,t).json()["id"]
+    claim=c.post("/api/v1/work/tasks/"+t+"/outcomes",headers=auth(),
+        json={"outcome_type":"SERVICE","evidence_ids":[eid]}).json()
+    proposal=c.post("/api/v1/transactions/tasks/"+t+"/handover",headers=auth(),
+        json={"to_party":"receiver","evidence_ids":[eid],"quantity":2,"unit":"kg"}).json()
+    path="/api/v1/work/tasks/"+t+"/recovery"
+    r=c.get(path,headers=auth());assert r.status_code==200,r.text
+    data=r.json()
+    assert r.headers["cache-control"]=="no-store" and data["state"]=="HANDOVER_PENDING"
+    assert data["outcome"]["id"]==claim["id"] and data["outcome"]["manifest_digest"]==claim["manifest_digest"]
+    assert data["handover"]["id"]==proposal["id"] and data["handover"]["packet_digest"]==proposal["packet_digest"]
+    assert data["evidence"][0]["id"]==eid and "payload" not in data["evidence"][0]
+    assert not data["physical_outcome_verified"] and not data["payable"]
+    for h in (auth("receiver"),auth("peer"),auth("foreign","b"),auth("admin","b",Role.ADMIN),auth("reviewer","b",Role.COMPLIANCE)):
+        assert c.get(path,headers=h).status_code==404
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE evidence_objects SET content_hash=:d WHERE id=:e"),{"d":"0"*64,"e":eid})
+    assert c.get(path,headers=auth()).status_code==409
+
+def test_discovery_fails_closed_in_managed_runtime(api,monkeypatch):
+    from types import SimpleNamespace
+    c,_,_=api
+    j=make_journey(c);confirm(c,j);t=make_task(c,j)
+    for module in (journey_api,work_api):monkeypatch.setattr(module,"RUNTIME",SimpleNamespace(managed=True))
+    for path in ("/api/v1/journeys","/api/v1/work/tasks?journey_id="+j,"/api/v1/work/tasks/"+t+"/recovery"):
+        assert c.get(path,headers=auth()).status_code==503

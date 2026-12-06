@@ -2,12 +2,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from pydantic import BaseModel, Field
 from .auth import Principal
 from .commercial_identity import require_active_permission, assert_current_commercial_identity
-from .commercial_work_authority import scoped_journey
-from .db import SessionLocal, JourneyRecord, CommercialJourneyScope
+from .commercial_work_authority import scoped_journey, owner_scope
+from .db import SessionLocal, JourneyRecord, CommercialJourneyScope, RUNTIME
 from .intent import understand
 from .ai_api import IntentContext
 
@@ -34,6 +36,24 @@ def start_journey(payload:JourneyStartIn,principal:Principal=require_active_perm
         db.add(j);db.flush()
         db.add(CommercialJourneyScope(journey_id=j.id,organization_id=principal.organization_id,owner_id=principal.user_id,created_at=now))
         db.commit();db.refresh(j);return view(j)
+
+@router.get("")
+def list_journeys(limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ARJ-[A-F0-9]{12}$"),
+                  principal:Principal=require_active_permission("journey:read")):
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted discovery not qualified for managed runtime")
+    with SessionLocal() as db:
+        assert_current_commercial_identity(db.connection(),principal,lock=True)
+        q=select(JourneyRecord.id,JourneyRecord.stakeholder_id,JourneyRecord.intent_type,
+            JourneyRecord.journey_key,JourneyRecord.state,JourneyRecord.next_action).join(
+            CommercialJourneyScope,CommercialJourneyScope.journey_id==JourneyRecord.id
+        ).where(*owner_scope(principal))
+        if after is not None:
+            q=q.where(JourneyRecord.id>after)
+        rows=db.execute(q.order_by(JourneyRecord.id).limit(limit+1)).mappings().all()
+        return JSONResponse({"items":[dict(r) for r in rows[:limit]],
+            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None},
+            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 @router.get("/{journey_id}")
 def get_journey(journey_id:str,principal:Principal=require_active_permission("journey:read")):

@@ -11,14 +11,16 @@ def lock_query(db, query, model, write):
         return query.with_for_update(of=model)
     return query
 
+def owner_scope(principal):
+    return (CommercialJourneyScope.owner_id==principal.user_id,
+        CommercialJourneyScope.organization_id==principal.organization_id,
+        JourneyRecord.stakeholder_id==CommercialJourneyScope.owner_id)
+
 def scoped_journey(db, journey_id, principal, *, write=False):
     assert_current_commercial_identity(db.connection(),principal,lock=write)
     q=select(JourneyRecord,CommercialJourneyScope).join(
         CommercialJourneyScope,CommercialJourneyScope.journey_id==JourneyRecord.id
-    ).where(JourneyRecord.id==journey_id,
-        CommercialJourneyScope.owner_id==principal.user_id,
-        CommercialJourneyScope.organization_id==principal.organization_id,
-        JourneyRecord.stakeholder_id==CommercialJourneyScope.owner_id)
+    ).where(JourneyRecord.id==journey_id,*owner_scope(principal))
     row=db.execute(lock_query(db,q,JourneyRecord,write)).one_or_none()
     if row is None:
         raise HTTPException(404,"Journey not found")
@@ -28,10 +30,7 @@ def scoped_task(db, task_id, principal, *, write=False):
     assert_current_commercial_identity(db.connection(),principal,lock=write)
     q=select(WorkTaskRecord).join(JourneyRecord,JourneyRecord.id==WorkTaskRecord.journey_id).join(
         CommercialJourneyScope,CommercialJourneyScope.journey_id==JourneyRecord.id
-    ).where(WorkTaskRecord.id==task_id,
-        CommercialJourneyScope.owner_id==principal.user_id,
-        CommercialJourneyScope.organization_id==principal.organization_id,
-        JourneyRecord.stakeholder_id==CommercialJourneyScope.owner_id)
+    ).where(WorkTaskRecord.id==task_id,*owner_scope(principal))
     task=db.execute(lock_query(db,q,WorkTaskRecord,write)).scalar_one_or_none()
     if task is None:
         raise HTTPException(404,"Task not found")

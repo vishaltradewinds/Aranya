@@ -2,14 +2,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Any
-from fastapi import APIRouter, HTTPException, File, UploadFile, Response
+from fastapi import APIRouter, HTTPException, File, UploadFile, Response, Query
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from pydantic import BaseModel, Field
 from .auth import Principal
 from .commercial_receipt_read import review_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_transition, execute_review
 from .db import RUNTIME
 from .commercial_identity import require_active_permission
-from .commercial_work_authority import scoped_journey, scoped_task
+from .commercial_work_authority import scoped_journey, scoped_task, owner_scope
+from .commercial_handover_packet import validated_packet
+from .commercial_identity import assert_current_commercial_identity
+from .db import CommercialJourneyScope, CommercialHandoverScope, HandoverRecord
 from .network_api import scoped_network
 from .db import SessionLocal, WorkTaskRecord, WorkOutcomeRecord, JourneyRecord, NetworkRecord, EvidenceObjectRecord, CommercialTaskEvidence, CommercialOutcomeReview, CommercialOutcomeManifest
 from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_task, outcome_evidence, reviewer_task, claim_digest, build_manifest, canonical_digest, load_review_manifest
@@ -48,6 +53,73 @@ def create_task(p:TaskIn,principal:Principal=require_active_permission("work:cre
         now=datetime.now(timezone.utc)
         t=WorkTaskRecord(id=f"ART-{uuid4().hex[:12].upper()}",journey_id=p.journey_id,network_id=p.network_id,assigned_to=None,task_type=p.task_type,title=p.title,state="OPEN",quantity=p.quantity,unit=p.unit,location=p.location,due_at=p.due_at,evidence_required=p.evidence_required,created_at=now,updated_at=now)
         db.add(t);db.commit();db.refresh(t);return task_view(t)
+
+@router.get("/tasks")
+def list_tasks(journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
+               limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ART-[A-F0-9]{12}$"),
+               principal:Principal=require_active_permission("work:read")):
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted discovery not qualified for managed runtime")
+    with SessionLocal() as db:
+        scoped_journey(db,journey_id,principal,write=True)
+        q=select(WorkTaskRecord.id,WorkTaskRecord.journey_id,WorkTaskRecord.title,
+            WorkTaskRecord.state,WorkTaskRecord.evidence_required).join(
+            JourneyRecord,JourneyRecord.id==WorkTaskRecord.journey_id).join(
+            CommercialJourneyScope,CommercialJourneyScope.journey_id==JourneyRecord.id
+        ).where(WorkTaskRecord.journey_id==journey_id,*owner_scope(principal))
+        if after is not None:
+            q=q.where(WorkTaskRecord.id>after)
+        rows=db.execute(q.order_by(WorkTaskRecord.id).limit(limit+1)).mappings().all()
+        return JSONResponse({"items":[dict(r) for r in rows[:limit]],
+            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None},
+            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
+@router.get("/tasks/{task_id}/recovery")
+def recover_task(task_id:str,principal:Principal=require_active_permission("work:read")):
+    if RUNTIME.managed:
+        raise HTTPException(503,"Restricted recovery not qualified for managed runtime")
+    with SessionLocal() as db:
+        task=scoped_task(db,task_id,principal,write=True)
+        ids=db.execute(select(CommercialTaskEvidence.evidence_id).where(
+            CommercialTaskEvidence.task_id==task.id).order_by(CommercialTaskEvidence.evidence_id).limit(9)).scalars().all()
+        if len(ids)>8:
+            raise HTTPException(409,"Evidence reconciliation required")
+        items=[]
+        for eid in ids:
+            b=evidence_for_task(db,task,eid,principal.user_id,principal.organization_id)
+            items.append({"id":eid,"task_id":task.id,"evidence_type":b.evidence_type,
+                "content_hash":b.content_hash,"size_bytes":len(b.payload),"storage_status":"DB_STORED"})
+        outcomes=db.execute(select(WorkOutcomeRecord).where(WorkOutcomeRecord.task_id==task.id).limit(2)).scalars().all()
+        if len(outcomes)>1:
+            raise HTTPException(409,"Outcome reconciliation required")
+        claim=None
+        if outcomes:
+            o=outcomes[0]
+            m=db.get(CommercialOutcomeManifest,o.id)
+            if m is None:
+                raise HTTPException(409,"Historical outcome requires reconciliation")
+            scope=db.get(CommercialJourneyScope,task.journey_id)
+            _,_,manifest=load_review_manifest(db,task,o,scope)
+            claim={"id":o.id,"task_id":task.id,"state":o.state,"manifest_digest":manifest.manifest_digest}
+        proposals=db.execute(select(HandoverRecord).where(HandoverRecord.task_id==task.id).limit(2)).scalars().all()
+        if len(proposals)>1:
+            raise HTTPException(409,"Handover reconciliation required")
+        proposal=None
+        if proposals:
+            h=proposals[0]
+            s=db.get(CommercialHandoverScope,h.id)
+            if (s is None or s.task_id!=task.id or s.journey_id!=task.journey_id or
+                s.organization_id!=principal.organization_id or s.sender_id!=principal.user_id or
+                h.from_party!=s.sender_id or h.to_party!=s.recipient_id):
+                raise HTTPException(409,"Handover reconciliation required")
+            packet=validated_packet(db,h,task,principal.organization_id)
+            if packet is None:
+                raise HTTPException(409,"Historical handover requires reconciliation")
+            proposal={"id":h.id,"task_id":task.id,"from_party":h.from_party,"to_party":h.to_party,
+                "quantity":h.quantity,"unit":h.unit,"state":h.state,"packet_digest":packet.packet_digest}
+        return JSONResponse({"task_id":task.id,"state":task.state,"evidence":items,
+            "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False},
+            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 @router.get("/tasks/{task_id}")
 def get_task(task_id:str,principal:Principal=require_active_permission("work:read")):
