@@ -18,3 +18,9 @@ Economy: ordinary phone → voice/text/photo → intent → journey → next que
 - Separate institutional pilot discovery (MP reserve candidates) from economy pilot (Jabalpur); no live participant onboarding, official integration, purchase, deployment or release without approvals.
 
 Shared engineering may progress through synthetic evidence under SHAKTI. Production HOLD remains mandatory.
+
+## PC-02.9E — Frontend build profile separation (6 December 2026 IST)
+
+The existing forest and economy workspaces are synthetic and use four API-origin call sites with localhost fallback; economy identity-provider and reviewer-grant controls are lab-only. Backend managed profiles require explicit domain and HTTPS/TLS; production startup is independently blocked by require_release_authority. Do not infer a production UI from passing laboratory tests.
+
+Introduce an explicit prebuild profile contract (lab/staging/production) and guard direct Next production-build invocation when using the repository Next config. The existing lab Docker recipe and CI explicitly select lab; localhost fallback and synthetic credential qualification remain confined to that profile. Managed preflight requires an explicit single domain, bare non-loopback HTTPS origin and disabled credential lab; both staging and production builds fail closed pending domain-specific UI, backend authorization, independent provider and operational qualification. No production endpoint selected, no managed Dockerfile/deployment, no runtime authorization bypass, no changes to the existing four request paths. This is a build-time guard, not a security boundary against a modified source tree or direct bypass of build tooling. Regression inventory: 13 Node tests; execution pending. Local npm build now requires ARANYA_WEB_PROFILE=lab. Existing dev server remains development tooling. A5/A6 open.

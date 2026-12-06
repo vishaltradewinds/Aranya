@@ -65,4 +65,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run test:build-profile
       - run: npm run build
+        env:
+          ARANYA_WEB_PROFILE: lab

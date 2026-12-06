@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/check-build-profile.mjs",
     "build": "next build",
+    "test:build-profile": "node --test tests/build-profile.test.mjs",
     "start": "next start",
     "lint": "tsc --noEmit"
   },
