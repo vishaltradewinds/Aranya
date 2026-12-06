@@ -174,6 +174,17 @@ jobs:
       - name: Native Chromium identity administration read-only contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
+      - name: Native Chromium real application epoch stakeholder journey
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker stop -t 15 aranya-epoch-browser >/dev/null 2>&1 || true; docker rm -f aranya-epoch-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-browser api python -m app.commercial_epoch_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_live_browser.py
       - name: Native Chromium real PostgreSQL identity administration read journey
         run: |
           docker compose -f compose.lab.yml stop api
