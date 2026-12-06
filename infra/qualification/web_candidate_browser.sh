@@ -171,10 +171,14 @@ if [ -n "$api_expected" ]; then
             test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
             test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
             docker stop -t 15 "$grant_cid" >/dev/null
-            test "$(docker inspect --format '{{.State.ExitCode}}' "$grant_cid")" = 0
+            # Uvicorn may re-raise SIGTERM after its graceful finally block.
+            # Reject forced termination and verify database/role cleanup below.
+            exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$grant_cid")
+            case "$exit_code" in 0|143) ;; *) exit 1 ;; esac
             docker rm "$grant_cid" >/dev/null
             grant_cid=''
             test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database WHERE datname='aranya_canonical_identity_fixture'")" = 0
+            test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('aranya_grant_admin_http','aranya_grant_probe_review','aranya_grant_probe_exec','aranya_grant_probe_owner','aranya_canonical_identity_exec','aranya_canonical_identity_owner')")" = 0
         done
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-grant-paired-image-identities.txt
         echo 'WOLFI_POPULATED_HISTORY_GOVERNED_GRANT_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
