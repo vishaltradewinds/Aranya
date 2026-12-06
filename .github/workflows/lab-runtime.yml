@@ -175,6 +175,17 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
       - name: Native Chromium identity administration read-only contract (intercepted API)
         run: "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
+      - name: Native Chromium real PostgreSQL identity administration read journey
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker stop -t 15 aranya-identity-browser >/dev/null 2>&1 || true; docker rm -f aranya-identity-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-identity-browser api python -m app.commercial_identity_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_live_browser.py
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web

@@ -15,7 +15,21 @@ from .commercial_identity_token import verify
 bearer = HTTPBearer(auto_error=False)
 
 
-def make_identity_read_router(engine, trust, *, lab_mutations=False):
+def make_identity_read_router(engine, trust, *, lab_mutations=False, snapshot_lab=False):
+    if snapshot_lab:
+        from .db import RUNTIME
+        if not (RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test"
+                and engine.dialect.name=="postgresql" and engine.url.database=="aranya_identity_browser_fixture"
+                and engine.url.username=="aranya_identity_browser_reader" and not lab_mutations):
+            raise RuntimeError("Disposable read-only browser fixture required")
+
+    def begin_read(c):
+        if snapshot_lab:
+            c.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            if tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())!=(
+                "aranya_identity_browser_fixture","aranya_identity_browser_reader","aranya_identity_browser_reader"):
+                raise HTTPException(503,"Administration unavailable")
+
     router = APIRouter(prefix="/api/v1/identity", tags=["identity-administration"])
 
     def claims(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
@@ -31,10 +45,10 @@ def make_identity_read_router(engine, trust, *, lab_mutations=False):
 
     def validate_reader(c, token):
         principal=Principal(token["sub"],token["org"],Role.ADMIN)
-        assert_current_commercial_identity(c,principal,lock=True)
+        assert_current_commercial_identity(c,principal,lock=not snapshot_lab)
         row=c.execute(text("""SELECT 1 FROM commercial_identity_epochs
             WHERE user_id=:user AND epoch=:epoch"""+
-            (" FOR SHARE" if c.dialect.name=="postgresql" else "")),
+            (" FOR SHARE" if c.dialect.name=="postgresql" and not snapshot_lab else "")),
             {"user":principal.user_id,"epoch":token["epoch"]}).first()
         if row is None:
             raise HTTPException(403,"Current identity epoch required")
@@ -43,7 +57,7 @@ def make_identity_read_router(engine, trust, *, lab_mutations=False):
             WHERE user_id=:user AND organization_id=:org AND active=true
               AND valid_from<=CURRENT_TIMESTAMP AND valid_until>CURRENT_TIMESTAMP
               AND scope IN ('INVITE','ACTIVATE','REVOKE')"""+
-            (" FOR SHARE" if c.dialect.name=="postgresql" else "")),
+            (" FOR SHARE" if c.dialect.name=="postgresql" and not snapshot_lab else "")),
             {"user":principal.user_id,"org":principal.organization_id}).first()
         if row is None:
             raise HTTPException(403,"Current administration authority required")
@@ -70,6 +84,7 @@ def make_identity_read_router(engine, trust, *, lab_mutations=False):
     def list_requests(token=Depends(claims)):
         try:
             with engine.begin() as c:
+                begin_read(c)
                 validate_reader(c,token)
                 rows=c.execute(text(scoped_query()),{"user":token["sub"],"org":token["org"]}).mappings()
                 return {"requests":[dict(r) for r in rows],"mutation_enabled":lab_mutations}
@@ -80,6 +95,7 @@ def make_identity_read_router(engine, trust, *, lab_mutations=False):
     def read_receipt(request_id: str, token=Depends(claims)):
         try:
             with engine.begin() as c:
+                begin_read(c)
                 validate_reader(c,token)
                 params={"user":token["sub"],"org":token["org"],"id":request_id}
                 if c.execute(text(scoped_query(True)),params).first() is None:
