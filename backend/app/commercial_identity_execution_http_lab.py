@@ -20,7 +20,7 @@ class ExecutionBody(BaseModel):
     model_config=ConfigDict(extra="forbid")
     request_digest:str=Field(pattern="^[0-9a-f]{64}$")
 
-def make_execution_router(engine,trust):
+def make_execution_router(engine,trust,*,enrollment_lab=False):
     from .db import RUNTIME
     if not (RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test"
             and engine.dialect.name=="postgresql" and engine.url.database==DATABASE
@@ -46,8 +46,9 @@ def make_execution_router(engine,trust):
                 identity=tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())
                 if identity!=(DATABASE,ROLE,ROLE):
                     raise HTTPException(503,"Execution unavailable")
-                epoch=c.execute(text("""SELECT aranya_canonical_identity_probe.execute_http(
-                    :id,:actor,:org,:epoch,:exp,:digest)"""),
+                routine=("aranya_canonical_identity_probe.execute_enrollment_http" if enrollment_lab
+                         else "aranya_canonical_identity_probe.execute_http")
+                epoch=c.execute(text(f"SELECT {routine}(:id,:actor,:org,:epoch,:exp,:digest)"),
                     {"id":request_id,"actor":token["sub"],"org":token["org"],"epoch":token["epoch"],
                      "exp":token["exp"],"digest":body.request_digest}).scalar_one()
             return {"state":"EXECUTED","next_epoch":epoch,"production_authorized":False}
