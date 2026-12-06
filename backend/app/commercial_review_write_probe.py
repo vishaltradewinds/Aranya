@@ -282,6 +282,10 @@ def run(owner):
                 else:
                     denied(c,{**params,"digest":"0"*64},"23514");checks+=1
                     denied(c,{**params,"note":" "},"23514");checks+=1
+        from .commercial_epoch_writer_probe import qualify as qualify_epoch
+        epoch_checks=qualify_epoch(owner,engines[REVIEWER],ddl=DDL,fn=FN,definer=DEFINER,
+            role=REVIEWER,actor="commercial-native-reviewer",signature="p_outcome text,p_digest text,p_note text",
+            mutation="    INSERT INTO public.commercial_outcome_reviews",args=":outcome,:digest,:note",params=params,expected="DOCUMENTED")
         # Revocation and non-anchor registry substitution must invalidate a
         # previously assembled packet. Restore fixture state in finally.
         mutations=(
@@ -340,7 +344,7 @@ def run(owner):
             require(scalar(c,"SELECT state FROM public.work_tasks WHERE id=:id",{"id":packet["task_id"]})=="EVIDENCE_PENDING","Review exceeded authority")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:id",{"id":packet["task_id"]})==0,"Unexpected payable record")
             checks+=4
-        return {"restricted_review_write_checks":checks,"direct_reviewer_writer_logins":2,
+        return {"epoch_bound_write_checks":epoch_checks,"restricted_review_write_checks":checks,"direct_reviewer_writer_logins":2,
                 "concurrent_receipt_results":sorted(results),"trusted_owner_packet_assembly":True,
                 "owner_side_definer":False,"dedicated_nologin_definer":True,"definer_catalog_and_denial_checks":definer_checks,"review_api_mediated":False,"production_authorized":False}
     finally:

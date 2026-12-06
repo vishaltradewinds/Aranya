@@ -243,6 +243,10 @@ def run(owner):
             require(state(task)=="OPEN","Rolled-back transition persisted")
             checks+=1
 
+        from .commercial_epoch_writer_probe import qualify as qualify_epoch
+        epoch_checks=qualify_epoch(owner,engines[roles[0]],ddl=DDL,fn=FUNCTION,definer=DEFINER,
+            role=roles[0],actor=ACTORS[roles[0]][0],signature="p_task text,p_target text",
+            mutation="    UPDATE public.work_tasks SET state=p_target",args=":task,:target",params={"task":tasks[roles[0]],"target":"ACCEPTED"},expected="ACCEPTED")
         # Revoke between transactions on the same direct connection.
         role=roles[0];actor,org=ACTORS[role];task=tasks[role]
         with engines[role].connect() as c:
@@ -287,7 +291,7 @@ def run(owner):
             denied(c,task,"COMPLETED","23514");checks+=3
         require(state(task)=="EVIDENCE_PENDING","Final bounded state mismatch")
         checks+=1
-        return {"restricted_commercial_write_checks":checks,"direct_writer_logins":2,
+        return {"epoch_bound_write_checks":epoch_checks,"restricted_commercial_write_checks":checks,"direct_writer_logins":2,
                 "concurrent_transition_results":sorted(results),"same_connection_revocation":True,
                 "owner_side_definer":False,"dedicated_nologin_definer":True,"definer_catalog_and_denial_checks":definer_checks,
                 "api_runtime_mediated":False,

@@ -271,6 +271,10 @@ def run(owner):
                     denied(c,{**params,"digest":"0"*64},"23514");checks+=1
                     denied(c,{**params,"digest":None},"23514");checks+=1
                     denied(c,{**params,"note":"x"*1001},"23514");checks+=1
+        from .commercial_epoch_writer_probe import qualify as qualify_epoch
+        epoch_checks=qualify_epoch(owner,engines[RECIPIENT],ddl=DDL,fn=FN,definer=DEFINER,
+            role=RECIPIENT,actor="commercial-native-receiver",signature="p_handover text,p_digest text,p_note text",
+            mutation="    INSERT INTO public.commercial_handover_acknowledgements",args=":handover,:digest,:note",params=params,expected="ACCEPTED")
         mutations=(
             ("UPDATE public.users SET active=:v WHERE id=:id","commercial-native-owner",False,True,"42501"),
             ("UPDATE public.users SET active=:v WHERE id=:id","commercial-native-receiver",False,True,"42501"),
@@ -332,7 +336,7 @@ def run(owner):
             require(scalar(c,"SELECT notes FROM public.handovers WHERE id=:id",{"id":packet["id"]})=="original terms","Original terms changed")
             require(scalar(c,"SELECT count(*) FROM public.settlements WHERE task_id=:id",{"id":packet["task"]})==0,"Unexpected settlement")
             checks+=4
-        return {"restricted_handover_write_checks":checks,"definer_catalog_and_denial_checks":definer_checks,
+        return {"epoch_bound_write_checks":epoch_checks,"restricted_handover_write_checks":checks,"definer_catalog_and_denial_checks":definer_checks,
                 "direct_recipient_logins":2,"concurrent_receipt_results":sorted(results),
                 "trusted_canonical_packet_assembly":True,"handover_api_mediated":False,"production_authorized":False}
     finally:
