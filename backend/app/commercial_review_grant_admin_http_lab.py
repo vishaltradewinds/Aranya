@@ -28,6 +28,7 @@ APPROVE=SCHEMA+".approve_grant_request"
 ACTOR=SCHEMA+".assert_grant_actor"
 SNAPSHOT=SCHEMA+".grant_admin_snapshot"
 EXECUTE=SCHEMA+".execute_authenticated_grant"
+LIST=SCHEMA+".list_governed_grants"
 bearer=HTTPBearer(auto_error=False)
 
 class RequestBody(BaseModel):
@@ -135,12 +136,49 @@ def install(c,password):
           PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,q.task_id,q.action,q.authority_ref);
           RETURN {FN}(p_id);
         END $execute$""")
+    c.exec_driver_sql(f"""CREATE FUNCTION {LIST}(p_actor text,p_org text,p_epoch bigint,p_exp bigint)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $list$
+        DECLARE result jsonb;
+        BEGIN
+          IF session_user<>'{ROLE}' OR p_exp<=extract(epoch FROM clock_timestamp())
+            OR NOT ((p_actor='{A}' AND p_org='{ORG}') OR (p_actor='{B}' AND p_org='{BORG}'))
+            THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          PERFORM u.id FROM public.users u JOIN public.organizations o ON o.id=u.organization_id
+            JOIN public.commercial_identity_epochs e ON e.user_id=u.id
+            WHERE u.id=p_actor AND u.organization_id=p_org AND u.active AND u.role='ADMIN'
+              AND o.org_type='COMMERCIAL' AND e.epoch=p_epoch FOR SHARE OF u,o,e;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          SELECT coalesce(jsonb_agg(to_jsonb(z) ORDER BY z.created_at DESC,z.id),'[]'::jsonb) INTO result FROM (
+            SELECT q.id,q.task_id,q.reviewer_id,q.action,q.authority_ref,q.expected_version,
+              q.expected_grant_digest,q.request_digest,q.created_at,q.expires_at,
+              CASE WHEN r.request_id IS NOT NULL THEN 'EXECUTED'
+                   WHEN q.expires_at<=clock_timestamp() THEN 'EXPIRED'
+                   WHEN a.request_id IS NOT NULL THEN 'APPROVED' ELSE 'PENDING' END AS state,
+              CASE WHEN r.request_id IS NOT NULL THEN jsonb_build_object(
+                'request_id',r.request_id,'request_digest',r.request_digest,
+                'before_version',r.before_version,'before_digest',r.before_digest,
+                'after_version',r.after_version,'after_digest',r.after_digest,'executed_at',r.executed_at)
+                ELSE NULL END AS receipt
+            FROM {REQ} q LEFT JOIN {APP} a ON a.request_id=q.id AND a.request_digest=q.request_digest
+              LEFT JOIN {REC} r ON r.request_id=q.id AND r.request_digest=q.request_digest
+            WHERE q.task_id IN ('{NEW}','{FIRST}') AND q.reviewer_id='{R}'
+              AND q.task_org='{ORG}' AND q.reviewer_org='{BORG}'
+              AND (q.task_org=p_org OR q.reviewer_org=p_org)
+              AND EXISTS (SELECT 1 FROM {AUTH} g WHERE g.actor_id=p_actor AND g.organization_id=p_org
+                AND g.task_id=q.task_id AND g.action=q.action AND g.authority_ref=q.authority_ref
+                AND g.active AND g.valid_from<=clock_timestamp() AND g.valid_until>clock_timestamp())
+            ORDER BY q.created_at DESC,q.id LIMIT 100
+          ) z;
+          IF p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          RETURN jsonb_build_object('access_profile','REVIEW_GRANT_READ_LAB','production_authorized',false,
+            'mutation_enabled',false,'session_expires',p_exp,'requests',result);
+        END $list$""")
     for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text,text"),(SNAPSHOT,"text,text"),
                    (CREATE,"text,text,text,bigint,bigint,text,text,text,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
-                   (EXECUTE,"text,text,text,bigint,bigint,text")):
+                   (EXECUTE,"text,text,text,bigint,bigint,text"),(LIST,"text,text,bigint,bigint")):
         c.exec_driver_sql(f"ALTER FUNCTION {fn}({sig}) OWNER TO {OWNER}")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
-        if fn in (CREATE,APPROVE):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
+        if fn in (CREATE,APPROVE,LIST):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
         if fn==EXECUTE:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {EXEC}")
 
 def make_router(engine,trust,executor):
@@ -167,6 +205,9 @@ def make_router(engine,trust,executor):
             print("Grant administration SQLSTATE="+str(getattr(exc.orig,"sqlstate",None)),flush=True)
             raise HTTPException(503,"Administration unavailable") from None
         except SQLAlchemyError:raise HTTPException(503,"Administration unavailable") from None
+    @router.get("/requests")
+    def list_requests(t=Depends(claims)):
+        return run(f"SELECT {LIST}(:actor,:org,:epoch,:exp)",t,{})
     @router.post("/requests",status_code=201)
     def create(body:RequestBody,t=Depends(claims)):
         rid=uuid4().hex
@@ -212,6 +253,20 @@ def qualify(admin,executor):
                 resp=client.post(path,json=payload,headers=headers or {})
                 require(resp.status_code==expected,"Grant administration HTTP mismatch: "+str(resp.status_code));checks+=1
                 return resp.json()
+            def read(headers,expected=200):
+                nonlocal checks
+                resp=client.get(url,headers=headers)
+                require(resp.status_code==expected,"Grant list HTTP mismatch: "+str(resp.status_code));checks+=1
+                if expected==200:
+                    result=resp.json()
+                    require(result["access_profile"]=="REVIEW_GRANT_READ_LAB" and result["mutation_enabled"] is False
+                        and result["production_authorized"] is False and len(result["requests"])<=100,"Unsafe dashboard projection")
+                    return result["requests"]
+            read({},401)
+            read(header(A,ORG,1),403)
+            read(header(A,"foreign"),403)
+            require(all(x["task_id"] in (NEW,FIRST) for x in read(ha)),"Foreign task exposed")
+            read(hb)
             post(url,body,401)
             post(url,body,403,header(A,ORG,1))
             post(url,body,403,hb)
@@ -243,6 +298,16 @@ def qualify(admin,executor):
             post(rp+"/approval",rd,201,hb)
             require(post(rp+"/execute",rd,200,ha)["version"]==2,"First grant revocation failed")
             post(rp+"/execute",rd,403,ha)
+            for credentials in (ha,hb):
+                rows=read(credentials)
+                result=next(x for x in rows if x["id"]==revoked["id"])
+                require(result["state"]=="EXECUTED" and result["receipt"]["after_version"]==2
+                    and result["receipt"]["request_digest"]==result["request_digest"],"Dashboard receipt mismatch")
+            with admin.begin() as c:
+                c.execute(text(f"UPDATE {AUTH} SET active=false WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
+            require(all(x["task_id"]!=FIRST for x in read(hb)),"Revoked authority exposed records");checks+=1
+            with admin.begin() as c:
+                c.execute(text(f"UPDATE {AUTH} SET active=true WHERE actor_id=:a AND task_id=:t"),{"a":B,"t":FIRST})
         with admin.connect() as c:
             require(scalar(c,f"SELECT version FROM {VER} WHERE task_id=:t AND reviewer_id=:r",{"t":NEW,"r":R})==7,"Version not committed");checks+=1
             require(scalar(c,f"SELECT count(*) FROM {REC} WHERE request_id=:id",{"id":rid})==1,"Receipt missing");checks+=1

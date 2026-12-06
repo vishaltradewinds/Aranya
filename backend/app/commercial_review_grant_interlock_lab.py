@@ -171,6 +171,11 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
             require(tuple(c.execute(text(f"SELECT task_id,reviewer_id,request_id,grant_version,grant_digest FROM {LINK} WHERE outcome_id=:o"),{"o":OUTCOME}).one())==(TASK,R,"review-reissue",5,reviewed.digest()),"Review did not retain exact grant version");checks+=1
             for sql in (f"UPDATE {LINK} SET grant_version=6",f"DELETE FROM {LINK}",f"TRUNCATE {LINK}"):
                 expect_sqlstate(c,sql,"23514");checks+=1
-        for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'","TRUNCATE public.commercial_outcome_reviews"):
+        for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'"):
             expect_sqlstate(c,sql,"23514");checks+=1
+        if canonical:
+            expect_sqlstate(c,"TRUNCATE public.commercial_outcome_reviews","0A000");checks+=1
+            expect_sqlstate(c,f"TRUNCATE public.commercial_outcome_reviews,{LINK}","23514");checks+=1
+        else:
+            expect_sqlstate(c,"TRUNCATE public.commercial_outcome_reviews","23514");checks+=1
     return checks
