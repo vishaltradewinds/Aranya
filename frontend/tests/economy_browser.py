@@ -333,6 +333,35 @@ with engine.connect() as c:
 """,task,outcome,handover,claim_digest,packet_digest,json.dumps(items))
     require(json.loads(result) is True,"Multi-object committed manifest mismatch")
 
+def lose_committed_response(page,path,trigger):
+    """Forward exactly one real mutation, verify its success, drop only the browser response."""
+    committed=[]
+    pattern=API+path
+    def intercept(route):
+        if route.request.method!="POST":
+            route.continue_()
+            return
+        response=route.fetch(max_retries=0,max_redirects=0)
+        committed.append((response.status,response.json()))
+        route.abort("failed")
+    page.route(pattern,intercept)
+    try:
+        trigger()
+        expect(page.get_by_text("Unconfirmed write. Only recovery of the affected task",exact=False)).to_be_visible()
+        require(len(committed)==1 and committed[0][0]==201,"Lost-response fixture not committed exactly once")
+        return committed[0][1]
+    finally:
+        page.unroute(pattern,intercept)
+
+def evidence_count(task):
+    result=lab_python(GUARD+"""
+import sys,json
+with engine.connect() as c:
+    identity(c)
+    print(json.dumps(c.execute(text("SELECT count(*) FROM commercial_task_evidence WHERE task_id=:t"),{'t':sys.argv[1]}).scalar_one()))
+""",task)
+    return json.loads(result)
+
 def main():
     auth=tokens()
     checks=0
@@ -704,6 +733,51 @@ def main():
             multi_committed(mt,mo,mh,md,mp,items);checks+=4
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page);checks+=1
+            stage="lost committed upload response"
+            connect(page,auth["owner"])
+            find_journey(page,journey)
+            page.get_by_label("Task title").fill("Synthetic uncertain write recovery")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks" and r.request.method=="POST") as event:
+                page.get_by_role("button",name="Create photo-evidence task",exact=True).click()
+            require(event.value.status==201,"Recovery task creation failed")
+            ut=event.value.json()["id"]
+            page.get_by_role("button",name="Accept work",exact=True).click()
+            page.get_by_role("button",name="Start work",exact=True).click()
+            page.get_by_label("Task photo",exact=True).set_input_files({"name":"uncertain.png","mimeType":"image/png","buffer":PHOTO})
+            lost=lose_committed_response(page,"/api/v1/work/tasks/"+ut+"/evidence?evidence_type=PHOTO",
+                lambda:page.get_by_role("button",name="Upload to this task",exact=True).click())
+            ue=lost["id"]
+            require(lost["task_id"]==ut and evidence_count(ut)==1,"Lost response did not preserve one committed object")
+            expect(page.get_by_role("button",name="Upload to this task",exact=True)).to_be_disabled()
+            expect(page.get_by_text("Stored evidence: "+ue,exact=False)).to_have_count(0);checks+=3
+            stage="unrelated task recovery cannot clear hold"
+            find_task(page,task)
+            recover_task(page,task)
+            expect(page.get_by_text("Unconfirmed write. Only recovery of the affected task",exact=False)).to_be_visible()
+            expect(page.get_by_label("Evidence type",exact=True)).to_be_disabled();checks+=2
+            stage="affected task recovery"
+            find_task(page,ut)
+            recovered=recover_task(page,ut)
+            require(recovered["evidence"]==[{"id":ue,"task_id":ut,"evidence_type":"PHOTO","content_hash":sha,
+                "size_bytes":len(PHOTO),"storage_status":"DB_STORED"}],"Uncertain evidence recovery mismatch")
+            expect(page.get_by_text("Unconfirmed write. Only recovery of the affected task",exact=False)).to_have_count(0)
+            expect(page.get_by_label("Include "+ue,exact=True)).not_to_be_checked()
+            page.get_by_label("Include "+ue,exact=True).check()
+            page.get_by_label("Outcome claim note").fill("Recovered committed photo")
+            expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_be_enabled()
+            require(evidence_count(ut)==1,"Recovery duplicated the original evidence");checks+=4
+            stage="lost committed outcome response"
+            lost_claim=lose_committed_response(page,"/api/v1/work/tasks/"+ut+"/outcomes",
+                lambda:page.get_by_role("button",name="Submit outcome claim",exact=True).click())
+            expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_be_disabled()
+            recovered=recover_task(page,ut)
+            require(recovered["outcome"]=={"id":lost_claim["id"],"task_id":ut,"state":"CLAIMED",
+                "manifest_digest":lost_claim["manifest_digest"]},"Committed outcome recovery mismatch")
+            expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_have_count(0)
+            expect(page.get_by_text("Unconfirmed write. Only recovery of the affected task",exact=False)).to_have_count(0)
+            require(evidence_count(ut)==1,"Outcome recovery duplicated evidence");checks+=4
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page);checks+=1
         except Exception:
             # Do not propagate Playwright diagnostics that may include form values.
             raise RuntimeError("Economy browser qualification failed at "+stage) from None
@@ -715,7 +789,8 @@ def main():
         "handover_browser_receipt":True,"handover_sender_revocation":True,
         "owner_discovery_and_recovery":True,"review_assignment_discovery":True,"incoming_handover_discovery":True,
         "multi_object_evidence":True,"required_type_coverage":True,"bounded_eight_object_inventory":True,
-        "multi_object_review_and_handover":True,"production_sign_in":False,"production_authorized":False},sort_keys=True))
+        "multi_object_review_and_handover":True,"lost_committed_upload_recovery":True,
+        "lost_committed_outcome_recovery":True,"unrelated_task_hold_preserved":True,"production_sign_in":False,"production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
     main()
