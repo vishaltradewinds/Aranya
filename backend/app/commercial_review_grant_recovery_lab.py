@@ -62,15 +62,8 @@ def prepare(admin):
                 table=sa.Table(name,target_metadata,autoload_with=c,schema="public")
                 if records[name]:c.execute(table.insert(),records[name])
             m=candidate_metadata();tables=candidate_tables(m)
-            m.create_all(c,tables=tables,checkfirst=False)
-            for table in tables:c.exec_driver_sql(f"REVOKE ALL ON public.{table.name} FROM PUBLIC")
-            for suffix in IMMUTABLE:
-                table=PREFIX+suffix;fn="public.guard_"+table
-                c.exec_driver_sql(f"""CREATE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$
-                    BEGIN RAISE EXCEPTION 'Protected grant decision' USING ERRCODE='23514'; END $guard$""")
-                c.exec_driver_sql(f"CREATE TRIGGER protect_row BEFORE UPDATE OR DELETE ON public.{table} FOR EACH ROW EXECUTE FUNCTION {fn}()")
-                c.exec_driver_sql(f"CREATE TRIGGER protect_truncate BEFORE TRUNCATE ON public.{table} FOR EACH STATEMENT EXECUTE FUNCTION {fn}()")
-                c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}() FROM PUBLIC")
+            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0030_commercial_review_grants","Recovery revision mismatch")
+            require(all(scalar(c,"SELECT count(*) FROM public."+t.name)==0 for t in tables),"Unexpected migration bootstrap")
             def insert(name,values):c.execute(m.tables[PREFIX+name].insert(),values)
             for i,row in enumerate(authorities):
                 insert("authorities",dict(id="recovery-authority-"+str(i),actor_id=row["actor"],organization_id=row["org"],

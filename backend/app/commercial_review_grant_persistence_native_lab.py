@@ -1,7 +1,7 @@
 """PostgreSQL qualification of uninstalled canonical grant persistence.
 
 Disposable canonical DB only. Existing grant rows are never changed by this
-probe; temporary canonical-named tables are created empty and removed.
+probe; migration-managed canonical tables remain empty.
 This is schema/guard qualification, not a deployed migration or executor.
 """
 from datetime import datetime,timezone,timedelta
@@ -39,19 +39,8 @@ def qualify(admin,executor,reviewer):
         require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
         original=grants(c);historical=history(c)
         require(len(original)>0 and len(historical)>0,"Populated fixture required")
-        check(all(not inspect(c).has_table(t.name,schema="public") for t in tables),"Candidate already installed")
-        m.create_all(c,tables=tables,checkfirst=False)
-        check(len(tables)==5 and all(inspect(c).has_table(t.name,schema="public") for t in tables),"Candidate installation failed")
-        for t in tables:
-            c.exec_driver_sql(f"REVOKE ALL ON public.{t.name} FROM PUBLIC")
-        for suffix in IMMUTABLE:
-            table=PREFIX+suffix
-            fn="public.guard_"+table
-            c.exec_driver_sql(f"""CREATE FUNCTION {fn}() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $guard$
-                BEGIN RAISE EXCEPTION 'Protected grant decision' USING ERRCODE='23514'; END $guard$""")
-            c.exec_driver_sql(f"CREATE TRIGGER protect_row BEFORE UPDATE OR DELETE ON public.{table} FOR EACH ROW EXECUTE FUNCTION {fn}()")
-            c.exec_driver_sql(f"CREATE TRIGGER protect_truncate BEFORE TRUNCATE ON public.{table} FOR EACH STATEMENT EXECUTE FUNCTION {fn}()")
-            c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}() FROM PUBLIC")
+        check(scalar(c,"SELECT version_num FROM public.alembic_version")=="0030_commercial_review_grants","Wrong migrated revision")
+        check(len(tables)==5 and all(inspect(c).has_table(t.name,schema="public") for t in tables),"Migrated tables missing")
         check(all(scalar(c,"SELECT count(*) FROM public."+t.name)==0 for t in tables),"Implicit authority or version")
         check(grants(c)==original and history(c)==historical,"Installation changed legacy records")
     try:
@@ -112,8 +101,5 @@ def qualify(admin,executor,reviewer):
         return checks
     finally:
         with admin.begin() as c:
-            m.drop_all(c,tables=tables,checkfirst=False)
-            for suffix in IMMUTABLE:
-                c.exec_driver_sql(f"DROP FUNCTION public.guard_{PREFIX+suffix}()")
-            require(grants(c)==original and history(c)==historical,"Cleanup changed canonical records")
-            require(all(not inspect(c).has_table(t.name,schema="public") for t in tables),"Candidate tables leaked")
+            require(grants(c)==original and history(c)==historical,"Qualification changed canonical records")
+            require(all(scalar(c,"SELECT count(*) FROM public."+t.name)==0 for t in tables),"Candidate records leaked")

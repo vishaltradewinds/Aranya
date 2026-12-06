@@ -3,7 +3,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateTable
-from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects import postgresql,sqlite
 from app.commercial_review_grant_persistence_candidate import candidate_metadata,candidate_tables,PREFIX
 
 @pytest.fixture
@@ -88,3 +88,15 @@ def test_no_version_without_canonical_grant(db):
 def test_legacy_grant_remains_unversioned(db):
     db[0].exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','r')")
     assert db[0].exec_driver_sql("SELECT count(*) FROM commercial_review_grant_versions").scalar_one()==0
+
+@pytest.mark.parametrize("dialect",[sqlite.dialect(),postgresql.dialect()])
+def test_frozen_migration_orm_and_candidate_parity(dialect):
+    from importlib.util import spec_from_file_location,module_from_spec
+    from pathlib import Path
+    from app.db import Base
+    spec=spec_from_file_location("grant_migration",Path(__file__).resolve().parents[1]/"alembic"/"versions"/"0030_commercial_review_grants.py")
+    mod=module_from_spec(spec);spec.loader.exec_module(mod)
+    def ddl(t):
+        return sorted(x.strip().rstrip(",") for x in str(CreateTable(t).compile(dialect=dialect)).splitlines() if x.strip())
+    for t in candidate_tables(candidate_metadata()):
+        assert ddl(t)==ddl(mod.grant_metadata().tables[t.name])==ddl(Base.metadata.tables[t.name])
