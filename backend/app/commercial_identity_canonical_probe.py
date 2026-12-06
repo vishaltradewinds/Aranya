@@ -1,10 +1,19 @@
-"""Rollback-only qualification of canonical 0029 lifecycle execution.
+"""Disposable canonical 0029 lifecycle execution qualification.
 
-Synthetic authority and a non-login routine owner. No production routine,
-actual executor login, enrollment, API mount or grant is installed.
+Rollback-only role probe and isolated direct-login database. Synthetic authority
+only; no production routine, enrollment, API mount or grant is installed.
 """
 import json
-from sqlalchemy import text
+from pathlib import Path
+from secrets import token_hex
+from threading import Barrier
+from concurrent.futures import ThreadPoolExecutor
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text,create_engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.pool import NullPool
+from .schema_readiness import check_runtime_role
 from .db_security_probe import identity, require, scalar, expect_sqlstate
 from .commercial_identity_lifecycle import Request, Action
 
@@ -14,9 +23,14 @@ EXEC="aranya_canonical_identity_exec"
 ORG="canonical-probe-org"
 A,B,T="canonical-probe-a","canonical-probe-b","canonical-probe-target"
 FN=SCHEMA+".execute_transition"
+DATABASE="aranya_canonical_identity_fixture"
 
-def setup(c):
-    identity(c)
+def setup(c, *, direct=False):
+    if direct:
+        require(tuple(c.execute(text('SELECT current_database(),current_user,session_user')).one())==(DATABASE,'aranya_lab','aranya_lab'),'Wrong disposable identity database')
+        require(160000<=int(scalar(c,'SHOW server_version_num'))<170000,'PostgreSQL 16 required')
+    else:
+        identity(c)
     require(scalar(c,"SELECT to_regnamespace(:s) IS NULL",{"s":SCHEMA}),"Probe schema exists")
     for role in (OWNER,EXEC):
         require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Probe role exists")
@@ -185,10 +199,135 @@ def run(engine):
         checks+=4
     return {"canonical_identity_execution_checks":checks,"rollback_only":True,"direct_login_qualified":False,"production_authorized":False}
 
+def run_direct(lab):
+    """Create isolated DB, migrate, commit synthetic transitions, drop database."""
+    with lab.connect() as c:
+        identity(c)
+        require(scalar(c,"SELECT count(*) FROM pg_database WHERE datname=:db",{"db":DATABASE})==0,"Fixture database exists")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e)",{"o":OWNER,"e":EXEC})==0,"Fixture roles exist")
+    created=False
+    roles_created=False
+    admin=None
+    executor=None
+    checks=0
+    try:
+        with lab.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            identity(c)
+            c.exec_driver_sql(f"CREATE DATABASE {DATABASE} TEMPLATE template0")
+        created=True
+        admin=create_engine(lab.url.set(database=DATABASE),poolclass=NullPool,hide_parameters=True)
+        pw=token_hex(32)
+        with admin.begin() as c:
+            require(scalar(c,"SELECT current_database()")==DATABASE,"Wrong fixture database")
+            c.exec_driver_sql(f"REVOKE ALL ON DATABASE {DATABASE} FROM PUBLIC")
+            c.exec_driver_sql("REVOKE ALL ON SCHEMA public FROM PUBLIC")
+            config=Config()
+            config.set_main_option("script_location",str(Path(__file__).resolve().parents[1]/"alembic"))
+            config.attributes["connection"]=c
+            command.upgrade(config,"head")
+            command.upgrade(config,"head")
+            setup(c,direct=True)
+            c.exec_driver_sql(f"ALTER ROLE {EXEC} LOGIN PASSWORD '{pw}'")
+            c.exec_driver_sql(f"GRANT CONNECT ON DATABASE {DATABASE} TO {EXEC}")
+            expires=int(scalar(c,"SELECT floor(extract(epoch FROM clock_timestamp()))::bigint"))+300
+            req=Request("canonical-probe-activate",ORG,T,A,Action.ACTIVATE,4,expires,"fixture-authority")
+            for uid in (A,B):
+                c.execute(text("""INSERT INTO public.commercial_identity_authorities
+                    (id,user_id,organization_id,authority_ref,scope,valid_from,valid_until,active)
+                    VALUES (:id,:uid,:org,'fixture-authority','ACTIVATE',now()-interval '1 hour',now()+interval '1 hour',true)"""),
+                    {"id":uid+"-activate","uid":uid,"org":ORG})
+            c.execute(text("""INSERT INTO public.commercial_identity_requests
+                (id,organization_id,initiator_id,target_id,action,expected_epoch,authority_ref,request_digest,created_at,expires_at)
+                VALUES (:id,:org,:a,:target,'ACTIVATE',4,'fixture-authority',:digest,now(),to_timestamp(:expires))"""),
+                {"id":req.request_id,"org":ORG,"a":A,"target":T,"digest":req.digest(),"expires":expires})
+            c.execute(text("""INSERT INTO public.commercial_identity_approvals
+                (request_id,approver_id,request_digest,approved_at) VALUES (:id,:b,:digest,clock_timestamp())"""),
+                {"id":req.request_id,"b":B,"digest":req.digest()})
+        roles_created=True
+        executor=create_engine(admin.url.set(username=EXEC,password=pw),poolclass=NullPool,hide_parameters=True)
+        with executor.begin() as c:
+            check_runtime_role(c)
+            require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,EXEC,EXEC),"Wrong executor login")
+            checks+=1
+            for sql in (
+                f"SET ROLE {OWNER}", "SET ROLE aranya_lab",
+                "SELECT * FROM public.users",
+                "UPDATE public.users SET active=false WHERE false",
+                "UPDATE public.commercial_identity_epochs SET epoch=0 WHERE false",
+                "UPDATE public.commercial_identity_authorities SET active=true WHERE false",
+                "INSERT INTO public.commercial_identity_approvals SELECT * FROM public.commercial_identity_approvals WHERE false",
+                "INSERT INTO public.commercial_identity_execution_receipts SELECT * FROM public.commercial_identity_execution_receipts WHERE false",
+                "DELETE FROM public.commercial_identity_requests WHERE false",
+                f"SELECT {FN}('canonical-probe-self')",
+                f"SELECT {FN}('canonical-probe-forged')",
+                f"SELECT {FN}('canonical-probe-unapproved')",
+                f"SELECT {FN}('canonical-probe-activate')",
+            ):
+                expect_sqlstate(c,sql,"42501")
+                checks+=1
+        barrier=Barrier(2,timeout=15)
+        def execute():
+            try:
+                with executor.begin() as c:
+                    c.exec_driver_sql("SET LOCAL lock_timeout='10s'")
+                    barrier.wait()
+                    require(scalar(c,f"SELECT {FN}('canonical-probe-r')")==4,"Incorrect epoch")
+                return "committed"
+            except DBAPIError as exc:
+                if getattr(exc.orig,"sqlstate",None)!="42501":
+                    raise
+                return "denied"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            tasks=[pool.submit(execute) for _ in range(2)]
+            outcomes=sorted(t.result(timeout=30) for t in tasks)
+        require(outcomes==["committed","denied"],"Canonical execution concurrency failed")
+        checks+=2
+        def state(c):
+            return tuple(c.execute(text("""SELECT u.active,e.epoch,
+                (SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=u.id)
+                FROM public.users u JOIN public.commercial_identity_epochs e ON e.user_id=u.id
+                WHERE u.id=:id"""),{"id":T}).one())
+        with admin.connect() as c:
+            require(state(c)==(False,4,1),"Revocation not atomic")
+            checks+=1
+        with executor.begin() as c:
+            expect_sqlstate(c,f"SELECT {FN}('canonical-probe-r')","42501")
+            require(scalar(c,f"SELECT {FN}('canonical-probe-activate')")==5,"Activation failed")
+            expect_sqlstate(c,f"SELECT {FN}('canonical-probe-activate')","42501")
+            checks+=3
+        with admin.connect() as c:
+            require(state(c)==(True,5,2),"Activation not atomic")
+            require(scalar(c,"SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=:id AND length(result_digest)=64",{"id":T})==2,"Receipts missing")
+            checks+=2
+    finally:
+        if executor is not None:
+            executor.dispose()
+        if admin is not None:
+            admin.dispose()
+        if created:
+            with lab.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+                identity(c)
+                c.exec_driver_sql(f"DROP DATABASE {DATABASE}")
+        if roles_created:
+            with lab.begin() as c:
+                identity(c)
+                c.exec_driver_sql(f"DROP ROLE {EXEC}")
+                c.exec_driver_sql(f"DROP ROLE {OWNER}")
+    with lab.connect() as c:
+        identity(c)
+        require(scalar(c,"SELECT count(*) FROM pg_database WHERE datname=:db",{"db":DATABASE})==0,"Fixture database leaked")
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:e)",{"o":OWNER,"e":EXEC})==0,"Fixture roles leaked")
+        require(scalar(c,"SELECT count(*) FROM public.users WHERE organization_id=:org",{"org":ORG})==0,"Source database changed")
+        checks+=3
+    return {"canonical_direct_login_checks":checks,"concurrent_commits":1,"concurrent_rejections":1,
+            "production_authorized":False,"populated_backup_restore_qualified":False}
+
+
 def main():
     from .db import engine,RUNTIME
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test" and engine.dialect.name=="postgresql","Disposable native lab required")
     print(json.dumps(run(engine),sort_keys=True))
+    print(json.dumps(run_direct(engine),sort_keys=True))
 
 if __name__=="__main__":
     main()
