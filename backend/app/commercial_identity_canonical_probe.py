@@ -300,7 +300,9 @@ def qualify_http(admin):
                 (SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=u.id)
                 FROM public.users u JOIN public.commercial_identity_epochs e ON e.user_id=u.id WHERE u.id=:id"""),{"id":T}).one())==(False,6,3),"HTTP receipt or state mismatch")
             checks+=1
-        return checks
+        from .commercial_identity_request_native_lab import qualify
+        request_checks=qualify(admin,engine,trust,headers)
+        return checks,request_checks
     finally:
         engine.dispose()
 
@@ -405,7 +407,7 @@ def run_direct(lab):
             require(state(c)==(True,5,2),"Activation not atomic")
             require(scalar(c,"SELECT count(*) FROM public.commercial_identity_execution_receipts WHERE target_id=:id AND length(result_digest)=64",{"id":T})==2,"Receipts missing")
             checks+=2
-        http_checks=qualify_http(admin)
+        http_checks,request_checks=qualify_http(admin)
     finally:
         if executor is not None:
             executor.dispose()
@@ -428,7 +430,7 @@ def run_direct(lab):
         require(scalar(c,"SELECT count(*) FROM public.users WHERE organization_id=:org",{"org":ORG})==0,"Source database changed")
         checks+=3
     return {"canonical_direct_login_checks":checks,"concurrent_commits":1,"concurrent_rejections":1,
-            "canonical_http_execution_checks":http_checks,"production_authorized":False,"populated_backup_restore_qualified":False}
+            "canonical_http_execution_checks":http_checks,"canonical_request_approval_http_checks":request_checks,"production_authorized":False,"populated_backup_restore_qualified":False}
 
 
 def main():
