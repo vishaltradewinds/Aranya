@@ -273,6 +273,66 @@ def recover_task(page,task):
     expect(page.get_by_label("Recovered task records",exact=True)).to_be_visible()
     return data
 
+def multi_upload(page,task,kind,payload):
+    page.get_by_label("Evidence type",exact=True).select_option(kind)
+    if kind=="NOTE":
+        page.get_by_label("Field observation",exact=True).fill(payload.decode("utf-8"))
+    else:
+        label={"PHOTO":"Task photo","DOCUMENT":"Task document","MEASUREMENT":"Instrument record"}[kind]
+        page.get_by_label(label,exact=True).set_input_files({"name":"synthetic."+("png" if kind=="PHOTO" else "txt"),
+            "mimeType":"image/png" if kind=="PHOTO" else "text/plain","buffer":payload})
+    with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+task+"/evidence?evidence_type="+kind and r.request.method=="POST") as event:
+        page.get_by_role("button",name="Upload to this task",exact=True).click()
+    require(event.value.status==201,"Multi-object upload denied")
+    e=event.value.json()
+    require(e["task_id"]==task and e["evidence_type"]==kind and e["size_bytes"]==len(payload)
+        and e["content_hash"]==hashlib.sha256(payload).hexdigest(),"Upload response mismatch")
+    expect(page.get_by_label("Include "+e["id"],exact=True)).to_be_checked()
+    return e["id"]
+
+def verify_multi_downloads(page,items,payloads,button,done_button):
+    for item in items:
+        row=page.get_by_text(item["type"]+" · "+item["id"]+" · "+str(item["bytes"])+" bytes · SHA-256 "+item["sha256"],exact=True).locator("..")
+        with page.expect_download() as event:
+            row.get_by_role("button",name=button,exact=True).click()
+        download=event.value
+        require(download.suggested_filename==item["id"]+".bin" and download.path().read_bytes()==payloads[item["id"]],"Multi-object download mismatch")
+        download.delete()
+        expect(row.get_by_role("button",name=done_button,exact=True)).to_be_visible()
+
+def multi_committed(task,outcome,handover,claim_digest,packet_digest,items):
+    result=lab_python(GUARD+"""
+import sys,json,hashlib
+from app.commercial_task_evidence import canonical_digest
+t,o,h,cd,pd,raw=sys.argv[1:]
+items=json.loads(raw)
+with engine.connect() as c:
+    identity(c)
+    row=c.execute(text('''SELECT m.manifest,m.manifest_digest,p.packet,p.packet_digest,
+        r.outcome_digest,r.reviewer_id,a.packet_digest AS acknowledgement_digest,a.recipient_id,
+        w.state AS task_state,wo.state AS outcome_state,ho.state AS handover_state
+        FROM commercial_outcome_manifests m JOIN work_outcomes wo ON wo.id=m.outcome_id
+        JOIN commercial_outcome_reviews r ON r.outcome_id=m.outcome_id
+        JOIN work_tasks w ON w.id=m.task_id JOIN commercial_handover_scope hs ON hs.task_id=w.id
+        JOIN commercial_handover_packets p ON p.handover_id=hs.handover_id
+        JOIN commercial_handover_acknowledgements a ON a.handover_id=p.handover_id
+        JOIN handovers ho ON ho.id=p.handover_id
+        WHERE w.id=:t AND wo.id=:o AND ho.id=:h'''),{'t':t,'o':o,'h':h}).mappings().one()
+    records=c.execute(text("SELECT evidence_id,evidence_type,content_hash,payload FROM commercial_task_evidence WHERE task_id=:t ORDER BY evidence_id"),{'t':t}).mappings().all()
+    by_id={r['evidence_id']:r for r in records}
+    valid=(len(records)==8 and row['manifest']['items']==items and row['packet']['evidence']==row['manifest']
+        and canonical_digest(row['manifest'])==row['manifest_digest']==cd
+        and canonical_digest(row['packet'])==row['packet_digest']==row['acknowledgement_digest']==pd
+        and row['reviewer_id']=='commercial-native-reviewer' and row['recipient_id']=='commercial-native-receiver'
+        and row['task_state']=='EVIDENCE_PENDING' and row['outcome_state']=='DOCUMENTED' and row['handover_state']=='ACCEPTED'
+        and all(by_id[i['id']]['evidence_type']==i['type'] and by_id[i['id']]['content_hash']==i['sha256']
+                and hashlib.sha256(by_id[i['id']]['payload']).hexdigest()==i['sha256']
+                and len(by_id[i['id']]['payload'])==i['bytes'] for i in items)
+        and c.execute(text("SELECT count(*) FROM settlements WHERE task_id=:t"),{'t':t}).scalar_one()==0)
+    print(json.dumps(valid))
+""",task,outcome,handover,claim_digest,packet_digest,json.dumps(items))
+    require(json.loads(result) is True,"Multi-object committed manifest mismatch")
+
 def main():
     auth=tokens()
     checks=0
@@ -547,6 +607,103 @@ def main():
             finally:set_owner_active(True)
             page.get_by_role("button",name="Disconnect and clear workspace").click()
             disconnected(page);checks+=1
+            stage="multi-object required types"
+            connect(page,auth["owner"])
+            find_journey(page,journey)
+            requirements=page.get_by_label("Required evidence types",exact=True)
+            for kind in ("DOCUMENT","NOTE","MEASUREMENT"):
+                requirements.get_by_role("checkbox",name=kind,exact=True).check()
+            page.get_by_label("Task title").fill("Synthetic four-type evidence task")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks" and r.request.method=="POST") as event:
+                page.get_by_role("button",name="Create evidence task",exact=True).click()
+            require(event.value.status==201,"Multi-object task creation failed")
+            mt=event.value.json()["id"]
+            require(set(event.value.json()["evidence_required"])=={"PHOTO","DOCUMENT","NOTE","MEASUREMENT"},"Required types mismatch")
+            page.get_by_role("button",name="Accept work",exact=True).click()
+            page.get_by_role("button",name="Start work",exact=True).click()
+            expect(page.get_by_label("Task photo",exact=True)).to_be_visible();checks+=2
+            stage="multi-object size and missing type gates"
+            page.get_by_label("Task photo",exact=True).set_input_files({"name":"oversize.png","mimeType":"image/png","buffer":b"x"*1048577})
+            expect(page.get_by_role("button",name="Upload to this task",exact=True)).to_be_disabled();checks+=1
+            payloads={}
+            kinds={}
+            for kind,payload in (("PHOTO",PHOTO),("DOCUMENT",b"Synthetic document"),
+                    ("NOTE","Synthetic field note — वन".encode("utf-8")),("MEASUREMENT",b'{"synthetic":true,"value":"2.000","unit":"kg"}')):
+                eid=multi_upload(page,mt,kind,payload)
+                payloads[eid]=payload;kinds[eid]=kind
+                if kind!="MEASUREMENT":
+                    expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_have_count(0)
+                    expect(page.get_by_role("button",name="Submit handover proposal",exact=True)).to_have_count(0)
+                checks+=1
+            for i in range(4):
+                eid=multi_upload(page,mt,"NOTE",("Additional synthetic observation "+str(i)).encode())
+                checks+=1
+            page.get_by_label("Field observation",exact=True).fill("Ninth object must not upload")
+            expect(page.get_by_role("button",name="Upload to this task",exact=True)).to_be_disabled();checks+=1
+            stage="multi-object recovery and selection"
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page)
+            connect(page,auth["owner"])
+            find_journey(page,journey);find_task(page,mt)
+            saved=recover_task(page,mt)
+            require(len(saved["evidence"])==8 and saved["outcome"] is None and saved["handover"] is None,"Recovered inventory mismatch")
+            for eid in payloads:
+                expect(page.get_by_label("Include "+eid,exact=True)).not_to_be_checked()
+                page.get_by_label("Include "+eid,exact=True).check()
+            expect(page.get_by_text("Selected 4 of 8 objects. Required evidence types covered.",exact=True)).to_be_visible()
+            measurement=next(eid for eid in kinds if kinds[eid]=="MEASUREMENT")
+            page.get_by_label("Include "+measurement,exact=True).uncheck()
+            expect(page.get_by_text("Selected 3 of 8 objects. Missing required types: MEASUREMENT",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="Submit outcome claim",exact=True)).to_have_count(0)
+            expect(page.get_by_role("button",name="Submit handover proposal",exact=True)).to_have_count(0)
+            page.get_by_label("Include "+measurement,exact=True).check();checks+=4
+            stage="exact multi-object outcome and handover manifests"
+            items=[{"id":eid,"type":kinds[eid],"sha256":hashlib.sha256(payloads[eid]).hexdigest(),"bytes":len(payloads[eid])} for eid in sorted(payloads)]
+            page.get_by_label("Outcome claim note").fill("Synthetic four-type outcome")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/work/tasks/"+mt+"/outcomes" and r.request.method=="POST") as event:
+                page.get_by_role("button",name="Submit outcome claim",exact=True).click()
+            require(event.value.status==201 and event.value.request.post_data_json["evidence_ids"]==sorted(payloads),"Exact claim selection mismatch")
+            mo=event.value.json()["id"];md=event.value.json()["manifest_digest"]
+            expect(page.get_by_text("Outcome claimed: "+mo,exact=True)).to_be_visible()
+            page.get_by_label("Handover recipient identifier").fill("commercial-native-receiver")
+            page.get_by_label("Handover quantity").fill("2")
+            page.get_by_label("Handover unit").fill("kg")
+            page.get_by_label("Handover proposal note").fill("Synthetic four-type proposal")
+            with page.expect_response(lambda r:r.url==API+"/api/v1/transactions/tasks/"+mt+"/handover" and r.request.method=="POST") as event:
+                page.get_by_role("button",name="Submit handover proposal",exact=True).click()
+            require(event.value.status==201 and event.value.request.post_data_json["evidence_ids"]==sorted(payloads),"Exact handover selection mismatch")
+            mh=event.value.json()["id"];mp=event.value.json()["packet_digest"]
+            expect(page.get_by_text("Handover proposed: "+mh,exact=True)).to_be_visible();checks+=4
+            stage="multi-object recipient inspection"
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            connect(page,auth["receiver"])
+            page.get_by_role("button",name="Receive handover",exact=True).click()
+            find_handover(page,mh,state="PENDING_ACCEPTANCE")
+            packet=inspect_handover(page,mh)
+            require(packet["packet"]["evidence"]["items"]==items and packet["packet_digest"]==mp,"Handover manifest mismatch")
+            expect(page.get_by_role("checkbox")).to_be_disabled()
+            verify_multi_downloads(page,items[:1],payloads,"Verify and download handover evidence","Download handover evidence again")
+            expect(page.get_by_role("checkbox")).to_be_disabled()
+            verify_multi_downloads(page,items[1:],payloads,"Verify and download handover evidence","Download handover evidence again")
+            confirm_handover(page)
+            page.get_by_role("button",name="Acknowledge exact handover",exact=True).click()
+            expect(page.get_by_text("Handover receipt recorded",exact=True)).to_be_visible();checks+=4
+            stage="multi-object independent reviewer inspection"
+            grant(mt,"reviewer","insert")
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            connect(page,auth["reviewer"])
+            find_review(page,mt,mo,state="CLAIMED")
+            packet=inspect_review(page,mt,mo)
+            require(packet["manifest"]["items"]==items and packet["manifest_digest"]==md,"Review manifest mismatch")
+            verify_multi_downloads(page,items[:1],payloads,"Verify bytes and download","Download again")
+            expect(page.get_by_role("checkbox")).to_be_disabled()
+            verify_multi_downloads(page,items[1:],payloads,"Verify bytes and download","Download again")
+            fill_review(page)
+            page.get_by_role("button",name="Record documentary review",exact=True).click()
+            expect(page.get_by_text("Documentary receipt recorded",exact=True)).to_be_visible()
+            multi_committed(mt,mo,mh,md,mp,items);checks+=4
+            page.get_by_role("button",name="Disconnect and clear workspace").click()
+            disconnected(page);checks+=1
         except Exception:
             # Do not propagate Playwright diagnostics that may include form values.
             raise RuntimeError("Economy browser qualification failed at "+stage) from None
@@ -557,7 +714,8 @@ def main():
         "independent_documentary_review":True,"review_grant_revocation":True,"historical_receipt_recovery":True,
         "handover_browser_receipt":True,"handover_sender_revocation":True,
         "owner_discovery_and_recovery":True,"review_assignment_discovery":True,"incoming_handover_discovery":True,
-        "production_sign_in":False,"production_authorized":False},sort_keys=True))
+        "multi_object_evidence":True,"required_type_coverage":True,"bounded_eight_object_inventory":True,
+        "multi_object_review_and_handover":True,"production_sign_in":False,"production_authorized":False},sort_keys=True))
 
 if __name__=="__main__":
     main()
