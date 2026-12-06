@@ -24,7 +24,7 @@ def lab():
     with engine.begin() as c:
         for org in ("o","foreign"):
             c.execute(text("INSERT INTO organizations VALUES (:id,:id,'COMMERCIAL',:start)"),{"id":org,"start":start})
-        for uid,org,role in (("admin","o","ADMIN"),("target","o","PRODUCER"),("other","foreign","ADMIN")):
+        for uid,org,role in (("admin","o","ADMIN"),("second","o","ADMIN"),("target","o","PRODUCER"),("other","foreign","ADMIN")):
             c.execute(text("INSERT INTO users (id,organization_id,name,role,active,created_at) VALUES (:id,:org,:id,:role,true,:start)"),
                 {"id":uid,"org":org,"role":role,"start":start})
         c.exec_driver_sql("INSERT INTO commercial_identity_epochs VALUES ('admin',3)")
@@ -40,7 +40,7 @@ def lab():
               (id,organization_id,initiator_id,target_id,action,expected_epoch,authority_ref,request_digest,created_at,expires_at)
               VALUES (:id,:org,:initiator,'target',:action,0,:ref,:d,:start,:end)"""),
               {"id":rid,"org":org,"initiator":initiator,"action":action,"ref":ref,"d":"a"*64,"start":start,"end":end})
-        c.execute(text("INSERT INTO commercial_identity_approvals VALUES ('visible','other',:d,:start)"),{"d":"a"*64,"start":start})
+        c.execute(text("INSERT INTO commercial_identity_approvals VALUES ('visible','second',:d,:start)"),{"d":"a"*64,"start":start})
         c.execute(text("INSERT INTO commercial_identity_execution_receipts VALUES ('visible','target',:d,:result,0,1,:start)"),{"d":"a"*64,"result":"b"*64,"start":start})
     key=Ed25519PrivateKey.generate()
     trust=verification_keys(key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw).hex())
@@ -80,7 +80,7 @@ def test_bad_claims(lab,change,status):
     "UPDATE users SET active=false WHERE id='admin'",
     "UPDATE commercial_identity_epochs SET epoch=4 WHERE user_id='admin'",
     "UPDATE commercial_identity_authorities SET active=false",
-    "UPDATE commercial_identity_authorities SET valid_until='2000-01-01'",
+    "UPDATE commercial_identity_authorities SET valid_from='1999-01-01',valid_until='2000-01-01'",
 ])
 def test_current_authority_rechecked(lab,sql):
     client,engine,headers=lab
