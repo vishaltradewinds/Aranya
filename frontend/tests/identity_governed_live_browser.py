@@ -13,6 +13,27 @@ def main():
         ca=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
         cb=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
         a=ca.new_page();b=cb.new_page()
+        cs=browser.new_context(viewport={"width":390,"height":844},service_workers="block")
+        stakeholder=cs.new_page()
+        stakeholder.goto("http://127.0.0.1:3000/economy")
+        login_checks=0
+        def provider_login(status):
+            nonlocal login_checks
+            with stakeholder.expect_response(lambda r:r.url.endswith("/credential/challenge") and r.request.method=="POST") as challenge:
+                stakeholder.get_by_role("button",name="Request authentication challenge").click()
+            assert challenge.value.status==201
+            nonce=challenge.value.json()["nonce"]
+            expect(stakeholder.get_by_text("Challenge: "+nonce,exact=True)).to_be_visible()
+            signed=call("from app.commercial_identity_governed_browser_lab import assertion; print(assertion("+repr(nonce)+"))").strip()
+            stakeholder.get_by_label("Signed provider assertion").fill(signed)
+            with stakeholder.expect_response(lambda r:r.url.endswith("/credential/exchange") and r.request.method=="POST") as response:
+                stakeholder.get_by_role("button",name="Exchange assertion and connect").click()
+            assert response.value.status==status;login_checks+=2
+            if status==200:
+                expect(stakeholder.get_by_text("READ-ONLY EPOCH SESSION")).to_be_visible();login_checks+=1
+                return response.value.json()["access_token"]
+            expect(stakeholder.get_by_role("status")).to_contain_text("Credential exchange denied");login_checks+=1
+            return None
         for page in (a,b):page.goto(WEB)
         def login(page,token,ok=True):
             page.get_by_label("Administration access token").fill(token)
@@ -70,6 +91,8 @@ def main():
         refresh(a);select(a,"INVITE","APPROVED");execute();checks+=1
         receipt("INVITE","Initial enrollment",0);checks+=1
         call("from app.commercial_identity_governed_browser_lab import state; state(False,0,1)");checks+=1
+        provider_login(403)
+        issued=None
         for action,old,new,active in (("ACTIVATE",0,1,True),("REVOKE",1,2,False)):
             create(action,old);checks+=1
             select(a,action,"PENDING")
@@ -78,9 +101,24 @@ def main():
             refresh(a);select(a,action,"APPROVED");execute();checks+=1
             receipt(action,str(old),new);checks+=1
             call("from app.commercial_identity_governed_browser_lab import state; state("+str(active)+","+str(new)+","+str(new+1)+")");checks+=1
+            if active:
+                issued=provider_login(200)
+                stakeholder.get_by_label("Tell ARANYA what you need").fill("Synthetic intent")
+                expect(stakeholder.get_by_role("button",name="Create journey")).to_be_disabled();login_checks+=1
+            else:
+                assert issued
+                result=stakeholder.request.get("http://127.0.0.1:8000/api/v1/ai/session",headers={"Authorization":"Bearer "+issued})
+                assert result.status==403;login_checks+=1
+                stakeholder.reload()
+                stakeholder.get_by_label("Commercial access token").fill(issued)
+                stakeholder.get_by_role("button",name="Connect",exact=True).click()
+                expect(stakeholder.get_by_role("status")).to_contain_text("Connection denied");login_checks+=1
+                provider_login(403)
         for page in (a,b):
             assert page.evaluate("!Object.values({...localStorage,...sessionStorage}).some(v=>v.includes('eyJ'))");checks+=1
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth");checks+=1
-        ca.close();cb.close();browser.close()
-    print(json.dumps({"governed_identity_live_browser_checks":checks,"intercepted_api":False,"production_authorized":False}))
+        assert stakeholder.evaluate("!Object.values({...localStorage,...sessionStorage}).some(v=>v.includes('eyJ'))");login_checks+=1
+        assert stakeholder.evaluate("document.documentElement.scrollWidth<=innerWidth");login_checks+=1
+        cs.close();ca.close();cb.close();browser.close()
+    print(json.dumps({"governed_identity_live_browser_checks":checks,"live_provider_login_checks":login_checks,"intercepted_api":False,"production_authorized":False}))
 if __name__=="__main__":main()

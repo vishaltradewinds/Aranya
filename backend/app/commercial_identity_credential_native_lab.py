@@ -28,7 +28,7 @@ SUBJECTS=SCHEMA+".credential_subjects"
 CREATE=SCHEMA+".create_credential_challenge"
 CONSUME=SCHEMA+".consume_credential_challenge"
 
-def install(c,password):
+def install(c,password,*,fixture_binding=None):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
     require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":ROLE})==0,"Issuer role exists")
     c.exec_driver_sql(f"CREATE ROLE {ROLE} LOGIN PASSWORD '{password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
@@ -43,8 +43,14 @@ def install(c,password):
     for table in (SUBJECTS,CHALLENGE):
         c.exec_driver_sql(f"REVOKE ALL ON {table} FROM PUBLIC")
         c.exec_driver_sql(f"ALTER TABLE {table} OWNER TO {OWNER}")
-    c.execute(text(f"""INSERT INTO {SUBJECTS} SELECT :subject,binding,true
-        FROM public.commercial_identity_bindings WHERE user_id=:id"""),{"subject":SUBJECT,"id":NEW})
+    if fixture_binding is None:
+        c.execute(text(f"""INSERT INTO {SUBJECTS} SELECT :subject,binding,true
+            FROM public.commercial_identity_bindings WHERE user_id=:id"""),{"subject":SUBJECT,"id":NEW})
+    else:
+        # Synthetic provider registration can precede enrollment. Consumption
+        # still requires the canonical active account, binding and proof.
+        c.execute(text(f"INSERT INTO {SUBJECTS} VALUES (:subject,:binding,true)"),
+                  {"subject":SUBJECT,"binding":fixture_binding})
     require(scalar(c,f"SELECT count(*) FROM {SUBJECTS}")==1,"Enrolled subject missing")
     # Narrow privilege for FOR SHARE on immutable binding rows. Trigger blocks writes.
     c.exec_driver_sql(f"GRANT UPDATE(bound_at) ON public.commercial_identity_bindings TO {OWNER}")
