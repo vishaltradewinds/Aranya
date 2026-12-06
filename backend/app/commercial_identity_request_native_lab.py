@@ -4,6 +4,8 @@ No public registration, main application mount, or production credential grant.
 The service login is trusted to forward verified token claims, not arbitrary HTTP body actor IDs.
 """
 from uuid import uuid4
+from typing import Literal
+from pydantic import BaseModel,ConfigDict,Field
 import jwt
 from fastapi import APIRouter,Depends,HTTPException,FastAPI
 from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
@@ -20,6 +22,15 @@ APPROVE=SCHEMA+".approve_request"
 DIGEST=SCHEMA+".lifecycle_digest"
 ACTOR=SCHEMA+".assert_actor"
 bearer=HTTPBearer(auto_error=False)
+
+class InvitationBody(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    action:Literal["INVITE"]
+    target_id:str=Field(pattern="^[a-z0-9-]{1,40}$")
+    target_role:Literal["PRODUCER","FPO","AGGREGATOR","PROCESSOR","BUYER","TRANSPORTER","WAREHOUSE","RESEARCH"]
+    identity_binding:str=Field(pattern="^[0-9a-f]{64}$")
+    authority_ref:str=Field(pattern="^[a-z0-9-]{1,256}$")
+
 
 def install(c):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong disposable database")
@@ -103,7 +114,7 @@ def install(c):
         if exposed:
             c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({signature}) TO {HTTP_ROLE}")
 
-def make_router(engine,trust):
+def make_router(engine,trust,*,enrollment_lab=False):
     from .db import RUNTIME
     if not (RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test" and
             engine.dialect.name=="postgresql" and engine.url.database==DATABASE and engine.url.username==HTTP_ROLE):
@@ -132,8 +143,14 @@ def make_router(engine,trust):
         except SQLAlchemyError:
             raise HTTPException(503,"Administration unavailable") from None
     @router.post("/requests",status_code=201)
-    def create(body:RequestBody,token=Depends(claims)):
+    def create(body:RequestBody|InvitationBody,token=Depends(claims)):
         rid=uuid4().hex
+        if isinstance(body,InvitationBody):
+            if not enrollment_lab:
+                raise HTTPException(403,"Invitation creation not qualified")
+            digest=run(f"SELECT {SCHEMA}.create_invitation(:id,:actor,:org,:epoch,:exp,:target,:role,:binding,:ref)",token,
+                       {"id":rid,"target":body.target_id,"role":body.target_role,"binding":body.identity_binding,"ref":body.authority_ref})
+            return {"id":rid,"request_digest":digest,"state":"PENDING","production_authorized":False}
         digest=run(f"SELECT {CREATE}(:id,:actor,:org,:epoch,:exp,:target,:action,:expected,:ref)",token,
                    {"id":rid,"target":body.target_id,"action":body.action,"expected":body.expected_epoch,"ref":body.authority_ref})
         return {"id":rid,"request_digest":digest,"state":"PENDING","production_authorized":False}
@@ -141,7 +158,8 @@ def make_router(engine,trust):
     def approve(request_id:str,body:ApprovalBody,token=Depends(claims)):
         if not 1<=len(request_id)<=40:
             raise HTTPException(403,"Administration denied")
-        run(f"SELECT {APPROVE}(:id,:actor,:org,:epoch,:exp,:digest)",token,{"id":request_id,"digest":body.request_digest})
+        routine=SCHEMA+".approve_governed_request" if enrollment_lab else APPROVE
+        run(f"SELECT {routine}(:id,:actor,:org,:epoch,:exp,:digest)",token,{"id":request_id,"digest":body.request_digest})
         return {"id":request_id,"state":"APPROVED","production_authorized":False}
     return router
 

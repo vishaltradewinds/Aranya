@@ -46,7 +46,7 @@ def make_execution_router(engine,trust,*,enrollment_lab=False):
                 identity=tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())
                 if identity!=(DATABASE,ROLE,ROLE):
                     raise HTTPException(503,"Execution unavailable")
-                routine=("aranya_canonical_identity_probe.execute_enrollment_http" if enrollment_lab
+                routine=("aranya_canonical_identity_probe.execute_governed_request" if enrollment_lab
                          else "aranya_canonical_identity_probe.execute_http")
                 epoch=c.execute(text(f"SELECT {routine}(:id,:actor,:org,:epoch,:exp,:digest)"),
                     {"id":request_id,"actor":token["sub"],"org":token["org"],"epoch":token["epoch"],
