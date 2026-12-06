@@ -4,6 +4,8 @@ Pre-authorized synthetic fixtures only. No production grants, migration,
 issuer or live endpoint. Direct LOGIN probe commits only synthetic fixtures.
 """
 import json
+import jwt
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from secrets import token_hex
@@ -19,6 +21,7 @@ ROLE = "aranya_probe_identity_exec"
 ORG = "identity-probe-org"
 A, B, TARGET = "identity-probe-a", "identity-probe-b", "identity-probe-target"
 FN = SCHEMA + ".execute_transition"
+SESSION_FN = SCHEMA + ".session_current"
 
 
 def setup(c):
@@ -37,7 +40,7 @@ def setup(c):
         id text PRIMARY KEY, org text NOT NULL, target text NOT NULL,
         initiator text NOT NULL, approver text NOT NULL, ref text NOT NULL,
         digest text NOT NULL, approval_digest text NOT NULL, expected integer NOT NULL,
-        expires bigint NOT NULL, consumed boolean NOT NULL DEFAULT false,
+        expires bigint NOT NULL, action text NOT NULL DEFAULT 'REVOKE' CHECK(action IN ('REVOKE','ACTIVATE')), consumed boolean NOT NULL DEFAULT false,
         CHECK (initiator<>approver AND initiator<>target AND approver<>target))""")
     c.exec_driver_sql(f"""CREATE TABLE {SCHEMA}.receipts (
         id text PRIMARY KEY, digest text NOT NULL, target text NOT NULL,
@@ -51,6 +54,11 @@ def setup(c):
         (id,org,target,initiator,approver,ref,digest,approval_digest,expected,expires)
         VALUES ('r',:org,:target,:a,:b,'fixture-authority',:digest,:digest,3,:expires)"""),
         {"org": ORG, "target": TARGET, "a": A, "b": B, "digest": request.digest(), "expires": expires})
+    activation = Request("activate", ORG, TARGET, A, Action.ACTIVATE, 4, expires, "fixture-authority")
+    c.execute(text(f"""INSERT INTO {SCHEMA}.requests
+        (id,org,target,initiator,approver,ref,digest,approval_digest,expected,expires,action)
+        VALUES ('activate',:org,:target,:a,:b,'fixture-authority',:digest,:digest,4,:expires,'ACTIVATE')"""),
+        {"org": ORG, "target": TARGET, "a": A, "b": B, "digest": activation.digest(), "expires": expires})
     c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_id text) RETURNS integer
         LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
         DECLARE q record; n integer;
@@ -72,7 +80,7 @@ def setup(c):
           IF n<>2 THEN RAISE EXCEPTION 'Invalid authority' USING ERRCODE='42501'; END IF;
           UPDATE {SCHEMA}.versions SET version=version+1 WHERE user_id=q.target AND version=q.expected;
           IF NOT FOUND THEN RAISE EXCEPTION 'Stale version' USING ERRCODE='42501'; END IF;
-          UPDATE public.users SET active=false WHERE id=q.target AND organization_id=q.org AND active
+          UPDATE public.users SET active=(q.action='ACTIVATE') WHERE id=q.target AND organization_id=q.org AND active=(q.action='REVOKE')
             AND role IN ('PRODUCER','FPO','AGGREGATOR','PROCESSOR','BUYER','TRANSPORTER','WAREHOUSE','COMPLIANCE','RESEARCH');
           IF NOT FOUND THEN RAISE EXCEPTION 'Invalid target' USING ERRCODE='42501'; END IF;
           UPDATE {SCHEMA}.requests SET consumed=true WHERE id=p_id;
@@ -82,6 +90,18 @@ def setup(c):
     c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}(text) FROM PUBLIC")
     c.exec_driver_sql(f"GRANT USAGE ON SCHEMA {SCHEMA}, public TO {ROLE}")
     c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}(text) TO {ROLE}")
+    # Lab-only verification of trusted signed claims, restricted to this target.
+    c.exec_driver_sql(f"""CREATE FUNCTION {SESSION_FN}(p_id text,p_org text,p_role text,p_epoch integer)
+        RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $
+        SELECT EXISTS(SELECT 1 FROM public.users u
+          JOIN public.organizations o ON o.id=u.organization_id
+          JOIN {SCHEMA}.versions v ON v.user_id=u.id
+          WHERE u.id=p_id AND u.id='{TARGET}' AND u.organization_id=p_org
+            AND u.organization_id='{ORG}' AND u.role=p_role AND u.active
+            AND o.org_type<>'FOREST_DEPARTMENT' AND v.version=p_epoch)
+        $""")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {SESSION_FN}(text,text,text,integer) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {SESSION_FN}(text,text,text,integer) TO {ROLE}")
 
 
 
@@ -200,6 +220,34 @@ def run_direct(owner):
             ):
                 expect_sqlstate(c,stmt,"42501")
                 checks += 1
+        # Synthetic signing key, separate from existing application credentials.
+        signing_key = token_hex(32)
+        def token(epoch, **overrides):
+            claims = {"sub":TARGET,"org":ORG,"role":"PRODUCER","epoch":epoch,
+                      "iss":"aranya-identity-lab","aud":"aranya-identity-lab-api",
+                      "exp":int(time.time())+120}
+            claims.update(overrides)
+            return jwt.encode(claims,signing_key,algorithm="HS256")
+        def accepted(encoded):
+            try:
+                claims = jwt.decode(encoded, signing_key, algorithms=["HS256"],
+                    issuer="aranya-identity-lab", audience="aranya-identity-lab-api",
+                    options={"require":["sub","org","role","epoch","iss","aud","exp"]})
+            except jwt.InvalidTokenError:
+                return False
+            if (type(claims["epoch"]) is not int or not 0 <= claims["epoch"] <= 2147483647
+                or any(not isinstance(claims[k],str) for k in ("sub","org","role"))):
+                return False
+            with restricted.connect() as c:
+                return scalar(c,f"SELECT {SESSION_FN}(:id,:org,:role,:epoch)",
+                    {"id":claims["sub"],"org":claims["org"],"role":claims["role"],"epoch":claims["epoch"]})
+        old = token(3)
+        require(accepted(old),"Initial token rejected")
+        session_checks = 1
+        for invalid in (token(2),token(4),token(True),token(3,org="foreign"),
+                        token(3,role="ADMIN"),token(3,aud="foreign"),token(3,exp=1)):
+            require(not accepted(invalid),"Invalid token accepted")
+            session_checks += 1
         barrier = Barrier(2,timeout=10)
 
         def execute():
@@ -231,6 +279,18 @@ def run_direct(owner):
         with restricted.begin() as c:
             expect_sqlstate(c,f"SELECT {FN}('r')","42501")
             checks += 1
+        require(not accepted(old),"Revoked old token accepted")
+        require(not accepted(token(4)),"Inactive account token accepted")
+        session_checks += 2
+        with restricted.begin() as c:
+            require(scalar(c,f"SELECT {FN}('activate')")==5,"Activation failed")
+        require(not accepted(old),"Old token resurrected")
+        require(not accepted(token(4)),"Revocation epoch token resurrected")
+        require(accepted(token(5)),"New active epoch token rejected")
+        session_checks += 3
+        with owner.connect() as c:
+            require(scalar(c,f"SELECT count(*) FROM {SCHEMA}.receipts")==2,"Activation receipt missing")
+            session_checks += 1
     finally:
         if restricted is not None:
             restricted.dispose()
@@ -250,7 +310,8 @@ def run_direct(owner):
         checks += 3
     return {"direct_identity_login_checks":checks,"concurrent_commits":1,
             "concurrent_rejections":1,"production_authorized":False,
-            "durable_session_revocation_qualified":False}
+            "lab_session_epoch_checks":session_checks,
+            "production_session_revocation_qualified":False}
 
 
 def main():
