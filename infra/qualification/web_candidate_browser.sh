@@ -5,6 +5,7 @@ test -n "$RUNNER_TEMP"
 test -d qualification
 work=$(mktemp -d "$RUNNER_TEMP/aranya-patched-browser.XXXXXX")
 cid=''
+grant_cid=''
 export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 32)
 export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
 echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
@@ -31,6 +32,10 @@ compose=(docker compose -f compose.lab.yml -f "$work/override.yml")
 cleanup() {
     rc=$?
     trap - EXIT
+    if [ -n "$grant_cid" ]; then
+        docker stop -t 15 "$grant_cid" >/dev/null 2>&1 || rc=1
+        docker rm -f "$grant_cid" >/dev/null 2>&1 || rc=1
+    fi
     if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || rc=1; fi
     "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
     rm -rf "$work"
@@ -141,6 +146,38 @@ if [ -n "$api_expected" ]; then
     if [ "$ARANYA_PAIR_WOLFI" = 2 ]; then
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-paired-image-identities.txt
         echo 'WOLFI_FULL_DEPARTMENT_GATEWAY_DOSSIER_ACCEPTANCE_PASSED (synthetic; separate TestClient fixture)'
+        # Reuse the exact scanned API and web artifacts for real grant service
+        # HTTP and Chromium; no pip installation or image rebuild.
+        "${compose[@]}" run --rm --no-deps api python -c 'import importlib.util; assert importlib.util.find_spec("httpx") is None; import app.commercial_review_grant_interlock_lab; import app.commercial_review_grant_browser_lab'
+        "${compose[@]}" stop api
+        for mode in read governed; do
+            args=()
+            test "$mode" = read || args=(--governed)
+            "${compose[@]}" run -d --no-deps --service-ports --name aranya-reviewer-grant-browser api python -m app.commercial_review_grant_browser_lab "${args[@]}"
+            grant_cid=aranya-reviewer-grant-browser
+            test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+            test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$grant_cid")" = true
+            ready=0
+            for i in $(seq 1 60); do
+                if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null; then ready=1; break; fi
+                sleep 2
+            done
+            test "$ready" = 1
+            if [ "$mode" = read ]; then
+                "$work/browser/bin/python" frontend/tests/reviewer_grant_live_browser.py | tee qualification/full-grant-history-browser.json
+            else
+                "$work/browser/bin/python" frontend/tests/reviewer_grant_governed_browser.py | tee qualification/full-grant-governed-browser.json
+            fi
+            test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+            test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+            docker stop -t 15 "$grant_cid" >/dev/null
+            test "$(docker inspect --format '{{.State.ExitCode}}' "$grant_cid")" = 0
+            docker rm "$grant_cid" >/dev/null
+            grant_cid=''
+            test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database WHERE datname='aranya_canonical_identity_fixture'")" = 0
+        done
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-grant-paired-image-identities.txt
+        echo 'WOLFI_POPULATED_HISTORY_GOVERNED_GRANT_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
         echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'

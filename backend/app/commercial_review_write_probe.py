@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from secrets import token_hex
 import json
-import httpx
 from sqlalchemy import create_engine,text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
@@ -99,6 +98,7 @@ $$
 """
 
 def prepare(owner):
+    import httpx  # HTTP fixture only; reusable SQL has no test-client dependency.
     from .db import SessionLocal,WorkTaskRecord,WorkOutcomeRecord,CommercialJourneyScope
     from .commercial_task_evidence import load_review_manifest
     token=issue_token(Principal("commercial-native-owner","commercial-native-a",Role.PRODUCER),expires_minutes=5)

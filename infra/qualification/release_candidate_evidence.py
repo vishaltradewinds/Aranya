@@ -29,7 +29,7 @@ def verify(root, commit, api, web):
     for name in ("native-image.txt","native-mqtt-image.txt"):
         require(read(name).strip()==api,"Native image mismatch: "+name)
     require(read("paired-web/web-openssl-browser-image.txt").strip()==web,"Browser image mismatch")
-    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt"):
+    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt"):
         require(read(name).split()==["api",api,"web",web],"Paired image mismatch: "+name)
     for name,os_type,image in (("scan.json","wolfi",api),("paired-web/web-openssl-audit.json","debian",web)):
         scan=document(name)
@@ -48,6 +48,12 @@ def verify(root, commit, api, web):
                  "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                  "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
         read(name)
+    history=document("paired-web/full-grant-history-browser.json")
+    governed=document("paired-web/full-grant-governed-browser.json")
+    for report,key in ((history,"reviewer_grant_live_browser_read_checks"),(governed,"governed_reviewer_grant_live_browser_checks")):
+        require(type(report.get(key)) is int and report[key]>=26,"Insufficient grant browser acceptance")
+        require(report.get("intercepted_api") is False and report.get("production_authorized") is False,"Unsafe grant evidence")
+    require(governed.get("actual_browser_posts")==6,"Governed grant browser mutation count mismatch")
     hashes={}
     for p in sorted(root.rglob("*")):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
@@ -56,6 +62,7 @@ def verify(root, commit, api, web):
     return {"schema":"aranya.runtime-candidate-evidence.v1","source_commit":commit,
             "api_image_id":api,"web_image_id":web,"artifact_evidence_sha256":hashes,
             "qualification_scope":"synthetic_targeted_and_paired",
+            "exact_paired_grant_browser_qualified":True,
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}
