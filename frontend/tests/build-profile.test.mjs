@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { inspectBuildProfile, enforceBuildProfile } from "../scripts/build-profile.mjs";
 
 const lab={ARANYA_WEB_PROFILE:"lab"};
@@ -21,3 +22,14 @@ test("managed credential lab denied",()=>assert.throws(()=>inspectBuildProfile({
 test("managed combined or missing domain denied",()=>{for(const domain of ["combined_lab","",undefined])assert.throws(()=>inspectBuildProfile({...staging,ARANYA_WEB_DOMAIN:domain}));});
 test("managed staging valid configuration remains HOLD",()=>{assert.equal(inspectBuildProfile(staging).buildAuthorized,false);assert.throws(()=>enforceBuildProfile(staging),/HOLD/);});
 test("managed production valid configuration remains HOLD",()=>{const p={...staging,ARANYA_WEB_PROFILE:"production",ARANYA_WEB_DOMAIN:"economy"};assert.equal(inspectBuildProfile(p).productionAuthorized,false);assert.throws(()=>enforceBuildProfile(p),/HOLD/);});
+
+test("lab Docker context includes only the explicit build guard inputs",()=>{
+  const ignore=readFileSync(new URL("../.dockerignore",import.meta.url),"utf8").split(/\r?\n/);
+  const docker=readFileSync(new URL("../Dockerfile.lab",import.meta.url),"utf8");
+  for(const name of ["next.config.mjs","scripts/","scripts/build-profile.mjs","scripts/check-build-profile.mjs"])
+    assert.ok(ignore.includes("!"+name),name+" absent from context");
+  assert.ok(!ignore.includes("!scripts/**"));
+  assert.ok(ignore.includes("**/.env*")&&ignore.includes("**/*.pem")&&ignore.includes("**/*.key"));
+  assert.match(docker,/^COPY next\.config\.mjs \.\/next\.config\.mjs$/m);
+  assert.match(docker,/^COPY scripts\/build-profile\.mjs scripts\/check-build-profile\.mjs \.\/scripts\/$/m);
+});

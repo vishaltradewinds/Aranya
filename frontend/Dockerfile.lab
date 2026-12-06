@@ -5,7 +5,8 @@ RUN npm ci --no-audit --no-fund
 COPY app ./app
 COPY public ./public
 COPY tsconfig.json ./tsconfig.json
-COPY scripts ./scripts
+COPY next.config.mjs ./next.config.mjs
+COPY scripts/build-profile.mjs scripts/check-build-profile.mjs ./scripts/
 ENV ARANYA_WEB_PROFILE=lab
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NEXT_PUBLIC_ARANYA_API_URL=http://127.0.0.1:8000
