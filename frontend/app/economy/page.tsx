@@ -514,7 +514,7 @@ export default function EconomyHome(){
   }
   return <main className="aranya-shell" data-economy-session={session?"connected":"disconnected"}><section className="aranya-world">
     <div className="topline"><span>ARANYA</span><span className="status">Pilot workspace · production HOLD</span></div>
-    <div className="welcome"><p className="kicker">ARANYA / NATURE-BASED ECONOMY</p><a className="domain-back" href="/">All ARANYA workspaces</a><h1>Jungle se baat karo.</h1><p>Apni baat apne tareeke se batao. Real work, evidence and authorized decisions.</p></div>
+    <div className="welcome"><p className="kicker">ARANYA / NATURE-BASED ECONOMY</p><a className="domain-back" href="/">All ARANYA workspaces</a><p><a className="domain-back" href="/economy/administration">Stakeholder administration (qualification)</a></p><h1>Jungle se baat karo.</h1><p>Apni baat apne tareeke se batao. Real work, evidence and authorized decisions.</p></div>
     {session?<>{session.identity.role==="COMPLIANCE"?<DocumentaryWorkspace session={session} disconnect={disconnect}/>:<>
       <div className="walk-panel" aria-label="Commercial workspace selection">
         <div className="walk-actions"><button aria-pressed={mode==="work"} onClick={()=>setMode("work")}>Work and proposals</button><button aria-pressed={mode==="handover"} onClick={()=>setMode("handover")}>Receive handover</button></div>
