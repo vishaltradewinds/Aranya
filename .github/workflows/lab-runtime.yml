@@ -97,7 +97,8 @@ jobs:
           "$RUNNER_TEMP/aranya-browser/bin/python" -m pip install playwright==1.51.0
           "$RUNNER_TEMP/aranya-browser/bin/python" -m playwright install --with-deps chromium
       - name: Native browser departmental workflow acceptance
-        run: "$RUNNER_TEMP/aranya-browser/bin/python frontend/tests/forest_browser.py"
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_browser.py
       - name: Restricted ASU numeric telemetry acceptance
         run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
       - name: Restricted atomic observation lifecycle acceptance
@@ -166,7 +167,8 @@ jobs:
       - name: Canonical identity executor rollback and direct-login qualification
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
       - name: Native Chromium identity administration read-only contract (intercepted API)
-        run: "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
       - name: Native Chromium real PostgreSQL identity administration read journey
         run: |
           docker compose -f compose.lab.yml stop api

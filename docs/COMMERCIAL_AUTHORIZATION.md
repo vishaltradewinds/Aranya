@@ -244,3 +244,8 @@ Verified df2537b native 47637671681: 23 + 22 + 14 + 18 identity checks. Integrat
 ## PC-02.8B.22B — exact-head qualification gate reconciliation
 
 At dacb8ce, CI 47641240326 passed 1516 backend tests (3 warnings) and the frontend build. Exact-head native PR runs were not returned for 8cd0f2c, fede21f or dacb8ce. The PR changed-file inventory was 346 paths; path-filter evaluation is a possible cause, not established by the run inventory. Remove the isolated-runtime PR path filter so native qualification applies to each PR head. Wolfi job 146055055341 demonstrably checked revision 0028 after replay reached 0029; align its strict assertion to 0029 without weakening any vulnerability gate. Do not mark the browser or canonical request/approval journey qualified until native evidence exists. Keep dashboard writes disabled; production HOLD. No new repo, branch, merge or deployment.
+
+
+## PC-02.8B.22C — workflow registration failure
+
+Exact head 6d73a7b has a failed push-event workflow registration 47641550318 named .github/workflows/lab-runtime.yml, with zero jobs. Inspection found the invalid YAML scalar `run: ".../python" frontend/tests/identity_admin_browser.py` introduced with the read-only dashboard candidate. Use a block scalar for that command and normalize the forest browser command. Add a mandatory ordinary CI syntax check using the existing pinned PyYAML dependency, without installing additional packages. This is YAML parsing and basic shape validation, not complete GitHub workflow schema validation. Keep the exact-head native run mandatory; do not treat prior CI or the configuration fix as native acceptance. Production HOLD.

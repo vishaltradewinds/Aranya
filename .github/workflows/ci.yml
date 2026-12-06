@@ -29,6 +29,22 @@ jobs:
             pytest==8.4.2 httpx==0.29.0 httpcore==1.0.9 certifi==2026.11.20 \
             iniconfig==2.3.1 pluggy==1.7.0 pygments==2.21.0
           "$py" -m pip check
+      - name: Validate all workflow YAML and run-step scalar types
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          workflows = sorted(Path("../.github/workflows").glob("*.yml")) + sorted(Path("../.github/workflows").glob("*.yaml"))
+          assert workflows, "No workflows found"
+          for path in workflows:
+              workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+              assert isinstance(workflow, dict) and "on" in workflow and isinstance(workflow.get("jobs"), dict), path.name
+              for job in workflow["jobs"].values():
+                  for step in job.get("steps", []):
+                      if "run" in step:
+                          assert isinstance(step["run"], str) and step["run"].strip(), path.name
+          print(f"Parsed {len(workflows)} workflow definitions")
+          PY
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest
