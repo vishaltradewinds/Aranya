@@ -167,6 +167,8 @@ jobs:
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/economy_browser.py
       - name: Read-only commercial identity and administrator readiness
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_readiness
+      - name: Rollback-only native restricted commercial identity execution
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
