@@ -46,8 +46,14 @@ class CandidateEvidence(unittest.TestCase):
                       "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",
                       "commercial_mediated_handover_probe","commercial_challenge_probe","commercial_source_event_probe",
                       "commercial_source_authority_probe","commercial_source_attested_probe","commercial_source_governance_probe",
-                      "commercial_epoch_application_probe"):
+                      "commercial_epoch_application_probe","commercial_identity_native_probe","commercial_identity_canonical_probe"):
             self.put("paired-web/commercial-fixture-"+probe+".txt","fixture evidence")
+        self.put("paired-web/full-commercial-grant-recovery.txt","Canonical linkage recovery: 17 manifests matched; fixture")
+        self.put("paired-web/full-epoch-mutation-fixture-browser.json",json.dumps({"epoch_scoped_live_browser_checks":34,"intercepted_api":False,"production_authorized":False}))
+        self.put("paired-web/full-epoch-mutation-fixture-identities.txt","fixture sha256:"+"e"*64+"\nweb "+self.web)
+        self.put("paired-web/full-epoch-mutation-fixture-server.txt","\n".join(json.dumps({"epoch_browser_mutation":op,
+            "persistent_state_verified":True,"unscoped_object_unchanged":True,"receipt_immutable":op!="transition","production_authorized":False})
+            for op in ("transition","review","handover")))
     def put(self,name,content):
         p=self.root/name
         p.parent.mkdir(parents=True,exist_ok=True)
@@ -106,4 +112,15 @@ class CandidateEvidence(unittest.TestCase):
         report=json.loads((self.root/path).read_text())
         report["lost_committed_upload_recovery"]=False
         self.put(path,json.dumps(report))
+        with self.assertRaises(ValueError):self.check()
+
+    def test_mutation_fixture_cannot_claim_exact_api(self):
+        self.put("paired-web/full-epoch-mutation-fixture-identities.txt","fixture "+self.api+"\nweb "+self.web)
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_mutation_persistence(self):
+        path="paired-web/full-epoch-mutation-fixture-server.txt"
+        self.put(path,"\n".join((self.root/path).read_text().splitlines()[:2]))
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_populated_recovery(self):
+        self.put("paired-web/full-commercial-grant-recovery.txt","empty fixture")
         with self.assertRaises(ValueError):self.check()

@@ -266,6 +266,10 @@ if [ -n "$api_expected" ]; then
         done
         "$work/browser/bin/python" frontend/tests/economy_browser.py | tee qualification/full-commercial-browser.json
         "${compose[@]}" exec -T api python -m app.commercial_identity_readiness | tee qualification/full-commercial-identity-readiness.json
+        for probe in commercial_identity_native_probe commercial_identity_canonical_probe; do
+            commercial_fixture_probe "$probe" | tee "qualification/commercial-fixture-$probe.txt"
+        done
+        "${compose[@]}" exec -T db sh -s < infra/postgres/reviewer_grant_recovery_acceptance.sh | tee qualification/full-commercial-grant-recovery.txt
         commercial_fixture_probe commercial_epoch_application_probe | tee qualification/commercial-fixture-commercial_epoch_application_probe.txt
         test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
         test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
@@ -295,6 +299,32 @@ if [ -n "$api_expected" ]; then
         test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_identity_epochs WHERE user_id IN ('commercial-native-owner','commercial-native-foreign')")" = 0
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-commercial-paired-image-identities.txt
         echo 'WOLFI_COMMERCIAL_AND_EPOCH_READ_BROWSER_ACCEPTANCE_PASSED (synthetic; separate test fixtures; no release authority)'
+        # Epoch mutation preparation and TestClient rollback tests require
+        # httpx. Keep their HTTP server in a separately identified fixture.
+        # Only the frontend remains the exact scanned runtime in this stage.
+        fixture_id=$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)
+        test "$fixture_id" != "$api_expected"
+        test "$fixture_id" != "$candidate"
+        grant_cid=aranya-epoch-mutation-browser
+        docker run -d --name "$grant_cid" --network "${COMPOSE_PROJECT_NAME}_default" --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:8000:8000 -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python "$fixture_id" -m app.commercial_epoch_mutation_browser_lab
+        test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$fixture_id"
+        test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$grant_cid")" = true
+        "$work/browser/bin/python" frontend/tests/epoch_mutation_live_browser.py | tee qualification/full-epoch-mutation-fixture-browser.json
+        exit_code=$(timeout 360 docker wait "$grant_cid")
+        test "$exit_code" = 0
+        docker logs "$grant_cid" > qualification/full-epoch-mutation-fixture-server.txt 2>&1
+        test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$fixture_id"
+        test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+        docker rm "$grant_cid" >/dev/null
+        grant_cid=''
+        test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_identity_epochs WHERE user_id IN ('commercial-native-owner','commercial-native-foreign','commercial-native-reviewer','commercial-native-receiver')")" = 0
+        printf 'fixture %s\nweb %s\n' "$fixture_id" "$candidate" > qualification/full-epoch-mutation-fixture-identities.txt
+        echo 'WOLFI_EXACT_WEB_EPOCH_MUTATION_FIXTURE_ACCEPTANCE_PASSED (separate API fixture; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
         echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'

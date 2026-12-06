@@ -80,8 +80,31 @@ def verify(root, commit, api, web):
                   "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",
                   "commercial_mediated_handover_probe","commercial_challenge_probe","commercial_source_event_probe",
                   "commercial_source_authority_probe","commercial_source_attested_probe","commercial_source_governance_probe",
-                  "commercial_epoch_application_probe"):
+                  "commercial_epoch_application_probe","commercial_identity_native_probe","commercial_identity_canonical_probe"):
         read("paired-web/commercial-fixture-"+probe+".txt")
+    require("Canonical linkage recovery: 17 manifests matched;" in read("paired-web/full-commercial-grant-recovery.txt"),"Missing populated linkage recovery")
+    mutation=document("paired-web/full-epoch-mutation-fixture-browser.json")
+    require(type(mutation.get("epoch_scoped_live_browser_checks")) is int and mutation["epoch_scoped_live_browser_checks"]>=34
+            and mutation.get("intercepted_api") is False and mutation.get("production_authorized") is False,"Invalid scoped mutation browser evidence")
+    pair=read("paired-web/full-epoch-mutation-fixture-identities.txt").split()
+    require(len(pair)==4 and pair[0]=="fixture" and ID.fullmatch(pair[1]) and pair[1] not in (api,web)
+            and pair[2:]==["web",web],"Mutation fixture identity mismatch")
+    mutation_records={}
+    for line in read("paired-web/full-epoch-mutation-fixture-server.txt").splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            report=json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        operation=report.get("epoch_browser_mutation")
+        if operation is not None:
+            require(operation not in mutation_records and operation in ("transition","review","handover"),"Unexpected mutation receipt")
+            require(report.get("persistent_state_verified") is True and report.get("unscoped_object_unchanged") is True
+                    and report.get("receipt_immutable") is (operation!="transition") and report.get("production_authorized") is False,
+                    "Invalid mutation persistence evidence")
+            mutation_records[operation]=report
+    require(set(mutation_records)=={"transition","review","handover"},"Incomplete mutation persistence evidence")
     hashes={}
     for p in sorted(root.rglob("*")):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
@@ -94,6 +117,7 @@ def verify(root, commit, api, web):
             "exact_paired_identity_browser_qualified":True,
             "exact_paired_commercial_browser_qualified":True,"exact_paired_epoch_read_browser_qualified":True,
             "commercial_secondary_http_fixture":True,"epoch_mutation_exact_image_qualified":False,
+            "epoch_mutation_separate_fixture_qualified":True,"epoch_mutation_fixture_image_id":pair[1],
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}
