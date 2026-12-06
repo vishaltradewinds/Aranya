@@ -102,4 +102,4 @@ def test_incomplete_or_expired_epoch_principal(lab,epoch,expiry):
 def test_legacy_boundary_unchanged_for_existing_lab(lab):
     _,engine,_=lab
     with engine.connect() as c:
-        assert_current_commercial_identity(c,Principal("u","o",Role.PRODUCER"))
+        assert_current_commercial_identity(c,Principal("u","o",Role.PRODUCER))
