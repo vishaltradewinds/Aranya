@@ -2,6 +2,12 @@ name: ARANYA artifact dependency qualification
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      retain_qualified_images:
+        description: 'Retain lab-only qualified container archives for 7 days (uses artifact storage)'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -707,6 +713,34 @@ jobs:
         run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
       - name: Exact paired departmental, dossier and gateway workflow acceptance
         run: ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+      - name: Record checkout provenance and packaging boundaries
+        env:
+          ARANYA_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          ARANYA_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          root=Path("wolfi-qualification")
+          checkout=git("rev-parse","HEAD")
+          assert (root/"source-commit.txt").read_text().strip()==checkout
+          parents=git("show","-s","--format=%P","HEAD").split()
+          head=os.environ["ARANYA_PR_HEAD"]
+          base=os.environ["ARANYA_PR_BASE"]
+          if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
+              assert parents==[base,head], "Unexpected PR checkout parents"
+          else:
+              assert checkout==head, "Unexpected dispatch checkout"
+          report=dict(checkout=checkout,tree=git("rev-parse","HEAD^{tree}"),parents=parents,
+                      pr_head=head,pr_base=base,event=os.environ["GITHUB_EVENT_NAME"],
+                      run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                      platform="linux/amd64",lab_only=True,
+                      frontend_api_url="http://127.0.0.1:8000",frontend_credential_lab=True,
+                      byte_reproducibility_claimed=False,production_authorized=False)
+          (root/"checkout-provenance.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+          PY
       - name: Verify exact paired artifact evidence and generate candidate manifest
         run: |
           set -euo pipefail
@@ -714,6 +748,21 @@ jobs:
           python infra/qualification/release_candidate_evidence.py wolfi-qualification "$(git rev-parse HEAD)" \
             "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" \
             "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)"
+      - name: Package qualified lab images for explicitly requested custody
+        if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+        run: |
+          set -euo pipefail
+          mkdir -p qualified-lab-images
+          python3 infra/qualification/retain_qualified_images.py wolfi-qualification qualified-lab-images
+      - name: Upload qualified lab image custody bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-qualified-lab-images
+          path: qualified-lab-images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Bind and retain diagnostic evidence
         if: always()
         run: |
