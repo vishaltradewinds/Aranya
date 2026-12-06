@@ -66,8 +66,13 @@ def commercial_session(principal: Principal = Depends(active_commercial_principa
     body={"user_id":principal.user_id,"organization_id":principal.organization_id,
           "role":principal.role.value}
     if principal.identity_epoch is not None:
-        body.update(access_profile="EPOCH_READ_ONLY",mutation_enabled=False,
-                    session_expires=principal.session_expires)
+        from .db import RUNTIME
+        from .commercial_transition_runtime import epoch_write_capability
+        capability=epoch_write_capability(RUNTIME,principal)
+        body.update(access_profile="EPOCH_SCOPED_WRITE" if capability else "EPOCH_READ_ONLY",
+                    mutation_enabled=bool(capability),session_expires=principal.session_expires)
+        if capability:
+            body["mutation_scope"]=capability
     return JSONResponse(body,headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 

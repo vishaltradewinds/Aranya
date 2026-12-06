@@ -9,8 +9,16 @@ const paths = [
   { key: "connect", icon: "🤝", title: "Mujhe judna hai", text: "People or networks" },
 ] as const
 type Intent = typeof paths[number]["key"]
-type Identity = {user_id:string;organization_id:string;role:string;access_profile?:"EPOCH_READ_ONLY";mutation_enabled?:false;session_expires?:number}
+type Operation="transition"|"review"|"handover"
+type MutationScope={operation:Operation;object_id:string}
+type Identity = {user_id:string;organization_id:string;role:string;access_profile?:"EPOCH_READ_ONLY"|"EPOCH_SCOPED_WRITE";mutation_enabled?:boolean;session_expires?:number;mutation_scope?:MutationScope}
 type Session = {token:string;identity:Identity;readOnly:boolean}
+function mayMutate(session:Session,operation:Operation,id:string){
+  return !session.readOnly||(session.identity.access_profile==="EPOCH_SCOPED_WRITE"&&
+    session.identity.mutation_enabled===true&&session.identity.mutation_scope?.operation===operation&&
+    session.identity.mutation_scope.object_id===id&&
+    (session.identity.session_expires??0)>Date.now()/1000)
+}
 type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
 type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
 const EVIDENCE_TYPES=["PHOTO","DOCUMENT","NOTE","MEASUREMENT"] as const
@@ -102,7 +110,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
   useEffect(()=>()=>pending.current?.abort(),[])
   function clear(){setPacket(null);setVerified([]);setNote("");setConfirmed(false);setReceipt(null)}
   async function perform(fn:(signal:AbortSignal)=>Promise<void>,mutation=false){
-    if(pending.current||(mutation&&session.readOnly))return
+    if(pending.current||(mutation&&!mayMutate(session,"handover",id)))return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
     try{await fn(controller.signal)}
     catch(error){
@@ -162,8 +170,8 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
       </div>)}
       {packet.state==="PENDING_ACCEPTANCE"&&<>
         <label>Handover acknowledgement note<textarea aria-label="Handover acknowledgement note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
-        <label><input type="checkbox" checked={confirmed} disabled={busy||session.readOnly||verified.length!==packet.packet.evidence.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined the exact terms and all evidence objects. I acknowledge the handover only.</label>
-        <button className="economy-action" disabled={busy||session.readOnly||!confirmed||!note.trim()||verified.length!==packet.packet.evidence.items.length} onClick={()=>void perform(async signal=>{
+        <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"handover",id)||verified.length!==packet.packet.evidence.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined the exact terms and all evidence objects. I acknowledge the handover only.</label>
+        <button className="economy-action" disabled={busy||!mayMutate(session,"handover",id)||!confirmed||!note.trim()||verified.length!==packet.packet.evidence.items.length} onClick={()=>void perform(async signal=>{
           const r=await call<{id:string;state:string;accepted_by:string;accepted_at:string}>(session.token,base+"/accept",signal,{expected_digest:packet.packet_digest,notes:note.trim()})
           if(r.id!==id||r.state!=="ACCEPTED"||r.accepted_by!==session.identity.user_id||!r.accepted_at)throw new Error("Unexpected acknowledgement")
           const digest=packet.packet_digest;clear();await recover(signal,digest)
@@ -190,7 +198,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
   useEffect(()=>()=>pending.current?.abort(),[])
   function clear(){setPacket(null);setVerified([]);setNote("");setConfirmed(false);setReceipt(null)}
   async function perform(fn:(signal:AbortSignal)=>Promise<void>,mutation=false){
-    if(pending.current||(mutation&&session.readOnly))return
+    if(pending.current||(mutation&&!mayMutate(session,"review",outcome)))return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
     try{await fn(controller.signal)}
     catch(error){
@@ -249,8 +257,8 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
       </div>)}
       {packet.state==="CLAIMED"&&<>
         <label>Documentary review note<textarea aria-label="Documentary review note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
-        <label><input type="checkbox" checked={confirmed} disabled={busy||session.readOnly||verified.length!==packet.manifest!.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined every submitted evidence object and understand this is documentary review only.</label>
-        <button className="economy-action" disabled={busy||session.readOnly||!confirmed||!note.trim()||verified.length!==packet.manifest!.items.length} onClick={()=>void perform(async signal=>{
+        <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"review",outcome)||verified.length!==packet.manifest!.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined every submitted evidence object and understand this is documentary review only.</label>
+        <button className="economy-action" disabled={busy||!mayMutate(session,"review",outcome)||!confirmed||!note.trim()||verified.length!==packet.manifest!.items.length} onClick={()=>void perform(async signal=>{
           const r=await call<{outcome_id:string;state:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean}>(session.token,base,signal,{note:note.trim(),expected_digest:packet.expected_digest})
           if(r.outcome_id!==outcome||r.state!=="DOCUMENTED"||r.outcome_digest!==packet.expected_digest||r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected review result")
           clear();await recover(signal)
@@ -306,8 +314,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const active=useRef<AbortController|null>(null)
   const voice=useRef<any>(null)
   useEffect(()=>()=>{active.current?.abort();voice.current?.abort()},[])
-  async function perform(action:(signal:AbortSignal)=>Promise<void>,mutation=false){
-    if(active.current||(mutation&&(writeHold||session.readOnly)))return
+  async function perform(action:(signal:AbortSignal)=>Promise<void>,mutation=false,transitionId?:string){
+    if(active.current||(mutation&&(writeHold||(session.readOnly&&(!transitionId||!mayMutate(session,"transition",transitionId))))))return
     const controller=new AbortController()
     active.current=controller;setBusy(true);setMessage("")
     try{await action(controller.signal)}
@@ -436,7 +444,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
           {recovered.handover&&<span>Handover: {recovered.handover.id} · {recovered.handover.state}</span>}
           <span>Recovered records are not physical verification or payment authorization.</span>
         </div>}
-        {nextState&&<button className="economy-action" disabled={busy||session.readOnly||writeHold} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
+        {nextState&&<button className="economy-action" disabled={busy||!mayMutate(session,"transition",task.id)||writeHold} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true,task.id)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
         {["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&<>
         <div aria-label="Task evidence collection">
           <p>Required: {task.evidence_required.join(", ")||"None specified"}. Up to 8 objects, 1 MiB each. Labels describe submitted material, not certification.</p>
@@ -514,9 +522,16 @@ export default function EconomyHome(){
     try{
       const identity=await call<Identity>(token.trim(),"/api/v1/ai/session",controller.signal)
       if(!identity.user_id||!identity.organization_id||!identity.role||identity.role.startsWith("FOREST_"))throw new Error("Invalid identity")
-      const readOnly=identity.access_profile==="EPOCH_READ_ONLY"&&identity.mutation_enabled===false
-      if(identity.access_profile!==undefined||identity.mutation_enabled!==undefined||identity.session_expires!==undefined){
+      const readOnly=identity.access_profile==="EPOCH_READ_ONLY"||identity.access_profile==="EPOCH_SCOPED_WRITE"
+      if(identity.access_profile!==undefined||identity.mutation_enabled!==undefined||identity.session_expires!==undefined||identity.mutation_scope!==undefined){
         if(!readOnly||!Number.isInteger(identity.session_expires)||identity.session_expires!<=Date.now()/1000||identity.session_expires!>Date.now()/1000+300)throw new Error("Invalid session capability")
+        const scope=identity.mutation_scope
+        if(identity.access_profile==="EPOCH_READ_ONLY"){
+          if(identity.mutation_enabled!==false||scope!==undefined)throw new Error("Invalid read-only capability")
+        }else{
+          const prefix=scope?.operation==="transition"?"ART":scope?.operation==="review"?"ARO":scope?.operation==="handover"?"ARH":null
+          if(identity.mutation_enabled!==true||!prefix||!scope||!validId(scope.object_id,prefix))throw new Error("Invalid mutation scope")
+        }
       }
       if(controller.signal.aborted)return
       setSession({token:token.trim(),identity,readOnly});setToken("")
@@ -527,8 +542,8 @@ export default function EconomyHome(){
     <div className="topline"><span>ARANYA</span><span className="status">Pilot workspace · production HOLD</span></div>
     <div className="welcome"><p className="kicker">ARANYA / NATURE-BASED ECONOMY</p><a className="domain-back" href="/">All ARANYA workspaces</a><p><a className="domain-back" href="/economy/administration">Stakeholder administration (qualification)</a></p><h1>Jungle se baat karo.</h1><p>Apni baat apne tareeke se batao. Real work, evidence and authorized decisions.</p></div>
     {session?<>{session.readOnly&&<section className="walk-panel" aria-label="Session capability">
-      <div className="walk-label">READ-ONLY EPOCH SESSION</div>
-      <p>Authorized records and historical receipts can be inspected. Creation, AI submission, evidence uploads, reviews and acknowledgements are disabled.</p>
+      <div className="walk-label">{session.identity.mutation_scope?"SCOPED EPOCH QUALIFICATION SESSION":"READ-ONLY EPOCH SESSION"}</div>
+      {session.identity.mutation_scope?<p>Only {session.identity.mutation_scope.operation} on {session.identity.mutation_scope.object_id} is enabled in this laboratory session. All other mutations remain disabled.</p>:<p>Authorized records and historical receipts can be inspected. Creation, AI submission, evidence uploads, reviews and acknowledgements are disabled.</p>}
       <p>Session expires at {new Date(session.identity.session_expires!*1000).toLocaleTimeString()}. Revocation clears the workspace on the next denied request.</p>
     </section>}{session.identity.role==="COMPLIANCE"?<DocumentaryWorkspace session={session} disconnect={disconnect}/>:<>
       <div className="walk-panel" aria-label="Commercial workspace selection">

@@ -56,6 +56,19 @@ EPOCH_WRITERS={
                 text("SELECT public.aranya_probe_handover_ack_epoch(:handover,:digest,:note,:epoch,:expires)")),
 }
 
+def epoch_write_capability(runtime,principal):
+    """Advertise only the explicitly bound laboratory actor and object."""
+    fixture=getattr(runtime,"commercial_epoch_write_fixture",None)
+    if not (fixture and getattr(runtime,"commercial_epoch_read_key",None)
+            and runtime.integrated_lab and runtime.environment=="test"
+            and runtime.simulation and runtime.application_domain=="combined_lab"
+            and type(principal.identity_epoch) is int and type(principal.session_expires) is int):
+        return None
+    binding=EPOCH_WRITERS.get(fixture[0])
+    if binding is None or binding[0]!=(principal.user_id,principal.organization_id,principal.role.value):
+        return None
+    return {"operation":fixture[0],"object_id":fixture[1]}
+
 def _epoch_execute(runtime,principal,operation,object_id,params,expected):
     import time
     fixture=getattr(runtime,"commercial_epoch_write_fixture",None)

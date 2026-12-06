@@ -257,3 +257,27 @@ def test_epoch_adapter_exact_binding(operation,monkeypatch):
     with pytest.raises(HTTPException) as exc:
         runtime_adapter._epoch_execute(runtime,principal,operation,"wrong",{},"expected")
     assert exc.value.status_code==503
+
+
+@pytest.mark.parametrize("operation,prefix",[("transition","ART"),("review","ARO"),("handover","ARH")])
+def test_epoch_dashboard_capability_is_actor_bound(operation,prefix):
+    from app.runtime_config import RuntimeConfig
+    from app.commercial_transition_runtime import epoch_write_capability,EPOCH_WRITERS
+    from app.ai_api import commercial_session
+    import json
+    from unittest.mock import patch
+    actor,_,_=EPOCH_WRITERS[operation]
+    object_id=prefix+"-ABCDEF123456"
+    runtime=RuntimeConfig("test","postgresql+psycopg://aranya_lab:fixture@db/aranya_lab",
+        True,False,True,"combined_lab",commercial_epoch_read_key="a"*64,
+        commercial_epoch_write_fixture=(operation,object_id,"b"*64))
+    p=Principal(actor[0],actor[1],Role(actor[2]),3,int(time.time())+120)
+    other=Principal("other",actor[1],Role(actor[2]),3,p.session_expires)
+    with patch("app.db.RUNTIME",runtime):
+        result=json.loads(commercial_session(p).body)
+        assert result["access_profile"]=="EPOCH_SCOPED_WRITE"
+        assert result["mutation_enabled"] is True
+        assert result["mutation_scope"]=={"operation":operation,"object_id":object_id}
+        assert "b"*64 not in json.dumps(result)
+        denied=json.loads(commercial_session(other).body)
+        assert denied["access_profile"]=="EPOCH_READ_ONLY" and "mutation_scope" not in denied
