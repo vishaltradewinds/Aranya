@@ -1,15 +1,7 @@
 name: ARANYA isolated runtime acceptance
 on:
+  # Always qualify the exact PR head; path filtering can omit large PR diffs.
   pull_request:
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'compose.lab.yml'
-      - 'infra/postgres/**'
-      - 'infra/qualification/**'
-      - '.github/workflows/lab-runtime.yml'
   workflow_dispatch:
 permissions:
   contents: read

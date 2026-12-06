@@ -239,3 +239,8 @@ Decision: commit this integration contract only; do not stack a schema migration
 ## PC-02.8B.13C — additive canonical persistence candidate
 
 Verified df2537b native 47637671681: 23 + 22 + 14 + 18 identity checks. Integrate frozen 0029_commercial_identity, seven corresponding ORM mappings, revision assertions, exact frozen-baseline table inventory and 56-table/56-trigger recovery inventory in one commit. Eight migration prototype tests plus two ORM DDL parity cases. No automatic authority provisioning, epoch backfill, user mutations, or routes. Structural schema constraints alone do not prove independent approval, action-specific cross-row authorization, proof validity or monotonic epochs. Populated identity recovery and production restricted executor/issuer remain outstanding. Native qualification of this exact new candidate required. Production HOLD.
+
+
+## PC-02.8B.22B — exact-head qualification gate reconciliation
+
+At dacb8ce, CI 47641240326 passed 1516 backend tests (3 warnings) and the frontend build. Exact-head native PR runs were not returned for 8cd0f2c, fede21f or dacb8ce. The PR changed-file inventory was 346 paths; path-filter evaluation is a possible cause, not established by the run inventory. Remove the isolated-runtime PR path filter so native qualification applies to each PR head. Wolfi job 146055055341 demonstrably checked revision 0028 after replay reached 0029; align its strict assertion to 0029 without weakening any vulnerability gate. Do not mark the browser or canonical request/approval journey qualified until native evidence exists. Keep dashboard writes disabled; production HOLD. No new repo, branch, merge or deployment.
