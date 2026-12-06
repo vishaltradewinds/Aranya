@@ -20,18 +20,21 @@ REC="public.commercial_review_grant_receipts"
 VER="public.commercial_review_grant_versions"
 FN=SCHEMA+".execute_canonical_review_grant"
 NEW="canonical-grant-task"
+FIRST="canonical-grant-first"
 
 def install(c):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
     require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0030_commercial_review_grants","Wrong migration")
     c.execute(text("""INSERT INTO public.work_tasks(id,journey_id,task_type,title,state,evidence_required,created_at,updated_at)
         VALUES (:t,:j,'SERVICE','Canonical grant probe','EVIDENCE_PENDING','[]',now(),now())"""),{"t":NEW,"j":J})
-    for task in (TASK,NEW):
+    c.execute(text("""INSERT INTO public.work_tasks(id,journey_id,task_type,title,state,evidence_required,created_at,updated_at)
+        VALUES (:t,:j,'SERVICE','First issuance probe','EVIDENCE_PENDING','[]',now(),now())"""),{"t":FIRST,"j":J})
+    for task in (TASK,NEW,FIRST):
         for actor,org in ((A,ORG),(B,BORG)):
             for action in ("ISSUE","REVOKE"):
                 c.execute(text(f"""INSERT INTO {AUTH}(id,actor_id,organization_id,task_id,action,authority_ref,valid_from,valid_until,active)
                     VALUES (:id,:actor,:org,:task,:action,:ref,now()-interval '1 hour',now()+interval '1 hour',true)"""),
-                    {"id":f"cg-{task==NEW}-{actor==A}-{action}","actor":actor,"org":org,"task":task,"action":action,"ref":REF})
+                    {"id":f"cg-{task}-{actor==A}-{action}","actor":actor,"org":org,"task":task,"action":action,"ref":REF})
     c.exec_driver_sql(f"GRANT SELECT ON {AUTH},{REQ},{APP},{REC},{VER} TO {OWNER}")
     # PostgreSQL row-lock privileges; the definer is not a table owner.
     c.exec_driver_sql(f"GRANT UPDATE(active) ON {AUTH} TO {OWNER}")
@@ -47,7 +50,7 @@ def install(c):
         SELECT r.*,a.approver_id,a.approved_at INTO q FROM {REQ} r JOIN {APP} a
           ON a.request_id=r.id AND a.request_digest=r.request_digest WHERE r.id=p_id;
         IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-        IF q.task_id NOT IN ('{NEW}','{TASK}') OR q.task_org<>'{ORG}' OR q.reviewer_id<>'{R}'
+        IF q.task_id NOT IN ('{NEW}','{TASK}','{FIRST}') OR q.task_org<>'{ORG}' OR q.reviewer_id<>'{R}'
           OR q.reviewer_org<>'{BORG}' OR q.initiator_id<>'{A}' OR q.approver_id<>'{B}'
           OR q.authority_ref<>'{REF}' OR q.approved_at<q.created_at OR q.approved_at>=q.expires_at
           OR q.approved_at>clock_timestamp() OR q.expires_at<=clock_timestamp()

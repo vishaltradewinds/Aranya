@@ -17,8 +17,8 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.exc import DBAPIError,SQLAlchemyError
 from .commercial_identity_token import verify,verification_keys,ISSUER,AUDIENCE
 from .department_token import KEY_ID
-from .commercial_review_grant_canonical_execution_lab import AUTH,REQ,APP,REC,VER,FN,NEW
-from .commercial_review_grant_native_lab import DATABASE,SCHEMA,OWNER,ORG,A,BORG,B,R,T,J,REF,HASH
+from .commercial_review_grant_canonical_execution_lab import AUTH,REQ,APP,REC,VER,FN,NEW,FIRST
+from .commercial_review_grant_native_lab import DATABASE,SCHEMA,OWNER,EXEC,ORG,A,BORG,B,R,T,J,REF,HASH
 from .db_security_probe import require,scalar,expect_sqlstate
 from .schema_readiness import check_runtime_role
 
@@ -26,6 +26,8 @@ ROLE="aranya_grant_admin_http"
 CREATE=SCHEMA+".create_grant_request"
 APPROVE=SCHEMA+".approve_grant_request"
 ACTOR=SCHEMA+".assert_grant_actor"
+SNAPSHOT=SCHEMA+".grant_admin_snapshot"
+EXECUTE=SCHEMA+".execute_authenticated_grant"
 bearer=HTTPBearer(auto_error=False)
 
 class RequestBody(BaseModel):
@@ -47,72 +49,105 @@ def install(c,password):
     c.execute(text("INSERT INTO public.commercial_identity_epochs VALUES (:id,2)"),{"id":B})
     c.exec_driver_sql(f"GRANT SELECT,UPDATE(epoch) ON public.commercial_identity_epochs TO {OWNER}")
     c.exec_driver_sql(f"GRANT INSERT ON {REQ},{APP} TO {OWNER}")
-    c.exec_driver_sql(f"""CREATE FUNCTION {ACTOR}(p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_action text,p_ref text)
+    c.exec_driver_sql(f"""CREATE FUNCTION {ACTOR}(p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_action text,p_ref text)
        RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $actor$
        BEGIN
-         IF session_user<>'{ROLE}' OR p_exp<=extract(epoch FROM clock_timestamp()) OR p_action NOT IN ('ISSUE','REVOKE')
+         IF session_user NOT IN ('{ROLE}','{EXEC}') OR p_task NOT IN ('{NEW}','{FIRST}') OR p_exp<=extract(epoch FROM clock_timestamp()) OR p_action NOT IN ('ISSUE','REVOKE')
            OR p_ref<>'{REF}' OR NOT ((p_actor='{A}' AND p_org='{ORG}') OR (p_actor='{B}' AND p_org='{BORG}'))
            THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          PERFORM u.id FROM public.users u JOIN public.organizations o ON o.id=u.organization_id
            JOIN public.commercial_identity_epochs e ON e.user_id=u.id
            JOIN {AUTH} g ON g.actor_id=u.id AND g.organization_id=o.id
            WHERE u.id=p_actor AND o.id=p_org AND u.active AND u.role='ADMIN' AND o.org_type='COMMERCIAL'
-             AND e.epoch=p_epoch AND g.active AND g.task_id='{NEW}' AND g.action=p_action AND g.authority_ref=p_ref
+             AND e.epoch=p_epoch AND g.active AND g.task_id=p_task AND g.action=p_action AND g.authority_ref=p_ref
              AND g.valid_from<=clock_timestamp() AND g.valid_until>clock_timestamp() FOR SHARE OF u,o,e,g;
          IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
        END $actor$""")
-    c.exec_driver_sql(f"""CREATE FUNCTION {CREATE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_reviewer text,p_action text,p_ref text)
-       RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $create$
-       DECLARE g record; v record; d text; expiry bigint; snapshot jsonb;
+    c.exec_driver_sql(f"""CREATE FUNCTION {SNAPSHOT}(p_task text,p_action text)
+       RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS $snapshot$
+       DECLARE g record; v record; present boolean; versioned boolean; state jsonb; version_number bigint; digest_value text;
        BEGIN
-         IF p_actor<>'{A}' OR p_org<>'{ORG}' OR p_task<>'{NEW}' OR p_reviewer<>'{R}'
-           OR p_id !~ '^[0-9a-f]{{32}}$' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-         PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,p_action,p_ref);
          PERFORM t.id FROM public.work_tasks t JOIN public.journeys j ON j.id=t.journey_id
            JOIN public.commercial_journey_scope s ON s.journey_id=j.id
-           WHERE t.id=p_task AND s.owner_id='{T}' AND j.stakeholder_id=s.owner_id AND s.organization_id=p_org FOR UPDATE OF t;
+           WHERE t.id=p_task AND s.owner_id='{T}' AND j.stakeholder_id=s.owner_id AND s.organization_id='{ORG}' FOR UPDATE OF t;
          IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-         SELECT * INTO g FROM public.commercial_task_review_grants WHERE task_id=p_task AND reviewer_id=p_reviewer FOR SHARE;
-         IF NOT FOUND OR g.reviewer_org_id<>'{BORG}' OR g.active=(p_action='ISSUE') THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-         SELECT * INTO v FROM {VER} WHERE task_id=p_task AND reviewer_id=p_reviewer FOR SHARE;
-         IF NOT FOUND OR v.version>=2147483647 THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-         snapshot:=jsonb_build_object('schema','aranya.review-grant.snapshot.v1','task_id',p_task,'reviewer_id',p_reviewer,
-            'reviewer_org','{BORG}','active',g.active,'authority_ref',g.authority_ref,'version',v.version,'exists',true);
-         IF {HASH}(snapshot)<>v.grant_digest OR p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+         IF p_action='ISSUE' AND NOT EXISTS(SELECT 1 FROM public.users u JOIN public.organizations o ON o.id=u.organization_id
+             WHERE u.id='{R}' AND u.active AND u.role='COMPLIANCE' AND o.id='{BORG}' AND o.org_type='COMMERCIAL')
+           THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+         SELECT * INTO g FROM public.commercial_task_review_grants WHERE task_id=p_task AND reviewer_id='{R}' FOR SHARE;
+         present:=FOUND;
+         SELECT * INTO v FROM {VER} WHERE task_id=p_task AND reviewer_id='{R}' FOR SHARE;
+         versioned:=FOUND;
+         IF present<>versioned OR (present AND (g.reviewer_org_id<>'{BORG}' OR g.active=(p_action='ISSUE')))
+            OR (NOT present AND p_action<>'ISSUE') OR (present AND v.version>=2147483647)
+           THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+         version_number:=CASE WHEN present THEN v.version ELSE 0 END;
+         state:=jsonb_build_object('schema','aranya.review-grant.snapshot.v1','task_id',p_task,'reviewer_id','{R}',
+           'reviewer_org','{BORG}','active',CASE WHEN present THEN g.active ELSE false END,
+           'authority_ref',CASE WHEN present THEN g.authority_ref ELSE '' END,'version',version_number,'exists',present);
+         digest_value:={HASH}(state);
+         IF present AND v.grant_digest<>digest_value THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+         RETURN jsonb_build_object('version',version_number,'digest',digest_value);
+       END $snapshot$""")
+    c.exec_driver_sql(f"""CREATE FUNCTION {CREATE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_task text,p_reviewer text,p_action text,p_ref text)
+       RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $create$
+       DECLARE d text; expiry bigint; snapshot jsonb;
+       BEGIN
+         IF p_actor<>'{A}' OR p_org<>'{ORG}' OR p_task NOT IN ('{NEW}','{FIRST}') OR p_reviewer<>'{R}'
+           OR p_id !~ '^[0-9a-f]{{32}}$' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+         PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,p_task,p_action,p_ref);
+         snapshot:={SNAPSHOT}(p_task,p_action);
+         IF p_exp<=extract(epoch FROM clock_timestamp()) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          expiry:=floor(extract(epoch FROM clock_timestamp()))::bigint+300;
          d:={HASH}(jsonb_build_object('schema','aranya.review-grant.lifecycle.v1','request_id',p_id,'task_id',p_task,
            'task_org',p_org,'reviewer_id',p_reviewer,'reviewer_org','{BORG}','initiator_id',p_actor,'action',p_action,
-           'expected_version',v.version,'expected_grant_digest',v.grant_digest,'authority_ref',p_ref,'expires_at',expiry));
+           'expected_version',(snapshot->>'version')::bigint,'expected_grant_digest',snapshot->>'digest','authority_ref',p_ref,'expires_at',expiry));
          INSERT INTO {REQ}(id,task_id,task_org,reviewer_id,reviewer_org,initiator_id,action,expected_version,expected_grant_digest,authority_ref,created_at,expires_at,request_digest)
-           VALUES(p_id,p_task,p_org,p_reviewer,'{BORG}',p_actor,p_action,v.version,v.grant_digest,p_ref,clock_timestamp(),to_timestamp(expiry),d);
+           VALUES(p_id,p_task,p_org,p_reviewer,'{BORG}',p_actor,p_action,(snapshot->>'version')::bigint,snapshot->>'digest',p_ref,clock_timestamp(),to_timestamp(expiry),d);
          RETURN d;
        END $create$""")
     c.exec_driver_sql(f"""CREATE FUNCTION {APPROVE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_digest text)
        RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $approve$
-       DECLARE q record;
+       DECLARE q record; snapshot jsonb;
        BEGIN
          IF p_actor<>'{B}' OR p_org<>'{BORG}' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          PERFORM pg_advisory_xact_lock(hashtextextended(p_id,9));
-         SELECT * INTO q FROM {REQ} WHERE id=p_id AND task_id='{NEW}' AND reviewer_id='{R}' AND reviewer_org=p_org;
+         SELECT * INTO q FROM {REQ} WHERE id=p_id AND task_id IN ('{NEW}','{FIRST}') AND reviewer_id='{R}' AND reviewer_org=p_org;
          IF NOT FOUND OR q.initiator_id<>'{A}' OR q.request_digest<>p_digest OR q.expires_at<=clock_timestamp()
            OR EXISTS(SELECT 1 FROM {APP} WHERE request_id=p_id) THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
-         PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,q.action,q.authority_ref);
-         IF NOT EXISTS(SELECT 1 FROM {VER} WHERE task_id=q.task_id AND reviewer_id=q.reviewer_id
-           AND version=q.expected_version AND grant_digest=q.expected_grant_digest)
+         PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,q.task_id,q.action,q.authority_ref);
+         snapshot:={SNAPSHOT}(q.task_id,q.action);
+         IF (snapshot->>'version')::bigint<>q.expected_version OR snapshot->>'digest'<>q.expected_grant_digest
+            OR p_exp<=extract(epoch FROM clock_timestamp())
            THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
          INSERT INTO {APP}(request_id,request_digest,reviewer_org,initiator_id,reviewer_id,approver_id,approved_at)
            VALUES(p_id,p_digest,p_org,q.initiator_id,q.reviewer_id,p_actor,clock_timestamp());
          RETURN true;
        END $approve$""")
-    for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text"),(CREATE,"text,text,text,bigint,bigint,text,text,text,text"),(APPROVE,"text,text,text,bigint,bigint,text")):
+    c.exec_driver_sql(f"""CREATE FUNCTION {EXECUTE}(p_id text,p_actor text,p_org text,p_epoch bigint,p_exp bigint,p_digest text)
+        RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $execute$
+        DECLARE q record;
+        BEGIN
+          IF session_user<>'{EXEC}' OR p_actor<>'{A}' OR p_org<>'{ORG}' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          SELECT * INTO q FROM {REQ} WHERE id=p_id AND initiator_id=p_actor AND task_org=p_org
+            AND task_id IN ('{NEW}','{FIRST}') AND reviewer_id='{R}' AND request_digest=p_digest;
+          IF NOT FOUND THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501'; END IF;
+          PERFORM {ACTOR}(p_actor,p_org,p_epoch,p_exp,q.task_id,q.action,q.authority_ref);
+          RETURN {FN}(p_id);
+        END $execute$""")
+    for fn,sig in ((ACTOR,"text,text,bigint,bigint,text,text,text"),(SNAPSHOT,"text,text"),
+                   (CREATE,"text,text,text,bigint,bigint,text,text,text,text"),(APPROVE,"text,text,text,bigint,bigint,text"),
+                   (EXECUTE,"text,text,text,bigint,bigint,text")):
         c.exec_driver_sql(f"ALTER FUNCTION {fn}({sig}) OWNER TO {OWNER}")
         c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}({sig}) FROM PUBLIC")
-        if fn!=ACTOR:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
+        if fn in (CREATE,APPROVE):c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {ROLE}")
+        if fn==EXECUTE:c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}({sig}) TO {EXEC}")
 
-def make_router(engine,trust):
+def make_router(engine,trust,executor):
     from .db import RUNTIME
     if not(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test" and engine.dialect.name=="postgresql"
-           and engine.url.database==DATABASE and engine.url.username==ROLE):raise RuntimeError("Disposable grant administration only")
+           and engine.url.database==DATABASE and engine.url.username==ROLE and executor.dialect.name=="postgresql"
+           and executor.url.database==DATABASE and executor.url.username==EXEC):raise RuntimeError("Disposable grant administration only")
     router=APIRouter(prefix="/api/v1/reviewer-grants")
     def claims(credentials:HTTPAuthorizationCredentials=Depends(bearer)):
         if credentials is None:raise HTTPException(401,"Authentication required")
@@ -120,10 +155,11 @@ def make_router(engine,trust):
         except (ValueError,TypeError,OverflowError,jwt.InvalidTokenError):raise HTTPException(401,"Invalid identity") from None
         if t["role"]!="ADMIN":raise HTTPException(403,"Authority denied")
         return t
-    def run(sql,t,params):
+    def run(sql,t,params,*,execution=False):
+        selected,role=(executor,EXEC) if execution else (engine,ROLE)
         try:
-            with engine.begin() as c:
-                if tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())!=(DATABASE,ROLE,ROLE):
+            with selected.begin() as c:
+                if tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())!=(DATABASE,role,role):
                     raise HTTPException(503,"Administration unavailable")
                 return c.execute(text(sql),{**params,"actor":t["sub"],"org":t["org"],"epoch":t["epoch"],"exp":t["exp"]}).scalar_one()
         except DBAPIError as exc:
@@ -142,6 +178,11 @@ def make_router(engine,trust):
         if len(rid)!=32 or any(x not in "0123456789abcdef" for x in rid):raise HTTPException(403,"Authority denied")
         run(f"SELECT {APPROVE}(:id,:actor,:org,:epoch,:exp,:digest)",t,{"id":rid,"digest":body.request_digest})
         return {"id":rid,"state":"APPROVED","production_authorized":False}
+    @router.post("/requests/{rid}/execute")
+    def execute(rid:str,body:ApprovalBody,t=Depends(claims)):
+        if len(rid)!=32 or any(x not in "0123456789abcdef" for x in rid):raise HTTPException(403,"Authority denied")
+        v=run(f"SELECT {EXECUTE}(:id,:actor,:org,:epoch,:exp,:digest)",t,{"id":rid,"digest":body.request_digest},execution=True)
+        return {"id":rid,"state":"EXECUTED","version":v,"production_authorized":False}
     return router
 
 def qualify(admin,executor):
@@ -162,7 +203,7 @@ def qualify(admin,executor):
             now=int(time.time())
             return {"Authorization":"Bearer "+jwt.encode(dict(sub=actor,org=org,role=role,epoch=epoch,iat=now,exp=now+300,iss=ISSUER,aud=AUDIENCE),key,algorithm="EdDSA",headers={"kid":KEY_ID})}
         ha,hb=header(A,ORG),header(B,BORG)
-        app=FastAPI();app.include_router(make_router(service,trust))
+        app=FastAPI();app.include_router(make_router(service,trust,executor))
         url="/api/v1/reviewer-grants/requests"
         body=dict(task_id=NEW,reviewer_id=R,action="ISSUE",authority_ref=REF)
         with TestClient(app) as client:
@@ -184,10 +225,28 @@ def qualify(admin,executor):
             post(path,approval,403,header(B,BORG,1))
             post(path,approval,201,hb)
             post(path,approval,403,hb)
-        with executor.begin() as c:require(scalar(c,f"SELECT {FN}(:id)",{"id":rid})==7,"Approved execution failed");checks+=1
+            execute_path=url+"/"+rid+"/execute"
+            post(execute_path,approval,403,hb)
+            post(execute_path,approval,403,header(A,ORG,1))
+            post(execute_path,{"request_digest":"0"*64},403,ha)
+            require(post(execute_path,approval,200,ha)["version"]==7,"Approved execution failed")
+            post(execute_path,approval,403,ha)
+            first={**body,"task_id":FIRST}
+            post(url,{**first,"action":"REVOKE"},403,ha)
+            issued=post(url,first,201,ha)
+            fp=url+"/"+issued["id"];fd={"request_digest":issued["request_digest"]}
+            post(fp+"/execute",fd,403,ha)
+            post(fp+"/approval",fd,201,hb)
+            require(post(fp+"/execute",fd,200,ha)["version"]==1,"First issuance failed")
+            revoked=post(url,{**first,"action":"REVOKE"},201,ha)
+            rp=url+"/"+revoked["id"];rd={"request_digest":revoked["request_digest"]}
+            post(rp+"/approval",rd,201,hb)
+            require(post(rp+"/execute",rd,200,ha)["version"]==2,"First grant revocation failed")
+            post(rp+"/execute",rd,403,ha)
         with admin.connect() as c:
             require(scalar(c,f"SELECT version FROM {VER} WHERE task_id=:t AND reviewer_id=:r",{"t":NEW,"r":R})==7,"Version not committed");checks+=1
             require(scalar(c,f"SELECT count(*) FROM {REC} WHERE request_id=:id",{"id":rid})==1,"Receipt missing");checks+=1
+            require(tuple(c.execute(text(f"SELECT g.active,v.version FROM public.commercial_task_review_grants g JOIN {VER} v USING(task_id,reviewer_id) WHERE g.task_id=:t AND g.reviewer_id=:r"),{"t":FIRST,"r":R}).one())==(False,2),"First grant final state mismatch");checks+=1
         return checks
     finally:
         service.dispose()
