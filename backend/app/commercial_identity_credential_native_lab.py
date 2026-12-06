@@ -213,6 +213,9 @@ def qualify(admin):
                 else:raise RuntimeError("Stale session accepted")
             checks+=1
         require(verify(exchange(assertion(challenge())),trust)["epoch"]==3,"New session did not use current epoch");checks+=1
+        from .commercial_identity_credential_http_lab import qualify as qualify_http
+        http_checks=qualify_http(engine,provider,signer,assertion)
+        print({"canonical_credential_http_checks":http_checks,"production_authorized":False},flush=True)
         return checks
     finally:
         engine.dispose()
