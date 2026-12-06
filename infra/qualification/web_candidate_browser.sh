@@ -229,6 +229,72 @@ if [ -n "$api_expected" ]; then
         done
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-identity-paired-image-identities.txt
         echo 'WOLFI_IDENTITY_AND_PROVIDER_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
+        # Preserve departmental isolation: the commercial native baseline
+        # starts on a newly migrated disposable database, not retained RLS.
+        "${compose[@]}" down -v --remove-orphans
+        "${compose[@]}" up -d --wait --wait-timeout 120 db
+        "${compose[@]}" run --rm --no-deps migrate
+        "${compose[@]}" run --rm --no-deps migrate
+        test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = 0031_commercial_grant_links
+        "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+        api_cid=$("${compose[@]}" ps -q api)
+        test -n "$api_cid"
+        test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
+        test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$api_cid")" = true
+        commercial_fixture_probe() {
+            # The test client and secondary fixture HTTP servers run outside
+            # the scanned artifact; use its network namespace for loopback.
+            docker run --rm --network "container:$api_cid" --read-only \
+                --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
+                -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+                -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+                --entrypoint python aranya-paired-testclient-fixture -m "app.$1"
+        }
+        for probe in commercial_native_probe commercial_read_login_probe commercial_reviewer_login_probe \
+                     commercial_handover_native_probe commercial_write_probe commercial_mediated_api_probe \
+                     commercial_review_write_probe commercial_mediated_review_probe commercial_handover_write_probe \
+                     commercial_mediated_handover_probe; do
+            commercial_fixture_probe "$probe" | tee "qualification/commercial-fixture-$probe.txt"
+        done
+        # The integrity verifier runs in its own networkless container
+        # derived from the exact candidate image, with no DB credentials.
+        test "$(docker image inspect --format '{{.Id}}' "$("${compose[@]}" images -q api)")" = "$api_expected"
+        python3 infra/qualification/commercial_verifier.py | tee qualification/full-commercial-verifier.txt
+        for probe in commercial_challenge_probe commercial_source_event_probe commercial_source_authority_probe \
+                     commercial_source_attested_probe commercial_source_governance_probe; do
+            commercial_fixture_probe "$probe" | tee "qualification/commercial-fixture-$probe.txt"
+        done
+        "$work/browser/bin/python" frontend/tests/economy_browser.py | tee qualification/full-commercial-browser.json
+        "${compose[@]}" exec -T api python -m app.commercial_identity_readiness | tee qualification/full-commercial-identity-readiness.json
+        commercial_fixture_probe commercial_epoch_application_probe | tee qualification/commercial-fixture-commercial_epoch_application_probe.txt
+        test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
+        test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+        "${compose[@]}" stop api
+        "${compose[@]}" run -d --no-deps --service-ports --name aranya-epoch-browser api python -m app.commercial_epoch_browser_lab
+        grant_cid=aranya-epoch-browser
+        test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+        test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$grant_cid")" = true
+        ready=0
+        for i in $(seq 1 60); do
+            if [ "$(docker inspect --format '{{.State.Running}}' "$grant_cid")" != true ]; then
+                docker logs --tail 100 "$grant_cid" >&2 || true
+                exit 1
+            fi
+            if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null; then ready=1; break; fi
+            sleep 2
+        done
+        test "$ready" = 1
+        "$work/browser/bin/python" frontend/tests/epoch_dashboard_live_browser.py | tee qualification/full-epoch-read-browser.json
+        test "$(docker inspect --format '{{.Image}}' "$grant_cid")" = "$api_expected"
+        test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+        docker stop -t 15 "$grant_cid" >/dev/null
+        exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$grant_cid")
+        case "$exit_code" in 0|143) ;; *) exit 1 ;; esac
+        docker rm "$grant_cid" >/dev/null
+        grant_cid=''
+        test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_identity_epochs WHERE user_id IN ('commercial-native-owner','commercial-native-foreign')")" = 0
+        printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/full-commercial-paired-image-identities.txt
+        echo 'WOLFI_COMMERCIAL_AND_EPOCH_READ_BROWSER_ACCEPTANCE_PASSED (synthetic; separate test fixtures; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
         echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'

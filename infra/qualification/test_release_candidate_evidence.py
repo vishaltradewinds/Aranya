@@ -19,7 +19,7 @@ class CandidateEvidence(unittest.TestCase):
         for name in ("native-image.txt","native-mqtt-image.txt"):
             self.put(name,self.api)
         self.put("paired-web/web-openssl-browser-image.txt",self.web)
-        for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt"):
+        for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt","paired-web/full-commercial-paired-image-identities.txt"):
             self.put(name,"api "+self.api+"\nweb "+self.web)
         for name,os_type,image in (("scan.json","wolfi",self.api),("paired-web/web-openssl-audit.json","debian",self.web)):
             self.put(name,json.dumps({"Metadata":{"ImageID":image},"Results":[{"Class":"os-pkgs","Type":os_type}]}))
@@ -34,6 +34,20 @@ class CandidateEvidence(unittest.TestCase):
         self.put("paired-web/full-grant-governed-browser.json",json.dumps({"governed_reviewer_grant_live_browser_checks":26,"actual_browser_posts":6,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-identity-read-browser.json",json.dumps({"identity_live_browser_checks":16,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-identity-governed-browser.json",json.dumps({"governed_identity_live_browser_checks":30,"live_provider_login_checks":14,"intercepted_api":False,"production_authorized":False}))
+        commercial={key:True for key in ("committed_task_evidence","independent_documentary_review","multi_object_review_and_handover",
+                    "lost_committed_upload_recovery","lost_committed_outcome_recovery","current_identity_revocation","review_grant_revocation")}
+        commercial.update(commercial_browser_checks=117,production_sign_in=False,production_authorized=False)
+        self.put("paired-web/full-commercial-browser.json",json.dumps(commercial))
+        self.put("paired-web/full-epoch-read-browser.json",json.dumps({"epoch_dashboard_live_checks":19,"intercepted_api":False,"production_authorized":False}))
+        self.put("paired-web/full-commercial-identity-readiness.json",json.dumps({"read_only_transaction":True}))
+        self.put("paired-web/full-commercial-verifier.txt","fixture verifier")
+        for probe in ("commercial_native_probe","commercial_read_login_probe","commercial_reviewer_login_probe",
+                      "commercial_handover_native_probe","commercial_write_probe","commercial_mediated_api_probe",
+                      "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",
+                      "commercial_mediated_handover_probe","commercial_challenge_probe","commercial_source_event_probe",
+                      "commercial_source_authority_probe","commercial_source_attested_probe","commercial_source_governance_probe",
+                      "commercial_epoch_application_probe"):
+            self.put("paired-web/commercial-fixture-"+probe+".txt","fixture evidence")
     def put(self,name,content):
         p=self.root/name
         p.parent.mkdir(parents=True,exist_ok=True)
@@ -79,4 +93,17 @@ class CandidateEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):self.check()
     def test_unpopulated_history_evidence(self):
         self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":33,"explicit_http_mutation_checks":10,"intercepted_api":False,"production_authorized":False}))
+        with self.assertRaises(ValueError):self.check()
+
+    def test_missing_commercial_fixture(self):
+        (self.root/"paired-web/commercial-fixture-commercial_source_governance_probe.txt").unlink()
+        with self.assertRaises(ValueError):self.check()
+    def test_insufficient_epoch_browser(self):
+        self.put("paired-web/full-epoch-read-browser.json",json.dumps({"epoch_dashboard_live_checks":18,"intercepted_api":False,"production_authorized":False}))
+        with self.assertRaises(ValueError):self.check()
+    def test_missing_commercial_invariant(self):
+        path="paired-web/full-commercial-browser.json"
+        report=json.loads((self.root/path).read_text())
+        report["lost_committed_upload_recovery"]=False
+        self.put(path,json.dumps(report))
         with self.assertRaises(ValueError):self.check()

@@ -29,7 +29,7 @@ def verify(root, commit, api, web):
     for name in ("native-image.txt","native-mqtt-image.txt"):
         require(read(name).strip()==api,"Native image mismatch: "+name)
     require(read("paired-web/web-openssl-browser-image.txt").strip()==web,"Browser image mismatch")
-    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt"):
+    for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt","paired-web/full-commercial-paired-image-identities.txt"):
         require(read(name).split()==["api",api,"web",web],"Paired image mismatch: "+name)
     for name,os_type,image in (("scan.json","wolfi",api),("paired-web/web-openssl-audit.json","debian",web)):
         scan=document(name)
@@ -63,6 +63,25 @@ def verify(root, commit, api, web):
                                (enrollment,"live_provider_login_checks",14)):
         require(type(report.get(key)) is int and report[key]>=minimum,"Insufficient identity browser acceptance: "+key)
         require(report.get("intercepted_api") is False and report.get("production_authorized") is False,"Unsafe identity evidence")
+    commercial=document("paired-web/full-commercial-browser.json")
+    require(type(commercial.get("commercial_browser_checks")) is int and commercial["commercial_browser_checks"]>=117,
+            "Insufficient commercial browser acceptance")
+    for key in ("committed_task_evidence","independent_documentary_review","multi_object_review_and_handover",
+                "lost_committed_upload_recovery","lost_committed_outcome_recovery","current_identity_revocation","review_grant_revocation"):
+        require(commercial.get(key) is True,"Missing commercial browser invariant: "+key)
+    require(commercial.get("production_authorized") is False and commercial.get("production_sign_in") is False,"Unsafe commercial evidence")
+    epoch=document("paired-web/full-epoch-read-browser.json")
+    require(type(epoch.get("epoch_dashboard_live_checks")) is int and epoch["epoch_dashboard_live_checks"]>=19
+            and epoch.get("intercepted_api") is False and epoch.get("production_authorized") is False,"Invalid epoch read evidence")
+    require(document("paired-web/full-commercial-identity-readiness.json").get("read_only_transaction") is True,"Missing read-only readiness")
+    read("paired-web/full-commercial-verifier.txt")
+    for probe in ("commercial_native_probe","commercial_read_login_probe","commercial_reviewer_login_probe",
+                  "commercial_handover_native_probe","commercial_write_probe","commercial_mediated_api_probe",
+                  "commercial_review_write_probe","commercial_mediated_review_probe","commercial_handover_write_probe",
+                  "commercial_mediated_handover_probe","commercial_challenge_probe","commercial_source_event_probe",
+                  "commercial_source_authority_probe","commercial_source_attested_probe","commercial_source_governance_probe",
+                  "commercial_epoch_application_probe"):
+        read("paired-web/commercial-fixture-"+probe+".txt")
     hashes={}
     for p in sorted(root.rglob("*")):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
@@ -73,6 +92,8 @@ def verify(root, commit, api, web):
             "qualification_scope":"synthetic_targeted_and_paired",
             "exact_paired_grant_browser_qualified":True,
             "exact_paired_identity_browser_qualified":True,
+            "exact_paired_commercial_browser_qualified":True,"exact_paired_epoch_read_browser_qualified":True,
+            "commercial_secondary_http_fixture":True,"epoch_mutation_exact_image_qualified":False,
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}
