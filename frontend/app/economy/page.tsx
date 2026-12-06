@@ -13,11 +13,17 @@ type Identity = {user_id:string;organization_id:string;role:string}
 type Session = {token:string;identity:Identity}
 type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
 type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
-type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string}
+const EVIDENCE_TYPES=["PHOTO","DOCUMENT","NOTE","MEASUREMENT"] as const
+type EvidenceType=typeof EVIDENCE_TYPES[number]
+type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string;evidence_type:EvidenceType;size_bytes:number}
+function validEvidence(e:Evidence,taskId:string){
+  return e.task_id===taskId&&validId(e.id,"AREO")&&isDigest(e.content_hash)&&e.storage_status==="DB_STORED"&&
+    EVIDENCE_TYPES.includes(e.evidence_type)&&Number.isInteger(e.size_bytes)&&e.size_bytes>0&&e.size_bytes<=1048576
+}
 type ReviewAssignment = {outcome_id:string;task_id:string;title:string;state:string}
 type IncomingHandover = {handover_id:string;task_id:string;state:string;sender_id:string}
 type Discovery<T> = {items:T[];next_cursor:string|null}
-type Recovery = {task_id:string;state:string;evidence:(Evidence & {evidence_type:string;size_bytes:number})[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
+type Recovery = {task_id:string;state:string;evidence:Evidence[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
 type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
 type ReviewItem = {id:string;type:string;sha256:string;bytes:number}
 type Review = {outcome_id:string;task_id:string;state:string;outcome_type:string;notes:string|null;expected_digest:string;manifest_digest:string;manifest:{version:number;task_id:string;items:ReviewItem[];required_types:string[]}|null}
@@ -268,8 +274,23 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [journeyList,setJourneyList]=useState<Discovery<Journey>|null>(null)
   const [taskList,setTaskList]=useState<Discovery<Task>|null>(null)
   const [recovered,setRecovered]=useState<Recovery|null>(null)
-  const [evidence,setEvidence]=useState<Evidence|null>(null)
+  const [required,setRequired]=useState<EvidenceType[]>(["PHOTO"])
+  const [evidenceItems,setEvidenceItems]=useState<Evidence[]>([])
+  const [selectedIds,setSelectedIds]=useState<string[]>([])
+  const [evidenceType,setEvidenceType]=useState<EvidenceType>("PHOTO")
+  const [observation,setObservation]=useState("")
+  const [fileEpoch,setFileEpoch]=useState(0)
   const [file,setFile]=useState<File|null>(null)
+  const [writeHold,setWriteHold]=useState(false)
+  function resetCapture(){
+    setFile(null);setObservation("");setFileEpoch(n=>n+1)
+  }
+  function resetEvidence(){
+    setEvidenceItems([]);setSelectedIds([]);setEvidenceType("PHOTO");resetCapture()
+  }
+  function toggleEvidence(id:string,checked:boolean){
+    setSelectedIds(previous=>checked?Array.from(new Set([...previous,id])):previous.filter(x=>x!==id))
+  }
   const [claim,setClaim]=useState<Claim|null>(null)
   const [claimNote,setClaimNote]=useState("")
   const [recipient,setRecipient]=useState("")
@@ -285,24 +306,25 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const voice=useRef<any>(null)
   useEffect(()=>()=>{active.current?.abort();voice.current?.abort()},[])
   async function perform(action:(signal:AbortSignal)=>Promise<void>,mutation=false){
-    if(active.current)return
+    if(active.current||(mutation&&writeHold))return
     const controller=new AbortController()
     active.current=controller;setBusy(true);setMessage("")
     try{await action(controller.signal)}
     catch(error){
       if(controller.signal.aborted)return
       if(error instanceof RequestError&&(error.status===401||error.status===403)){disconnect();return}
+      if(mutation&&(!(error instanceof RequestError)||error.status>=500))setWriteHold(true)
       setMessage(error instanceof RequestError&&error.status<500?error.message:
         mutation?"Request not confirmed. Do not resubmit automatically; recover using the recorded identifier or contact the operator.":"Request unavailable. Nothing has been queued for synchronization.")
     }finally{if(!controller.signal.aborted){active.current=null;setBusy(false)}}
   }
   function setJourneyRecord(j:Journey){
     if(!validId(j.id,"ARJ")||j.stakeholder_id!==undefined&&j.stakeholder_id!==session.identity.user_id)throw new Error("Unexpected journey")
-    setJourney(j);setJourneyId(j.id);setTaskList(null);setRecovered(null);setTask(null);setTaskId("");setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
+    setJourney(j);setJourneyId(j.id);setTaskList(null);setRecovered(null);setTask(null);setTaskId("");resetEvidence();setClaim(null);setClaimNote("");clearProposal()
   }
   function setTaskRecord(t:Task){
     if(!journey||!validId(t.id,"ART")||t.journey_id!==journey.id)throw new Error("Unexpected task")
-    setTask(t);setTaskId(t.id);setRecovered(null);setEvidence(null);setFile(null);setClaim(null);setClaimNote("");clearProposal()
+    setTask(t);setTaskId(t.id);setRecovered(null);resetEvidence();setClaim(null);setClaimNote("");clearProposal()
   }
   async function discoverJourneys(signal:AbortSignal,after?:string){
     setJourneyList(null)
@@ -321,14 +343,14 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   async function recoverTask(signal:AbortSignal){
     if(!task)return
-    setRecovered(null);setEvidence(null);setClaim(null);setFile(null);clearProposal()
+    setRecovered(null);resetEvidence();setClaim(null);clearProposal()
     const r=await call<Recovery>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/recovery",signal)
     if(r.task_id!==task.id||r.physical_outcome_verified!==false||r.payable!==false||!Array.isArray(r.evidence)||r.evidence.length>8||
-      r.evidence.some(e=>e.task_id!==task.id||!validId(e.id,"AREO")||!isDigest(e.content_hash)||e.storage_status!=="DB_STORED")||
+      r.evidence.some(e=>!validEvidence(e,task.id))||new Set(r.evidence.map(e=>e.id)).size!==r.evidence.length||
       (r.outcome&&(!validId(r.outcome.id,"ARO")||r.outcome.task_id!==task.id||!isDigest(r.outcome.manifest_digest)))||
       (r.handover&&(!validId(r.handover.id,"ARH")||r.handover.task_id!==task.id||r.handover.from_party!==session.identity.user_id||!isDigest(r.handover.packet_digest))))
       throw new Error("Unexpected recovery records")
-    setTask({...task,state:r.state});setRecovered(r);setClaim(r.outcome);setProposal(r.handover)
+    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome);setProposal(r.handover);setWriteHold(false)
   }
   function speak(){
     const Speech=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition
@@ -341,6 +363,21 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   const context={selected_intent:selected}
   const nextState=task?.state==="OPEN"?"ACCEPTED":task?.state==="ACCEPTED"?"IN_PROGRESS":null
+  const chosen=evidenceItems.filter(e=>selectedIds.includes(e.id))
+  const missing=(task?.evidence_required??[]).filter(kind=>!chosen.some(e=>e.evidence_type===kind))
+  const ready=chosen.length>0&&chosen.length<=8&&missing.length===0
+  const captureBytes=evidenceType==="NOTE"?new TextEncoder().encode(observation.trim()).length:file?.size??0
+  async function uploadEvidence(signal:AbortSignal){
+    if(!task||captureBytes<1||captureBytes>1048576||evidenceItems.length>=8)return
+    const payload=evidenceType==="NOTE"?new File([observation.trim()],"observation.txt",{type:"text/plain"}):file
+    if(!payload)return
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await payload.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("")
+    const form=new FormData();form.append("file",payload)
+    const e=await call<Evidence>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/evidence?evidence_type="+evidenceType,signal,form)
+    if(!validEvidence(e,task.id)||e.evidence_type!==evidenceType||e.size_bytes!==payload.size||e.content_hash!==digest||
+      evidenceItems.some(previous=>previous.id===e.id))throw new Error("Unexpected evidence response")
+    setEvidenceItems(previous=>[...previous,e]);toggleEvidence(e.id,true);resetCapture()
+  }
   return <>
     <div className="walk-panel">
       <div className="walk-label">AUTHORIZED COMMERCIAL WORKSPACE</div>
@@ -360,7 +397,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         })}>Ask ARANYA</button></div>
       <p>Voice recognition may use your browser provider. AI advice does not create work automatically.</p>
       {reply&&<div className="journey-card"><b>Advisory only</b><span>{reply.ai?.reply||reply.journey?.next_action||"Review your intent."}</span></div>}
-      <button className="economy-action" disabled={busy||!input.trim()||!!journey} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys",signal,{message:input,context})),true)}>Create journey</button>
+      <button className="economy-action" disabled={busy||writeHold||!input.trim()||!!journey} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys",signal,{message:input,context})),true)}>Create journey</button>
       <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverJourneys(signal))}>Find my journeys</button>
       {journeyList&&<div className="journey-card" aria-label="My journeys">
         {journeyList.items.length===0?<span>No journeys on this page.</span>:journeyList.items.map(j=><button key={j.id} disabled={busy} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(j.id),signal)))}>{j.journey_key} · {j.state} · {j.id}</button>)}
@@ -368,11 +405,16 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
       </div>}
       <div className="ask-row"><input aria-label="Existing journey identifier" value={journeyId} disabled={busy} onChange={e=>setJourneyId(e.target.value.trim())}/><button disabled={busy||!validId(journeyId,"ARJ")} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journeyId),signal)))}>Open journey</button></div>
       {journey&&<div className="journey-card"><b>{journey.id}</b><span>{journey.journey_key} · {journey.state}</span><span>{journey.next_action}</span>
-        {journey.state==="INTENT_IDENTIFIED"&&<button className="economy-action" disabled={busy||journey.intent_type==="UNKNOWN"} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journey.id)+"/advance",signal,{state:"INTENT_CONFIRMED",next_action:"plan_work"})),true)}>Confirm intent</button>}</div>}
+        {journey.state==="INTENT_IDENTIFIED"&&<button className="economy-action" disabled={busy||writeHold||journey.intent_type==="UNKNOWN"} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journey.id)+"/advance",signal,{state:"INTENT_CONFIRMED",next_action:"plan_work"})),true)}>Confirm intent</button>}</div>}
     </div>
     {journey?.state==="INTENT_CONFIRMED"&&<div className="walk-panel" aria-label="Task workspace">
       <div className="walk-label">2 · PLAN AND EXECUTE WORK</div>
-      <div className="ask-row"><input aria-label="Task title" maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/><button disabled={busy||title.trim().length<2||!!task} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks",signal,{journey_id:journey.id,task_type:"SERVICE",title:title.trim(),evidence_required:["PHOTO"]})),true)}>Create photo-evidence task</button></div>
+      {!task&&<div aria-label="Required evidence types">
+        <p>Select evidence required for this new task.</p>
+        {EVIDENCE_TYPES.map(kind=><label key={kind}><input type="checkbox" checked={required.includes(kind)} disabled={busy||writeHold}
+          onChange={e=>setRequired(previous=>e.target.checked?[...previous,kind]:previous.filter(x=>x!==kind))}/> {kind}</label>)}
+      </div>}
+      <div className="ask-row"><input aria-label="Task title" maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/><button disabled={busy||writeHold||title.trim().length<2||!!task||required.length===0} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks",signal,{journey_id:journey.id,task_type:"SERVICE",title:title.trim(),evidence_required:required})),true)}>{required.length===1&&required[0]==="PHOTO"?"Create photo-evidence task":"Create evidence task"}</button></div>
       <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverTasks(signal))}>Find journey tasks</button>
       {taskList&&<div className="journey-card" aria-label="Journey tasks">
         {taskList.items.length===0?<span>No tasks on this page.</span>:taskList.items.map(t=><button key={t.id} disabled={busy} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(t.id),signal)))}>{t.title} · {t.state} · {t.id}</button>)}
@@ -384,43 +426,55 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {recovered&&<div aria-label="Recovered task records">
           <b>Committed task records</b>
           {recovered.evidence.map(e=><div key={e.id}><span>{e.evidence_type} · {e.id} · {e.size_bytes} bytes</span>
-            {e.evidence_type==="PHOTO"&&["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&!recovered.handover&&<button disabled={busy} onClick={()=>{setEvidence(e);setFile(null)}}>Select saved photo</button>}</div>)}
+            {e.evidence_type==="PHOTO"&&["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&!recovered.handover&&<button disabled={busy||writeHold} onClick={()=>toggleEvidence(e.id,true)}>Select saved photo</button>}</div>)}
           {recovered.outcome&&<span>Outcome: {recovered.outcome.id} · {recovered.outcome.state}</span>}
           {recovered.handover&&<span>Handover: {recovered.handover.id} · {recovered.handover.state}</span>}
           <span>Recovered records are not physical verification or payment authorization.</span>
         </div>}
-        {nextState&&<button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
-        {["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&<><label>Task photo (maximum 1 MiB)<input aria-label="Task photo" type="file" accept="image/*" capture="environment" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setEvidence(null)}}/></label>
-        <button className="economy-action" disabled={busy||!file||file.size<1||file.size>1048576} onClick={()=>void perform(async signal=>{
-          if(!file)return;const form=new FormData();form.append("file",file)
-          const e=await call<Evidence>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/evidence?evidence_type=PHOTO",signal,form)
-          if(e.task_id!==task.id||!validId(e.id,"AREO")||e.storage_status!=="DB_STORED"||!/^[a-f0-9]{64}$/.test(e.content_hash))throw new Error("Unexpected evidence")
-          setEvidence(e);setFile(null)
-        },true)}>Upload to this task</button>
-        {evidence&&<span>Stored evidence: {evidence.id} · SHA-256 {evidence.content_hash}. Physical verification pending.</span>}
-        {evidence&&!claim&&task.evidence_required.length===1&&task.evidence_required[0]==="PHOTO"&&<>
+        {nextState&&<button className="economy-action" disabled={busy||writeHold} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
+        {["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&<>
+        <div aria-label="Task evidence collection">
+          <p>Required: {task.evidence_required.join(", ")||"None specified"}. Up to 8 objects, 1 MiB each. Labels describe submitted material, not certification.</p>
+          <label>Evidence type<select aria-label="Evidence type" value={evidenceType} disabled={busy||writeHold} onChange={e=>{setEvidenceType(e.target.value as EvidenceType);resetCapture()}}>
+            {EVIDENCE_TYPES.map(kind=><option key={kind} value={kind}>{kind}</option>)}
+          </select></label>
+          {evidenceType==="NOTE"?<label>Field observation<textarea aria-label="Field observation" value={observation} maxLength={10000} disabled={busy||writeHold} onChange={e=>setObservation(e.target.value)}/></label>:
+          <label>{evidenceType==="PHOTO"?"Task photo (maximum 1 MiB)":evidenceType==="DOCUMENT"?"Task document (maximum 1 MiB)":"Instrument record (maximum 1 MiB)"}
+            <input key={fileEpoch} aria-label={evidenceType==="PHOTO"?"Task photo":evidenceType==="DOCUMENT"?"Task document":"Instrument record"} type="file"
+              accept={evidenceType==="PHOTO"?"image/*":evidenceType==="DOCUMENT"?".pdf,.txt,.csv,.json,.docx":".json,.csv,.txt"} capture={evidenceType==="PHOTO"?"environment":undefined}
+              disabled={busy||writeHold} onChange={e=>setFile(e.target.files?.[0]||null)}/></label>}
+          <button className="economy-action" disabled={busy||writeHold||captureBytes<1||captureBytes>1048576||evidenceItems.length>=8} onClick={()=>void perform(uploadEvidence,true)}>Upload to this task</button>
+          {evidenceItems.map(e=><div key={e.id}>
+            <span>Stored evidence: {e.id} · SHA-256 {e.content_hash}. Physical verification pending.</span>
+            <label><input type="checkbox" aria-label={"Include "+e.id} checked={selectedIds.includes(e.id)} disabled={busy||writeHold} onChange={event=>toggleEvidence(e.id,event.target.checked)}/>
+              Include {e.evidence_type} · {e.size_bytes} bytes</label>
+          </div>)}
+          <p role="status">Selected {chosen.length} of {evidenceItems.length} objects. {missing.length?"Missing required types: "+missing.join(", "):"Required evidence types covered."}</p>
+          <p>Measurement uploads are documentary records only; instrument authority and physical verification are not established.</p>
+        </div>
+        {ready&&!claim&&<>
           <label>Outcome claim note<textarea aria-label="Outcome claim note" maxLength={1000} disabled={busy} value={claimNote} onChange={e=>setClaimNote(e.target.value)}/></label>
-          <button className="economy-action" disabled={busy||!claimNote.trim()} onClick={()=>void perform(async signal=>{
+          <button className="economy-action" disabled={busy||writeHold||!ready||!claimNote.trim()} onClick={()=>void perform(async signal=>{
             const c=await call<Claim>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/outcomes",signal,
-              {outcome_type:"SERVICE",notes:claimNote.trim(),evidence_ids:[evidence.id]})
+              {outcome_type:"SERVICE",notes:claimNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()})
             if(!validId(c.id,"ARO")||c.task_id!==task.id||c.state!=="CLAIMED"||!isDigest(c.manifest_digest))throw new Error("Unexpected claim")
             setClaim(c);setTask({...task,state:"EVIDENCE_PENDING"})
           },true)}>Submit outcome claim</button>
         </>}
         {claim&&<div className="journey-card"><b>Outcome claimed: {claim.id}</b><span>Manifest digest: {claim.manifest_digest}</span><span>Provide the task and outcome identifiers through an authorized independent review assignment. No payment or physical verification.</span></div>}
-        {evidence&&!proposal&&task.evidence_required.length===1&&task.evidence_required[0]==="PHOTO"&&<div className="journey-card">
+        {ready&&!proposal&&<div className="journey-card">
           <b>Propose evidence-bound handover</b>
           <p>Only an eligible active counterparty within your organization can receive the proposal.</p>
           <label>Recipient identifier<input aria-label="Handover recipient identifier" maxLength={100} value={recipient} disabled={busy} onChange={e=>setRecipient(e.target.value)}/></label>
           <label>Quantity (optional)<input aria-label="Handover quantity" type="number" min="0" step="any" value={quantity} disabled={busy} onChange={e=>setQuantity(e.target.value)}/></label>
           <label>Unit (optional)<input aria-label="Handover unit" maxLength={40} value={unit} disabled={busy} onChange={e=>setUnit(e.target.value)}/></label>
           <label>Proposal note<textarea aria-label="Handover proposal note" maxLength={1000} value={handoverNote} disabled={busy} onChange={e=>setHandoverNote(e.target.value)}/></label>
-          <button className="economy-action" disabled={busy||!recipient.trim()||recipient.trim()===session.identity.user_id||!handoverNote.trim()||
+          <button className="economy-action" disabled={busy||writeHold||!ready||!recipient.trim()||recipient.trim()===session.identity.user_id||!handoverNote.trim()||
             (quantity!==""&&(!Number.isFinite(Number(quantity))||Number(quantity)<=0||!unit.trim()))||
             (quantity===""&&!!unit.trim())} onClick={()=>void perform(async signal=>{
               const to=recipient.trim(),qty=quantity===""?null:Number(quantity),u=unit.trim()||null
               const h=await call<HandoverProposal>(session.token,"/api/v1/transactions/tasks/"+idPath(task.id)+"/handover",signal,
-                {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:[evidence.id]})
+                {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()})
               if(!validId(h.id,"ARH")||h.task_id!==task.id||h.from_party!==session.identity.user_id||h.to_party!==to||
                 h.quantity!==qty||h.unit!==u||h.state!=="PENDING_ACCEPTANCE"||!isDigest(h.packet_digest))throw new Error("Unexpected proposal")
               setProposal(h);setTask({...task,state:"HANDOVER_PENDING"});setFile(null)
@@ -430,7 +484,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {proposal&&<div className="journey-card"><b>Handover proposed: {proposal.id}</b><span>Recipient: {proposal.to_party}</span><span>Packet digest: {proposal.packet_digest}</span><span>{proposal.state==="ACCEPTED"?"Acknowledgement recorded; no settlement.":"Share the identifier with the authorized recipient. Acknowledgement is pending; no settlement."}</span></div>}
       </div>}
     </div>}
-    <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}</div>
+    <div className="walk-panel" role="status" aria-live="polite">{busy?"Request in progress":message||"No automatic retry, offline upload or settlement."}{writeHold&&<p>Unconfirmed write. Recover the exact task records before another mutation, or disconnect and reconcile the recorded identifiers with the operator.</p>}</div>
   </>
 }
 
