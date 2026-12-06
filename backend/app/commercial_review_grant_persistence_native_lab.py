@@ -39,7 +39,7 @@ def qualify(admin,executor,reviewer):
         require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
         original=grants(c);historical=history(c)
         require(len(original)>0 and len(historical)>0,"Populated fixture required")
-        check(scalar(c,"SELECT version_num FROM public.alembic_version")=="0030_commercial_review_grants","Wrong migrated revision")
+        check(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Wrong migrated revision")
         check(len(tables)==5 and all(inspect(c).has_table(t.name,schema="public") for t in tables),"Migrated tables missing")
         check(all(scalar(c,"SELECT count(*) FROM public."+t.name)==0 for t in tables),"Implicit authority or version")
         check(grants(c)==original and history(c)==historical,"Installation changed legacy records")
@@ -94,7 +94,7 @@ def qualify(admin,executor,reviewer):
                     for sql in (f"UPDATE public.{PREFIX+suffix} SET {key}={key}",f"DELETE FROM public.{PREFIX+suffix}"):
                         expect_sqlstate(c,sql,"23514");checks+=1
                 expect_sqlstate(c,"TRUNCATE public."+PREFIX+"requests","0A000");checks+=1
-                expect_sqlstate(c,"TRUNCATE "+",".join("public."+PREFIX+n for n in ("requests","approvals","receipts","versions")),"23514");checks+=1
+                expect_sqlstate(c,"TRUNCATE "+",".join("public."+PREFIX+n for n in ("requests","approvals","receipts","versions","documentary_links")),"23514");checks+=1
             finally:transaction.rollback()
             check(all(scalar(c,"SELECT count(*) FROM public."+t.name)==0 for t in tables),"Rollback leaked candidate records")
             check(grants(c)==original and history(c)==historical,"Qualification changed historical records")

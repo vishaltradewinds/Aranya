@@ -103,9 +103,8 @@ def test_populated_sqlite_parent_index_preflight():
                             tuple(c.exec_driver_sql("SELECT name,sql FROM sqlite_master WHERE tbl_name=? AND type IN ('table','trigger') ORDER BY name", (p,))))
                         for p in parents}
             before = snapshot()
-            c.exec_driver_sql("CREATE UNIQUE INDEX uq_crg_review_binding ON commercial_outcome_reviews(outcome_id,task_id,reviewer_id,authority_ref)")
-            c.exec_driver_sql("CREATE UNIQUE INDEX uq_crg_issue_binding ON commercial_review_grant_requests(id,action,authority_ref)")
-            candidate_metadata().tables[TABLE].create(c)
+            with Operations.context(MigrationContext.configure(c)):
+                frozen("0031_commercial_grant_links").upgrade()
             assert snapshot() == before
             assert c.exec_driver_sql("SELECT count(*) FROM " + TABLE).scalar_one() == 0
             insert((c, candidate_metadata()), request_id="q", grant_version=1, grant_digest="c"*64)
@@ -119,5 +118,19 @@ def test_populated_sqlite_parent_index_preflight():
             assert snapshot() == before
             assert c.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert c.exec_driver_sql("SELECT outcome_id FROM " + TABLE).scalars().all() == ["o"]
+            for statement in ("UPDATE "+TABLE+" SET grant_version=2", "DELETE FROM "+TABLE):
+                with pytest.raises(IntegrityError):
+                    c.exec_driver_sql(statement)
+            with pytest.raises(RuntimeError):
+                frozen("0031_commercial_grant_links").downgrade()
     finally:
         e.dispose()
+
+
+def test_documentary_link_orm_parity():
+    from app.db import Base
+    from sqlalchemy.dialects import sqlite
+    for dialect in (sqlite.dialect(), postgresql.dialect()):
+        def ddl(t):
+            return sorted(x.strip().rstrip(",") for x in str(CreateTable(t).compile(dialect=dialect)).splitlines() if x.strip())
+        assert ddl(candidate_metadata().tables[TABLE]) == ddl(Base.metadata.tables[TABLE])

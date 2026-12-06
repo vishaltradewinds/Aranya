@@ -1,7 +1,7 @@
 """Uninstalled revision candidate for historical governed documentary linkage.
 
 The existing documentary review and executed grant receipt remain authoritative.
-No application metadata registration, migration, backfill or runtime mount.
+Reference contract retained for regression comparison; no backfill or runtime mount.
 """
 import sqlalchemy as sa
 

@@ -40,6 +40,9 @@ createdb -U "$BASE" -T template0 "$DST"
 target_created=1
 pg_restore -U "$BASE" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/grants.dump"
 manifest "$DST" "$TABLES" > "$work/restored.before"
+[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0031_commercial_grant_links ]
+[ "$(query "$DST" 'SELECT count(*) FROM public.commercial_review_grant_documentary_links')" = 0 ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgrelid='public.commercial_review_grant_documentary_links'::regclass")" = 2 ]
 cmp -s "$work/source.before" "$work/restored.before"
 for table in $TABLES; do
     [ "$(query "$DST" "SELECT count(*)>0 FROM public.$table")" = t ]

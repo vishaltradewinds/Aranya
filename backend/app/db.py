@@ -382,6 +382,32 @@ def _register_review_grant_tables(m):
 
 _register_review_grant_tables(Base.metadata)
 
+# Canonical documentary linkage, with additive parent indexes.
+def _register_documentary_grant_links(m):
+    for name, parent, columns in (
+        ("uq_crg_review_binding","commercial_outcome_reviews",("outcome_id","task_id","reviewer_id","authority_ref")),
+        ("uq_crg_issue_binding","commercial_review_grant_requests",("id","action","authority_ref")),
+    ):
+        sa.Index(name,*(m.tables[parent].c[col] for col in columns),unique=True)
+    sa.Table("commercial_review_grant_documentary_links",m,
+        sa.Column("outcome_id",sa.String(40),primary_key=True),
+        sa.Column("task_id",sa.String(40),nullable=False),
+        sa.Column("reviewer_id",sa.String(40),nullable=False),
+        sa.Column("authority_ref",sa.String(500),nullable=False),
+        sa.Column("request_id",sa.String(40),nullable=False),
+        sa.Column("grant_action",sa.String(16),nullable=False,server_default="ISSUE"),
+        sa.Column("grant_version",sa.BigInteger,nullable=False),
+        sa.Column("grant_digest",sa.String(64),nullable=False),
+        sa.CheckConstraint("grant_action='ISSUE' AND grant_version BETWEEN 1 AND 2147483647 AND length(grant_digest)=64",name="ck_crg_documentary_issue"),
+        sa.ForeignKeyConstraint(["outcome_id","task_id","reviewer_id","authority_ref"],
+            ["commercial_outcome_reviews."+x for x in ("outcome_id","task_id","reviewer_id","authority_ref")],name="fk_crg_documentary_review"),
+        sa.ForeignKeyConstraint(["request_id","grant_action","authority_ref"],
+            ["commercial_review_grant_requests."+x for x in ("id","action","authority_ref")],name="fk_crg_documentary_issue"),
+        sa.ForeignKeyConstraint(["request_id","task_id","reviewer_id","grant_version","grant_digest"],
+            ["commercial_review_grant_receipts."+x for x in ("request_id","task_id","reviewer_id","after_version","after_digest")],name="fk_crg_documentary_receipt"))
+
+_register_documentary_grant_links(Base.metadata)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
     if RUNTIME.requires_migrations:

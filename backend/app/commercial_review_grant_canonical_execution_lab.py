@@ -25,7 +25,7 @@ FIRST="canonical-grant-first"
 
 def install(c):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
-    require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0030_commercial_review_grants","Wrong migration")
+    require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Wrong migration")
     c.execute(text("""INSERT INTO public.work_tasks(id,journey_id,task_type,title,state,evidence_required,created_at,updated_at)
         VALUES (:t,:j,'SERVICE','Canonical grant probe','EVIDENCE_PENDING','[]',now(),now())"""),{"t":NEW,"j":J})
     c.execute(text("""INSERT INTO public.work_tasks(id,journey_id,task_type,title,state,evidence_required,created_at,updated_at)

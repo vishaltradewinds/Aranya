@@ -15,7 +15,7 @@ DOC=SCHEMA+".review_grant_documentary"
 PACKET=SCHEMA+".review_grant_packet"
 OUTCOME="grant-probe-outcome"
 EVIDENCE=("grant-probe-evidence-a","grant-probe-evidence-b")
-LINK=SCHEMA+".documentary_grant_version_link"
+LINK="public.commercial_review_grant_documentary_links"
 
 def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENCE,canonical=False):
     require(tuple(c.execute(text("SELECT current_database(),current_user,session_user")).one())==(DATABASE,"aranya_lab","aranya_lab"),"Wrong fixture")
@@ -69,27 +69,9 @@ def install(c,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCOME=OUTCOME,EVIDENCE=EVIDENC
         # until the evidence receipt commits. No legacy fallback.
         marker="    SELECT o.id,o.task_id,o.state,o.outcome_type,o.notes,o.evidence_id,m.manifest::jsonb AS manifest,"
         require(candidate.count(marker)==1,"Review writer guard marker changed")
-        # Disposable native qualification of the exact candidate parent bindings.
-        # Permanent Alembic revision and production privileges remain untouched.
-        c.exec_driver_sql("ALTER TABLE public.commercial_outcome_reviews ADD CONSTRAINT uq_crg_review_binding UNIQUE(outcome_id,task_id,reviewer_id,authority_ref)")
-        c.exec_driver_sql("ALTER TABLE public.commercial_review_grant_requests ADD CONSTRAINT uq_crg_issue_binding UNIQUE(id,action,authority_ref)")
-        c.exec_driver_sql(f"""CREATE TABLE {LINK}(
-            outcome_id varchar(40) PRIMARY KEY,
-            task_id varchar(40) NOT NULL,reviewer_id varchar(40) NOT NULL,
-            authority_ref varchar(500) NOT NULL,
-            request_id varchar(40) NOT NULL,grant_action varchar(16) NOT NULL DEFAULT 'ISSUE',
-            grant_version bigint NOT NULL,grant_digest varchar(64) NOT NULL,
-            CONSTRAINT ck_crg_documentary_issue CHECK(grant_action='ISSUE' AND grant_version BETWEEN 1 AND 2147483647 AND length(grant_digest)=64),
-            CONSTRAINT fk_crg_documentary_review FOREIGN KEY(outcome_id,task_id,reviewer_id,authority_ref)
-                REFERENCES public.commercial_outcome_reviews(outcome_id,task_id,reviewer_id,authority_ref),
-            CONSTRAINT fk_crg_documentary_issue FOREIGN KEY(request_id,grant_action,authority_ref)
-                REFERENCES public.commercial_review_grant_requests(id,action,authority_ref),
-            CONSTRAINT fk_crg_documentary_receipt FOREIGN KEY(request_id,task_id,reviewer_id,grant_version,grant_digest)
-                REFERENCES {REC}(request_id,task_id,reviewer_id,after_version,after_digest))""")
-        c.exec_driver_sql(f"REVOKE ALL ON {LINK} FROM PUBLIC")
+        # Use the migrated canonical table; no duplicate fixture DDL.
+        require(scalar(c,f"SELECT count(*) FROM {LINK}")==0,"Unexpected linkage bootstrap")
         c.exec_driver_sql(f"GRANT INSERT,SELECT ON {LINK} TO {OWNER}")
-        c.exec_driver_sql(f"CREATE TRIGGER protect_row BEFORE UPDATE OR DELETE ON {LINK} FOR EACH ROW EXECUTE FUNCTION public.aranya_guard_commercial_review_grant_receipts()")
-        c.exec_driver_sql(f"CREATE TRIGGER protect_truncate BEFORE TRUNCATE ON {LINK} FOR EACH STATEMENT EXECUTE FUNCTION public.aranya_guard_commercial_review_grant_receipts()")
         declaration="    valid_id text;"
         require(candidate.count(declaration)==1,"Unexpected documentary declaration")
         candidate=candidate.replace(declaration,declaration+"\n    governed_version record;",1)
@@ -125,6 +107,10 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
     def receipt(c):
         return tuple(c.execute(text("SELECT * FROM public.commercial_outcome_reviews WHERE outcome_id=:id"),{"id":OUTCOME}).one())
     if canonical:
+        for login in (reviewer,executor):
+            with login.begin() as c:
+                for sql in (f"SELECT * FROM {LINK}",f"INSERT INTO {LINK} DEFAULT VALUES",f"UPDATE {LINK} SET grant_version=1 WHERE false",f"DELETE FROM {LINK} WHERE false",f"TRUNCATE {LINK}"):
+                    expect_sqlstate(c,sql,"42501");checks+=1
         # Alter only a synthetic grant, then restore it. The existing
         # grant flag remains active, but the governed digest must reject it.
         with admin.begin() as c:
@@ -184,9 +170,6 @@ def qualify(admin,executor,reviewer,seed,*,TASK=TASK,DOC=DOC,PACKET=PACKET,OUTCO
                 expect_sqlstate(c,sql,"23514");checks+=1
         for sql in ("UPDATE public.commercial_outcome_reviews SET note=note WHERE outcome_id='"+OUTCOME+"'","DELETE FROM public.commercial_outcome_reviews WHERE outcome_id='"+OUTCOME+"'"):
             expect_sqlstate(c,sql,"23514");checks+=1
-        if canonical:
-            expect_sqlstate(c,"TRUNCATE public.commercial_outcome_reviews","0A000");checks+=1
-            expect_sqlstate(c,f"TRUNCATE public.commercial_outcome_reviews,{LINK}","23514");checks+=1
-        else:
-            expect_sqlstate(c,"TRUNCATE public.commercial_outcome_reviews","23514");checks+=1
+        expect_sqlstate(c,"TRUNCATE public.commercial_outcome_reviews","0A000");checks+=1
+        expect_sqlstate(c,f"TRUNCATE public.commercial_outcome_reviews,{LINK}","23514");checks+=1
     return checks

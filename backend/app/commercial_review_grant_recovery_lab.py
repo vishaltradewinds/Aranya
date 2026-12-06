@@ -56,7 +56,7 @@ def prepare(admin):
             config=Config()
             config.set_main_option("script_location",str(Path(__file__).resolve().parents[1]/"alembic"))
             config.attributes["connection"]=c
-            command.upgrade(config,"head")
+            command.upgrade(config,"0030_commercial_review_grants")
             target_metadata=sa.MetaData()
             for name in COPY:
                 table=sa.Table(name,target_metadata,autoload_with=c,schema="public")
@@ -91,6 +91,16 @@ def prepare(admin):
             require((g["task_id"],g["reviewer_id"],g["reviewer_org_id"],g["active"],g["authority_ref"])==(before.task_id,before.reviewer_id,before.reviewer_org,before.active,before.authority_ref),"Current grant does not match executed history")
             insert("versions",dict(task_id=TASK,reviewer_id=R,version=before.version,grant_digest=before.digest(),last_request_id=req.request_id))
             require(scalar(c,"SELECT count(*) FROM public."+PREFIX+"receipts")==6,"Recovery source incomplete")
+            # A populated 0030 database must migrate without rewriting history.
+            def history_snapshot():
+                return {name:scalar(c,f"SELECT encode(sha256(convert_to(coalesce(string_agg(to_jsonb(t)::text,chr(10) ORDER BY to_jsonb(t)::text COLLATE \"C\"),''),'UTF8')),'hex') FROM public.{name} t")
+                        for name in (*COPY,*(t.name for t in tables))}
+            before_upgrade=history_snapshot()
+            command.upgrade(config,"head")
+            command.upgrade(config,"head")
+            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Recovery head mismatch")
+            require(history_snapshot()==before_upgrade,"Migration rewrote historical data")
+            require(scalar(c,"SELECT count(*) FROM public.commercial_review_grant_documentary_links")==0,"Unexpected legacy backfill")
         return {"executed_decisions":6,"documentary_receipts":len(history),"current_grant_active":before.active,"current_grant_version":before.version}
     except Exception:
         if dest is not None:dest.dispose()

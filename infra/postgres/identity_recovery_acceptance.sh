@@ -10,7 +10,7 @@ export PGOPTIONS='-c timezone=UTC'
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -U "$BASE" -d "$1" -c "$2"; }
 [ "$(query "$BASE" "SELECT current_database()||':'||current_user||':'||session_user")" = "$BASE:$BASE:$BASE" ]
 [ "$(query "$BASE" "SELECT current_setting('server_version_num')::int BETWEEN 160000 AND 169999")" = t ]
-[ "$(query "$BASE" 'SELECT version_num FROM public.alembic_version')" = 0030_commercial_review_grants ]
+[ "$(query "$BASE" 'SELECT version_num FROM public.alembic_version')" = 0031_commercial_grant_links ]
 [ "$(query "$BASE" "SELECT count(*) FROM pg_database WHERE datname IN ('$SRC','$DST')")" = 0 ]
 work=$(mktemp -d)
 source_created=0
