@@ -233,6 +233,8 @@ def qualify(admin):
         print(json.dumps({"native_review_grant_persistence_checks":persistence,"production_authorized":False}),flush=True)
         from .commercial_review_grant_recovery_lab import prepare as prepare_recovery
         print(json.dumps({"review_grant_recovery_source":prepare_recovery(admin),"production_authorized":False}),flush=True)
+        from .commercial_review_grant_canonical_execution_lab import qualify as qualify_canonical_execution
+        print(json.dumps({"canonical_review_grant_execution_checks":qualify_canonical_execution(admin,executor,reviewer),"production_authorized":False}),flush=True)
         return checks
     finally:
         executor.dispose();reviewer.dispose()
