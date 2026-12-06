@@ -1,6 +1,7 @@
 "use client"
 
 import {useEffect,useRef,useState} from "react"
+import ReviewerGrants from "./reviewer-grants"
 
 type Entry={id:string;action:string;target_id:string;created_at:string;expires_at:string;state:string;request_digest?:string;can_approve?:boolean;can_execute?:boolean;authority_ref?:string;target_role?:string|null;expected_epoch?:number|null;identity_binding?:string|null}
 type Authority={action:string;authority_ref:string}
@@ -163,6 +164,7 @@ export default function Administration(){
         <p>Receipt shape and request linkage checked. This is not a new execution or proof of current account status.</p>
       </section>}
     </section>}
+    {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<ReviewerGrants/>}
     <div className="walk-panel" role="status" aria-live="polite">{busy?"Loading authorized records…":message||(governed?"Governed synthetic operations only.":"No administrative mutation enabled.")}</div>
   </section></main>
 }
