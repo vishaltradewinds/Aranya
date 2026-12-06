@@ -234,3 +234,8 @@ Baseline: corrected 846471c native 47636191329 passed 23 restricted-role + 22 di
 8. backend/app/commercial_identity.py current identity boundary checks active user/org/role, but lacks durable epoch enforcement. Extend rather than replace; inventory all call sites before enabling managed commercial sessions.
 
 Decision: commit this integration contract only; do not stack a schema migration or live API on outstanding native enrollment qualification. Next qualify exact native result and implement additive schema/ORM/CI/recovery changes as a coherent candidate. Production HOLD, no new branch or deployment.
+
+
+## PC-02.8B.13C — additive canonical persistence candidate
+
+Verified df2537b native 47637671681: 23 + 22 + 14 + 18 identity checks. Integrate frozen 0029_commercial_identity, seven corresponding ORM mappings, revision assertions, exact frozen-baseline table inventory and 56-table/56-trigger recovery inventory in one commit. Eight migration prototype tests plus two ORM DDL parity cases. No automatic authority provisioning, epoch backfill, user mutations, or routes. Structural schema constraints alone do not prove independent approval, action-specific cross-row authorization, proof validity or monotonic epochs. Populated identity recovery and production restricted executor/issuer remain outstanding. Native qualification of this exact new candidate required. Production HOLD.

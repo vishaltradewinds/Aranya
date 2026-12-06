@@ -38,7 +38,7 @@ jobs:
           docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps migrate
-          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0028_commercial_handover_packet'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0029_commercial_identity'
           test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
       - name: Native migration ownership separation and populated replay
         run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.migration_ownership_probe
@@ -125,7 +125,7 @@ jobs:
           docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps migrate
-          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0028_commercial_handover_packet'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0029_commercial_identity'
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
           curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
           docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1

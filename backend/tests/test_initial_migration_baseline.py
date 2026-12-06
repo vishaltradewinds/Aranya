@@ -36,7 +36,7 @@ def test_frozen_baseline_ddl_equivalence():
     # that revision's expected catalog rather than changing frozen 0001.
     for dialect in (sqlite.dialect(), postgresql.dialect()):
         current=ddl(Base.metadata,dialect)
-        assert set(current)-set(frozen.tables)=={"commercial_lot_scope","commercial_lot_review_grants","commercial_journey_scope","commercial_handover_scope","commercial_task_evidence","commercial_task_review_grants","commercial_outcome_reviews","commercial_outcome_manifests","commercial_handover_packets","commercial_handover_acknowledgements"}
+        assert set(current)-set(frozen.tables)=={"commercial_lot_scope","commercial_lot_review_grants","commercial_journey_scope","commercial_handover_scope","commercial_task_evidence","commercial_task_review_grants","commercial_outcome_reviews","commercial_outcome_manifests","commercial_handover_packets","commercial_handover_acknowledgements","commercial_identity_epochs","commercial_identity_authorities","commercial_identity_requests","commercial_identity_approvals","commercial_identity_execution_receipts","commercial_identity_bindings","commercial_identity_enrollment_proofs"}
         assert ddl(frozen, dialect) == {name:current[name] for name in frozen.tables}
 
 
