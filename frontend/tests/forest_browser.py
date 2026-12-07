@@ -542,6 +542,19 @@ def run(page, tokens):
         form.get_by_role('button',name='Hold synthetic draft in session').click()
         expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
         expect(queue.get_by_text('OTHER — browser-session-draft',exact=True)).to_be_visible()
+        step = 'encrypted draft backup export'
+        backup_passphrase='synthetic-backup-fixture-passphrase'
+        queue.get_by_label('Backup passphrase').fill(backup_passphrase)
+        with page.expect_download() as backup:
+            queue.get_by_role('button',name='Save encrypted drafts').click()
+        encrypted_bytes=backup.value.path().read_bytes()
+        envelope=json.loads(encrypted_bytes)
+        if set(envelope)!={'format','salt','iv','ciphertext'} or envelope['format']!='ARANYA-SYNTHETIC-DRAFT-BACKUP/1':
+            raise RuntimeError('Unexpected encrypted envelope')
+        if any(v.encode() in encrypted_bytes for v in [backup_passphrase,'browser-session-draft','Synthetic retry fixture',*tokens.values()]):
+            raise RuntimeError('Sensitive plaintext in encrypted backup')
+        expect(queue.get_by_label('Backup passphrase')).to_have_value('')
+        step = 'session observation queue lost network retry'
         route_pattern='**/api/v1/wildfire/units/'+UNIT+'/observations'
         def fail_observation(route):
             if route.request.method=='POST':
@@ -569,7 +582,40 @@ def run(page, tokens):
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         expect(page.get_by_role('region',name='Synthetic wildfire preparedness planning')).to_have_count(0)
         expect(page.get_by_role('region',name='Synthetic ecological research')).to_have_count(0)
+        expect(page.get_by_role('region',name='Session-only observation queue')).to_have_count(0)
         assert_no_token_storage(page,tokens)
+        step = 'encrypted draft reauthorization and rejection'
+        connected(page,tokens['field'],'field')
+        queue=page.get_by_role('region',name='Session-only observation queue')
+        expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
+        def restore_backup(data,password):
+            queue.get_by_label('Backup passphrase').fill(password)
+            queue.get_by_label('Encrypted draft file').set_input_files(dict(name='synthetic-backup.json',mimeType='application/json',buffer=data))
+            queue.get_by_role('button',name='Restore encrypted drafts').click()
+            expect(queue.get_by_label('Backup passphrase')).to_have_value('')
+        restore_backup(encrypted_bytes,'incorrect-fixture-passphrase')
+        expect(page.get_by_text('Backup cannot be opened for this authorized scope; check file and passphrase',exact=True)).to_be_visible()
+        expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
+        import base64
+        corrupted=bytearray(base64.b64decode(envelope['ciphertext']))
+        corrupted[0]^=1
+        modified={**envelope,'ciphertext':base64.b64encode(corrupted).decode('ascii')}
+        restore_backup(json.dumps(modified).encode(),backup_passphrase)
+        expect(page.get_by_text('Backup cannot be opened for this authorized scope; check file and passphrase',exact=True)).to_be_visible()
+        expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
+        step = 'encrypted draft restore and idempotent replay'
+        restore_backup(encrypted_bytes,backup_passphrase)
+        expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
+        restore_backup(encrypted_bytes,backup_passphrase)
+        expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/wildfire/units/'+UNIT+'/observations')) as pending:
+            queue.get_by_role('button',name='Retry exact draft').click()
+        replay=pending.value
+        if replay.status!=200 or replay.json()!=retry.json():
+            raise RuntimeError('Restored draft did not replay exact authoritative receipt')
+        expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
+        disconnected(page)
     except Exception:
         # Deliberately omit raw browser exceptions, which may expose token inputs.
         raise RuntimeError('Browser acceptance failed at: '+step) from None
