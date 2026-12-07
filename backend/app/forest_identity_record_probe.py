@@ -20,6 +20,36 @@ from .forest_identity_execution_probe import stage_fixture
 from .forest_identity_record_lab import ORG,A,B,TARGET,HQ,FIELD,fi,now,create_request,approve_request
 from .managed_identity_token import trust_snapshot,AUDIENCES
 
+def stage_administrators(c):
+    stage_fixture(c);install_consent(c)
+    at=now(c)
+    roots=("synthetic-fi-root-a","synthetic-fi-root-b")
+    for root in roots:
+        c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
+                  dict(u=root,o=ORG,r=HQ.value))
+    def add(name,**v):c.execute(fi(name).insert().values(**v))
+    def delegation(id,actor,role,function,action=Action.ENROLL):
+        add("authorities",id=id,actor_id=actor,organization_id=ORG,action=action.value,
+            target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
+            valid_from=at-60,valid_until=at+600,active=True)
+    for suffix,user in (("a",A),("b",B)):
+        c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
+        rid="synthetic-fi-hq-enroll-"+suffix
+        da,db=rid+"-a",rid+"-b"
+        delegation(da,roots[0],HQ,"REQUEST");delegation(db,roots[1],HQ,"APPROVE")
+        bind=sha256(user.encode()).hexdigest()
+        r=Request(rid,ORG,user,HQ,roots[0],da,Action.ENROLL,None,bind,at-20,at+300)
+        add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
+            initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
+            request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
+        add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
+            initiator_authority_id=da,approver_id=roots[1],authority_id=db,action="ENROLL",
+            target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
+        add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
+            action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
+        require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+    return at,add,delegation
+
 def run(*,retain_fixture=False):
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     with engine.connect() as c:
@@ -29,33 +59,7 @@ def run(*,retain_fixture=False):
             if retain_fixture:
                 require(c.execute(sa.text("SELECT count(*) FROM organizations")).scalar_one()==0
                     and c.execute(sa.text("SELECT count(*) FROM users")).scalar_one()==0,"Fresh disposable database required")
-            stage_fixture(c);install_consent(c)
-            at=now(c)
-            roots=("synthetic-fi-root-a","synthetic-fi-root-b")
-            for root in roots:
-                c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
-                          dict(u=root,o=ORG,r=HQ.value))
-            def add(name,**v):c.execute(fi(name).insert().values(**v))
-            def delegation(id,actor,role,function,action=Action.ENROLL):
-                add("authorities",id=id,actor_id=actor,organization_id=ORG,action=action.value,
-                    target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
-                    valid_from=at-60,valid_until=at+600,active=True)
-            for suffix,user in (("a",A),("b",B)):
-                c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
-                rid="synthetic-fi-hq-enroll-"+suffix
-                da,db=rid+"-a",rid+"-b"
-                delegation(da,roots[0],HQ,"REQUEST");delegation(db,roots[1],HQ,"APPROVE")
-                bind=sha256(user.encode()).hexdigest()
-                r=Request(rid,ORG,user,HQ,roots[0],da,Action.ENROLL,None,bind,at-20,at+300)
-                add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
-                    initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
-                    request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
-                add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
-                    initiator_authority_id=da,approver_id=roots[1],authority_id=db,action="ENROLL",
-                    target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
-                add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
-                    action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
-                require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+            at,add,delegation=stage_administrators(c)
             install_recorders(c)
             restricted_denials=qualify_permissions(c)
             require(restricted_denials==62,"Unexpected recording privilege inventory")

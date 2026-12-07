@@ -1,0 +1,237 @@
+"""Independent actual restricted recording logins, fixed ENROLL fixture only.
+
+The trusted owner gateway verifies signed sessions and seals the exact row and
+consent in a private, short-lived one-use envelope. Actual stage logins cannot
+create or inspect envelopes, submit arbitrary attestations, invoke the raw
+recorders, or modify lifecycle state. This is a disposable test boundary,
+not a production gateway, cross-session protocol or persistent secret store.
+"""
+from hashlib import sha256
+from secrets import token_hex
+import json
+import time
+import jwt
+import sqlalchemy as sa
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.pool import NullPool
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from .db import engine,RUNTIME
+from .db_security_probe import identity,require,scalar,expect_sqlstate
+from .forest_identity_session_lab import guard
+from .forest_identity_lifecycle import Request,Action
+from .forest_identity_record_lab import A,B,ORG,TARGET,HQ,FIELD,fi,now,prepare_request,prepare_approval
+from .forest_identity_consent_candidate import consent_values
+from .forest_identity_record_probe import stage_administrators
+from .forest_identity_restricted_record_lab import install as install_raw,remove as remove_raw,FUNCTIONS,ROLES,TABLES
+from .managed_identity_token import trust_snapshot,AUDIENCES
+
+STAGES=("REQUEST","APPROVE")
+CALLERS={s:"aranya_fi_login_"+s.lower() for s in STAGES}
+OWNER="aranya_fi_sealed_owner"
+ENVELOPES="public.aranya_fixture_fi_record_envelopes"
+WRAPPERS={s:"public.aranya_fixture_fi_consume_"+s.lower() for s in STAGES}
+RID="synthetic-fi-auth-login-enroll"
+ISSUER="https://forest-record-fixture.example.test"
+
+def body(stage):
+    caller=CALLERS[stage]
+    raw=FUNCTIONS[stage]
+    prior_check="""IF NOT EXISTS (SELECT 1 FROM public.forest_identity_consents v
+         JOIN public.users u ON u.id=v.actor_id
+         JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=v.actor_epoch AND x.last_request_id=v.actor_receipt_id
+         JOIN public.forest_identity_proofs p ON p.request_id=x.last_request_id
+         JOIN public.forest_identity_authorities d ON d.id=v.authority_id
+         WHERE v.request_id='synthetic-fi-auth-login-enroll' AND v.stage='REQUEST'
+          AND u.active AND u.role='FOREST_HEADQUARTERS' AND u.organization_id='synthetic-fi-org'
+          AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until AND p.provider_evidence_sha256=v.proof_sha256
+          AND d.active AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=v.delegation_sha256)
+       THEN RAISE EXCEPTION 'Prior authorization denied' USING ERRCODE='42501'; END IF;""" if stage=="APPROVE" else ""
+    return f"""DECLARE e public.aranya_fixture_fi_record_envelopes; t bigint; v jsonb; r jsonb; aid text;
+    BEGIN
+      IF session_user IS DISTINCT FROM '{caller}' OR current_setting('transaction_isolation')<>'read committed'
+         OR p_secret IS NULL OR p_secret !~ '^[0-9a-f]{{64}}$'
+      THEN RAISE EXCEPTION 'Envelope denied' USING ERRCODE='42501'; END IF;
+      PERFORM 1 FROM public.organizations WHERE id='synthetic-fi-org' AND org_type='FOREST_DEPARTMENT' FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Envelope denied' USING ERRCODE='42501'; END IF;
+      PERFORM id FROM public.users WHERE organization_id='synthetic-fi-org'
+        AND id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b','synthetic-fi-target') ORDER BY id FOR SHARE;
+      PERFORM user_id FROM public.forest_identity_epochs WHERE user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b','synthetic-fi-target') ORDER BY user_id FOR SHARE;
+      PERFORM p.request_id FROM public.forest_identity_proofs p JOIN public.forest_identity_epochs x
+        ON x.last_request_id=p.request_id WHERE x.user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b') ORDER BY p.request_id FOR SHARE OF p;
+      PERFORM id FROM public.forest_identity_authorities WHERE id IN ('{RID}-a','{RID}-b') ORDER BY id FOR SHARE;
+      DELETE FROM public.aranya_fixture_fi_record_envelopes
+        WHERE stage='{stage}' AND secret_sha256=encode(sha256(convert_to(p_secret,'UTF8')),'hex')
+        RETURNING * INTO e;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Envelope denied' USING ERRCODE='42501'; END IF;
+      t:=floor(extract(epoch FROM clock_timestamp()))::bigint;
+      v:=e.consent; r:=e.record_row;
+      aid:=v->>'authority_id';
+      IF e.expires_at<=t OR v->>'request_id' IS DISTINCT FROM '{RID}'
+        OR v->>'action' IS DISTINCT FROM 'ENROLL' OR v->>'stage' IS DISTINCT FROM '{stage}'
+        OR (v->>'session_expires')::bigint<=t
+        OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id='synthetic-fi-target'
+             AND u.organization_id='synthetic-fi-org' AND u.role='FOREST_FIELD' AND NOT u.active)
+        OR EXISTS (SELECT 1 FROM public.forest_identity_epochs WHERE user_id='synthetic-fi-target')
+        OR EXISTS (SELECT 1 FROM public.forest_identity_bindings WHERE user_id='synthetic-fi-target')
+        OR EXISTS (SELECT 1 FROM public.forest_identity_receipts WHERE target_id='synthetic-fi-target')
+        OR NOT EXISTS (SELECT 1 FROM public.forest_identity_authorities d WHERE d.id=aid AND d.active
+             AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=v->>'delegation_sha256')
+        OR NOT EXISTS (SELECT 1 FROM public.users u JOIN public.forest_identity_epochs x ON x.user_id=u.id
+             JOIN public.forest_identity_proofs p ON p.request_id=x.last_request_id
+             WHERE u.id=v->>'actor_id' AND u.organization_id='synthetic-fi-org'
+             AND u.role='FOREST_HEADQUARTERS' AND u.active AND x.epoch=(v->>'actor_epoch')::bigint
+             AND x.last_request_id=v->>'actor_receipt_id' AND p.user_id=u.id AND p.binding_sha256=x.binding_sha256
+             AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until
+             AND p.provider_evidence_sha256=v->>'proof_sha256')
+      THEN RAISE EXCEPTION 'Envelope denied' USING ERRCODE='42501'; END IF;
+      {prior_check}
+      RETURN {raw}(r,v);
+    END;"""
+
+def install(c,passwords):
+    guard(c);identity(c)
+    install_raw(c)
+    for role in (OWNER,*CALLERS.values()):
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":role})==0,"Existing sealed recorder role")
+        c.exec_driver_sql(f"CREATE ROLE {role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {role}")
+    c.exec_driver_sql(f"""CREATE TABLE {ENVELOPES} (
+        secret_sha256 text PRIMARY KEY CHECK(secret_sha256 ~ '^[0-9a-f]{{64}}$'),
+        stage text NOT NULL CHECK(stage IN ('REQUEST','APPROVE')),
+        expires_at bigint NOT NULL,record_row jsonb NOT NULL,consent jsonb NOT NULL)""")
+    c.exec_driver_sql(f"REVOKE ALL ON {ENVELOPES} FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT SELECT,DELETE ON {ENVELOPES} TO {OWNER}")
+    c.exec_driver_sql("GRANT SELECT ON "+",".join("public."+t for t in TABLES)+f" TO {OWNER}")
+    # Row locking requires a column UPDATE privilege; only the non-login
+    # definer holds these rights. The actual caller has none.
+    for table,col in (("organizations","name"),("users","name"),("forest_identity_epochs","epoch"),
+                      ("forest_identity_proofs","revoked"),("forest_identity_authorities","active")):
+        c.exec_driver_sql(f"GRANT UPDATE({col}) ON public.{table} TO {OWNER}")
+    c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {OWNER}")
+    for stage in STAGES:
+        caller=CALLERS[stage];raw=FUNCTIONS[stage];fn=WRAPPERS[stage]
+        c.exec_driver_sql(f"ALTER ROLE {caller} LOGIN PASSWORD '{passwords[stage]}'")
+        c.exec_driver_sql(f"GRANT CONNECT ON DATABASE aranya_lab TO {caller}")
+        c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {raw}(jsonb,jsonb) TO {OWNER}")
+        c.exec_driver_sql(f"""CREATE FUNCTION {fn}(p_secret text) RETURNS text
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fi_sealed$ {body(stage)} $fi_sealed$""")
+        c.exec_driver_sql(f"ALTER FUNCTION {fn}(text) OWNER TO {OWNER}")
+        c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {fn}(text) FROM PUBLIC")
+        c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {fn}(text) TO {caller}")
+    c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {OWNER}")
+
+def seal(c,stage,r,token,trust):
+    guard(c);identity(c)
+    with c.begin_nested():
+        if stage=="REQUEST":
+            r,p,at,row=prepare_request(c,r,r.digest(),token,trust)
+            aid=r.initiator_authority_id
+        else:
+            aid=RID+"-b"
+            r,p,at,row=prepare_approval(c,r.request_id,r.digest(),aid,token,trust)
+        v=consent_values(c,r,stage,p,token,trust,aid,at)
+        secret=token_hex(32)
+        # No JWT or raw capability is persisted. Existing recorder has a
+        # five-second recording freshness window, so consume immediately.
+        c.execute(sa.text(f"""INSERT INTO {ENVELOPES}(secret_sha256,stage,expires_at,record_row,consent)
+            VALUES(:h,:s,:expires,CAST(:r AS jsonb),CAST(:v AS jsonb))"""),
+            dict(h=sha256(secret.encode("ascii")).hexdigest(),s=stage,expires=min(at+5,p.session_expires),
+                 r=json.dumps(row),v=json.dumps(v)))
+        return secret
+
+def remove(c):
+    guard(c);identity(c)
+    for stage in STAGES:c.exec_driver_sql(f"DROP FUNCTION {WRAPPERS[stage]}(text)")
+    c.exec_driver_sql(f"DROP TABLE {ENVELOPES}")
+    for role in (OWNER,*CALLERS.values()):
+        c.exec_driver_sql(f"DROP OWNED BY {role}")
+        c.exec_driver_sql(f"DROP ROLE {role}")
+    remove_raw(c)
+    require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:a,:b)",dict(o=OWNER,a=CALLERS["REQUEST"],b=CALLERS["APPROVE"]))==0,"Sealed roles retained")
+    require(scalar(c,"SELECT to_regclass(:t) IS NULL",{"t":ENVELOPES}),"Envelope table retained")
+
+def run():
+    require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
+    passwords={s:token_hex(32) for s in STAGES}
+    readers={}
+    installed=False
+    denials=0
+    try:
+        with engine.begin() as c:
+            identity(c)
+            require(scalar(c,"SELECT count(*) FROM organizations")==0 and scalar(c,"SELECT count(*) FROM users")==0,"Fresh database required")
+            at,_,delegation=stage_administrators(c)
+            delegation(RID+"-a",A,FIELD,"REQUEST");delegation(RID+"-b",B,FIELD,"APPROVE")
+            install(c,passwords)
+        installed=True
+        for stage in STAGES:
+            readers[stage]=sa.create_engine(engine.url.set(username=CALLERS[stage],password=passwords[stage]),poolclass=NullPool,hide_parameters=True)
+        key=Ed25519PrivateKey.generate()
+        trust=trust_snapshot(ISSUER,"forest",{"fixture":key.public_key().public_bytes_raw().hex()})
+        def sign(user):
+            t=int(time.time())
+            return jwt.encode(dict(sub=user,org=ORG,role=HQ.value,domain="forest",epoch=0,iat=t,exp=t+120,iss=ISSUER,aud=AUDIENCES["forest"]),key,algorithm="EdDSA",headers={"kid":"fixture"})
+        def login(c,stage):
+            require(tuple(c.execute(sa.text("SELECT current_database(),current_user,session_user")).one())==("aranya_lab",CALLERS[stage],CALLERS[stage]),"Actual recording login required")
+            require(scalar(c,"SELECT NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user"),"Elevated recording login")
+        def invoke(c,stage,secret):
+            login(c,stage)
+            return scalar(c,f"SELECT {WRAPPERS[stage]}(:secret)",{"secret":secret})
+        def deny(stage,secret):
+            nonlocal denials
+            with readers[stage].begin() as c:
+                try:
+                    with c.begin_nested():invoke(c,stage,secret)
+                except DBAPIError as exc:require(getattr(exc.orig,"sqlstate",None)=="42501","Unexpected sealed denial")
+                else:raise RuntimeError("Unauthorized envelope consumed")
+            denials+=1
+        def state(requests,approvals,consents,envelopes):
+            with engine.connect() as c:
+                identity(c)
+                require(tuple(c.execute(sa.text("SELECT (SELECT count(*) FROM forest_identity_requests),(SELECT count(*) FROM forest_identity_approvals),(SELECT count(*) FROM forest_identity_consents),(SELECT count(*) FROM "+ENVELOPES+"),(SELECT count(*) FROM forest_identity_receipts),(SELECT active FROM users WHERE id='synthetic-fi-target')")).one())==(requests,approvals,consents,envelopes,2,False),"Unexpected sealed recording state")
+        for stage in STAGES:
+            with readers[stage].begin() as c:
+                login(c,stage)
+                for table in (*TABLES,ENVELOPES.split(".")[1]):
+                    for stmt in (f"SELECT * FROM public.{table}",f"DELETE FROM public.{table} WHERE false"):
+                        expect_sqlstate(c,stmt,"42501");denials+=1
+                for stmt in (f"SET ROLE {OWNER}",f"SET ROLE {ROLES[stage][0]}",
+                             "UPDATE public.users SET active=true WHERE false",
+                             "UPDATE public.forest_identity_epochs SET epoch=0 WHERE false",
+                             "INSERT INTO public.forest_identity_receipts DEFAULT VALUES",
+                             f"SELECT {FUNCTIONS[stage]}('{{}}'::jsonb,'{{}}'::jsonb)",
+                             f"SELECT {WRAPPERS['APPROVE' if stage=='REQUEST' else 'REQUEST']}('invalid')",
+                             f"INSERT INTO {ENVELOPES} DEFAULT VALUES"):
+                    expect_sqlstate(c,stmt,"42501");denials+=1
+            deny(stage,"0"*64)
+        with engine.begin() as c:
+            r=Request(RID,ORG,TARGET,FIELD,A,RID+"-a",Action.ENROLL,None,"b"*64,now(c),at+300)
+            secret=seal(c,"REQUEST",r,sign(A),trust)
+        # Rollback consumes neither the prepared envelope nor canonical row.
+        with readers["REQUEST"].connect() as c:
+            tx=c.begin()
+            try:require(invoke(c,"REQUEST",secret)==RID,"Request login failed")
+            finally:tx.rollback()
+        state(2,2,0,1)
+        with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==RID,"Committed request failed")
+        deny("REQUEST",secret);state(3,2,1,0)
+        with engine.begin() as c:
+            secret=seal(c,"APPROVE",r,sign(B),trust)
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==RID+"-b").values(active=False))
+        deny("APPROVE",secret);state(3,2,1,1)
+        with engine.begin() as c:
+            c.execute(sa.text(f"DELETE FROM {ENVELOPES}"))
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==RID+"-b").values(active=True))
+            secret=seal(c,"APPROVE",r,sign(B),trust)
+        deny("REQUEST",secret)
+        with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==RID,"Committed approval failed")
+        deny("APPROVE",secret);state(3,3,2,0)
+        return dict(actual_restricted_logins=2,denials=denials,request_recorded=1,approval_recorded=1,
+                    one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
+                    target_activated=False,production_authorized=False,statutory_authority_verified=False)
+    finally:
+        for reader in readers.values():reader.dispose()
+        if installed:
+            with engine.begin() as c:remove(c)
+
+if __name__=="__main__":print(json.dumps(run(),sort_keys=True))

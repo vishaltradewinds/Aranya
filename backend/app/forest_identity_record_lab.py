@@ -91,44 +91,52 @@ def check_request(r,digest,at):
         and r.created_at<=at<r.expires_at and at-r.created_at<=120 and r.expires_at-r.created_at<=900
         and valid_digest(digest) and r.digest()==digest)
 
+def prepare_request(c,r,confirmed_digest,token,trust):
+    start(c)
+    session=actor(c,token,trust,A)
+    at=now(c);check_request(r,confirmed_digest,at);check_target(c,r)
+    authority(c,r,A,r.initiator_authority_id,"REQUEST",r.created_at,at)
+    require(session.session_expires>now(c))
+    q=fi("requests")
+    require(lock(c,q,q.c.id==r.request_id,optional=True) is None)
+    record_row=dict(id=r.request_id,organization_id=ORG,target_id=TARGET,
+      initiator_id=A,initiator_authority_id=r.initiator_authority_id,action=r.action.value,
+      target_role=FIELD.value,authority_function="REQUEST",expected_epoch=r.expected_epoch,
+      binding_sha256=r.binding_sha256,request_digest=confirmed_digest,created_at=r.created_at,expires_at=r.expires_at)
+    return r,session,at,record_row
+
 def create_request(c,r,confirmed_digest,token,trust):
     with c.begin_nested():
-        start(c)
-        session=actor(c,token,trust,A)
-        at=now(c);check_request(r,confirmed_digest,at);check_target(c,r)
-        authority(c,r,A,r.initiator_authority_id,"REQUEST",r.created_at,at)
-        require(session.session_expires>now(c))
-        q=fi("requests")
-        require(lock(c,q,q.c.id==r.request_id,optional=True) is None)
-        record_row=dict(id=r.request_id,organization_id=ORG,target_id=TARGET,
-          initiator_id=A,initiator_authority_id=r.initiator_authority_id,action=r.action.value,
-          target_role=FIELD.value,authority_function="REQUEST",expected_epoch=r.expected_epoch,
-          binding_sha256=r.binding_sha256,request_digest=confirmed_digest,created_at=r.created_at,expires_at=r.expires_at)
+        r,session,at,record_row=prepare_request(c,r,confirmed_digest,token,trust)
         consent=record_consent(c,r,"REQUEST",session,token,trust,r.initiator_authority_id,at,record_row)
         return dict(request_id=r.request_id,request_digest=confirmed_digest,
                     session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)
 
+def prepare_approval(c,request_id,confirmed_digest,authority_id,token,trust):
+    start(c)
+    session=actor(c,token,trust,B)
+    require(valid_id(request_id) and valid_id(authority_id))
+    q=fi("requests");row=lock(c,q,q.c.id==request_id)
+    r=Request(row["id"],row["organization_id"],row["target_id"],Role(row["target_role"]),
+      row["initiator_id"],row["initiator_authority_id"],Action(row["action"]),row["expected_epoch"],
+      row["binding_sha256"],row["created_at"],row["expires_at"])
+    at=now(c);check_request(r,confirmed_digest,at);check_target(c,r)
+    require(row["request_digest"]==confirmed_digest and authority_id!=r.initiator_authority_id)
+    require(current(c,A,ORG,"forest") is not None)
+    authority(c,r,A,r.initiator_authority_id,"REQUEST",r.created_at,at)
+    authority(c,r,B,authority_id,"APPROVE",at,at)
+    a=fi("approvals")
+    require(lock(c,a,a.c.request_id==request_id,optional=True) is None)
+    require(session.session_expires>now(c))
+    record_row=dict(request_id=request_id,organization_id=ORG,target_id=TARGET,
+        initiator_id=A,initiator_authority_id=r.initiator_authority_id,approver_id=B,
+        authority_id=authority_id,action=r.action.value,target_role=FIELD.value,authority_function="APPROVE",
+        request_digest=confirmed_digest,approved_at=at)
+    return r,session,at,record_row
+
 def approve_request(c,request_id,confirmed_digest,authority_id,token,trust):
     with c.begin_nested():
-        start(c)
-        session=actor(c,token,trust,B)
-        require(valid_id(request_id) and valid_id(authority_id))
-        q=fi("requests");row=lock(c,q,q.c.id==request_id)
-        r=Request(row["id"],row["organization_id"],row["target_id"],Role(row["target_role"]),
-          row["initiator_id"],row["initiator_authority_id"],Action(row["action"]),row["expected_epoch"],
-          row["binding_sha256"],row["created_at"],row["expires_at"])
-        at=now(c);check_request(r,confirmed_digest,at);check_target(c,r)
-        require(row["request_digest"]==confirmed_digest and authority_id!=r.initiator_authority_id)
-        require(current(c,A,ORG,"forest") is not None)
-        authority(c,r,A,r.initiator_authority_id,"REQUEST",r.created_at,at)
-        authority(c,r,B,authority_id,"APPROVE",at,at)
-        a=fi("approvals")
-        require(lock(c,a,a.c.request_id==request_id,optional=True) is None)
-        require(session.session_expires>now(c))
-        record_row=dict(request_id=request_id,organization_id=ORG,target_id=TARGET,
-            initiator_id=A,initiator_authority_id=r.initiator_authority_id,approver_id=B,
-            authority_id=authority_id,action=r.action.value,target_role=FIELD.value,authority_function="APPROVE",
-            request_digest=confirmed_digest,approved_at=at)
+        r,session,at,record_row=prepare_approval(c,request_id,confirmed_digest,authority_id,token,trust)
         consent=record_consent(c,r,"APPROVE",session,token,trust,authority_id,at,record_row)
         return dict(request_id=request_id,request_digest=confirmed_digest,
                     session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)
