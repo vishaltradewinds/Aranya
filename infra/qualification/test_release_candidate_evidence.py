@@ -30,6 +30,8 @@ class CandidateEvidence(unittest.TestCase):
                      "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                      "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
             self.put(name,"fixture evidence")
+        self.forest_report={"contract":"ARANYA-FOREST-CONSOLIDATION-BROWSER/1","preparedness_reference_and_revocation":True,"ecology_complete_and_incomplete":True,"session_draft_network_retry":True,"encrypted_backup_reload_and_restore":True,"wrong_passphrase_rejected":True,"tampered_ciphertext_rejected":True,"acknowledged_draft_idempotent_replay":True,"session_cleanup":True,"synthetic":True,"production_authorized":False,"network_fault_injection":True,"offline_login_qualified":False}
+        self.put("paired-web/full-department-browser.txt","FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps(self.forest_report))
         self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":57,"explicit_http_mutation_checks":10,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-grant-governed-browser.json",json.dumps({"governed_reviewer_grant_live_browser_checks":26,"actual_browser_posts":6,"intercepted_api":False,"production_authorized":False}))
         self.put("paired-web/full-identity-read-browser.json",json.dumps({"identity_live_browser_checks":16,"intercepted_api":False,"production_authorized":False}))
@@ -153,3 +155,25 @@ class CandidateEvidence(unittest.TestCase):
     def test_departmental_fixture_not_exact_image(self):
         self.put("paired-web/full-department-login-fixture-identities.txt","fixture "+self.api+"\napi "+self.api)
         with self.assertRaises(ValueError):self.check()
+
+    def test_missing_consolidated_forest_receipt(self):
+        self.put("paired-web/full-department-browser.txt","generic passed message")
+        with self.assertRaises(ValueError):self.check()
+
+    def test_duplicate_consolidated_forest_receipt(self):
+        line="FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps(self.forest_report)
+        self.put("paired-web/full-department-browser.txt",line+"\n"+line)
+        with self.assertRaises(ValueError):self.check()
+
+    def test_unqualified_consolidated_forest_features(self):
+        for key,value in self.forest_report.items():
+            if value is True:
+                with self.subTest(key=key):
+                    self.put("paired-web/full-department-browser.txt","FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps({**self.forest_report,key:False}))
+                    with self.assertRaises(ValueError):self.check()
+
+    def test_unsafe_forest_authority_claim(self):
+        for key in ("production_authorized","offline_login_qualified"):
+            with self.subTest(key=key):
+                self.put("paired-web/full-department-browser.txt","FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps({**self.forest_report,key:True}))
+                with self.assertRaises(ValueError):self.check()

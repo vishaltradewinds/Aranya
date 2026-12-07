@@ -631,6 +631,8 @@ if __name__ == '__main__':
             page.set_default_timeout(15000)
             expect.set_options(timeout=15000)
             run(page,tokens)
+            # Emit a closed, versioned receipt only after every assertion and cleanup passes.
+            print('FOREST_CONSOLIDATION_ACCEPTANCE '+json.dumps({"contract":"ARANYA-FOREST-CONSOLIDATION-BROWSER/1","preparedness_reference_and_revocation":True,"ecology_complete_and_incomplete":True,"session_draft_network_retry":True,"encrypted_backup_reload_and_restore":True,"wrong_passphrase_rejected":True,"tampered_ciphertext_rejected":True,"acknowledged_draft_idempotent_replay":True,"session_cleanup":True,"synthetic":True,"production_authorized":False,"network_fault_injection":True,"offline_login_qualified":False},sort_keys=True),flush=True)
             print('Native Chromium acceptance: field, review, IT, scope denial, historical evidence, session cleanup passed')
         finally:
             browser.close()

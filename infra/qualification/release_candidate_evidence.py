@@ -48,6 +48,15 @@ def verify(root, commit, api, web):
                  "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                  "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
         read(name)
+    forest_lines=[line.removeprefix("FOREST_CONSOLIDATION_ACCEPTANCE ") for line in
+                  read("paired-web/full-department-browser.txt").splitlines()
+                  if line.startswith("FOREST_CONSOLIDATION_ACCEPTANCE ")]
+    require(len(forest_lines)==1,"Missing or duplicate consolidated forest browser receipt")
+    forest=json.loads(forest_lines[0])
+    required_forest={"contract":"ARANYA-FOREST-CONSOLIDATION-BROWSER/1","preparedness_reference_and_revocation":True,"ecology_complete_and_incomplete":True,"session_draft_network_retry":True,"encrypted_backup_reload_and_restore":True,"wrong_passphrase_rejected":True,"tampered_ciphertext_rejected":True,"acknowledged_draft_idempotent_replay":True,"session_cleanup":True,"synthetic":True,"production_authorized":False,"network_fault_injection":True,"offline_login_qualified":False}
+    require(isinstance(forest,dict) and set(forest)==set(required_forest)
+            and all(forest[k] is v if type(v) is bool else forest[k]==v
+                    for k,v in required_forest.items()),"Incomplete or unsafe consolidated forest browser evidence")
     departmental=document("paired-web/full-department-login-fixture.json")
     lifecycle=document("paired-web/full-lifecycle-login-fixture.json")
     for report,key,minimum in ((departmental,"restricted_login_sql_checks",38),
@@ -143,6 +152,7 @@ def verify(root, commit, api, web):
     return {"schema":"aranya.runtime-candidate-evidence.v1","source_commit":commit,
             "api_image_id":api,"web_image_id":web,"artifact_evidence_sha256":hashes,
             "qualification_scope":"synthetic_targeted_and_paired",
+            "exact_paired_forest_consolidation_browser_qualified":True,
             "exact_paired_grant_browser_qualified":True,
             "exact_paired_identity_browser_qualified":True,
             "departmental_login_separate_fixture_qualified":True,
