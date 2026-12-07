@@ -2,6 +2,11 @@
 import json
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
+import time
+import jwt
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from .managed_identity_token import trust_snapshot, verify_session, AUDIENCES
+from .forest_identity_session_lab import install, resolve, check_privileges, ROLE as SESSION_ROLE
 from .db import Base, engine, RUNTIME
 from .auth import Role
 from .forest_identity_lifecycle import Request, Action
@@ -48,6 +53,32 @@ def run():
         try:
             identity(c)
             stage,count,target,fi=stage_fixture(c)
+            install(c)
+            key=Ed25519PrivateKey.generate()
+            issuer="https://forest-fixture.example.test"
+            trust=trust_snapshot(issuer,"forest",{"fixture":key.public_key().public_bytes_raw().hex()})
+            def sign(epoch,**changes):
+                now=int(time.time())
+                claims=dict(sub=target,org=ORG,role="FOREST_FIELD",domain="forest",epoch=epoch,
+                            iat=now,exp=now+120,iss=issuer,aud=AUDIENCES["forest"])
+                return jwt.encode(claims|changes,key,algorithm="EdDSA",headers={"kid":"fixture"})
+            def session(token,expected):
+                c.exec_driver_sql(f"SET LOCAL ROLE {SESSION_ROLE}")
+                try:
+                    try:
+                        principal=verify_session(token,trust,lambda u,o,d:resolve(c,u,o,d))
+                    except (ValueError,jwt.InvalidTokenError):
+                        require(expected is None,"Current fixture session denied")
+                    else:
+                        require(expected is not None and principal.identity_epoch==expected,"Unexpected session accepted")
+                finally:
+                    c.exec_driver_sql("RESET ROLE")
+            c.exec_driver_sql(f"SET LOCAL ROLE {SESSION_ROLE}")
+            try:check_privileges(c)
+            finally:c.exec_driver_sql("RESET ROLE")
+            old_token=sign(0)
+            session(old_token,None)
+
             def denied(key):
                 before=count("receipts")
                 try:execute(c,key)
@@ -80,25 +111,42 @@ def run():
             c.exec_driver_sql("DROP TRIGGER synthetic_fi_failure ON public.users")
             c.exec_driver_sql("DROP FUNCTION public.aranya_fixture_fi_reject_activation()")
             require(execute(c,enroll)["next_epoch"]==0,"Enrollment failed");state(0,True);denied(enroll)
+            session(old_token,0)
+            session(sign(1),None)
+            session(sign(0,org="foreign"),None)
+            session(sign(0,role="FOREST_IT"),None)
+            session(sign(0,aud=AUDIENCES["economy"]),None)
             stale,_=stage(Action.REVOKE,1,"stale");denied(stale);state(0,True)
             revoke,authority=stage(Action.REVOKE,0,"revoke")
             c.execute(fi("authorities").update().where(fi("authorities").c.id==authority).values(active=False))
             denied(revoke);state(0,True)
             c.execute(fi("authorities").update().where(fi("authorities").c.id==authority).values(active=True))
             require(execute(c,revoke)["next_epoch"]==1,"Revocation failed");state(1,False)
+            session(old_token,None)
+            session(sign(1),None)
             react,_=stage(Action.REACTIVATE,1,"reactivate")
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==react).values(revoked=True))
             denied(react);state(1,False)
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==react).values(revoked=False))
             require(execute(c,react)["next_epoch"]==2,"Reactivation failed");state(2,True)
+            session(old_token,None)
+            renewed_token=sign(2)
+            session(renewed_token,2)
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id==react).values(revoked=True))
+            session(renewed_token,None)
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id==react).values(revoked=False))
+            session(renewed_token,2)
             require(count("receipts")==3 and count("bindings")==1 and count("epochs")==1,"Invalid ledger")
             report=dict(synthetic_transitions=3,denied_transitions=4,injected_failure_rollback=1,final_epoch=2,
-                        rollback_only=True,production_authorized=False,token_issued=False)
+                        rollback_only=True,production_authorized=False,production_token_issued=False,
+                        synthetic_session_checks=12,restricted_table_denials=18,foreign_projection_denials=2)
         finally:
             tx.rollback()
     with engine.connect() as c:
         require(c.execute(sa.text("SELECT count(*) FROM organizations WHERE id=:id"),{"id":ORG}).scalar_one()==0,"Fixture escaped rollback")
         require(c.execute(sa.text("SELECT count(*) FROM forest_identity_receipts")).scalar_one()==0,"Receipts escaped rollback")
+        require(c.execute(sa.text("SELECT count(*) FROM pg_roles WHERE rolname=:role"),{"role":SESSION_ROLE}).scalar_one()==0,"Fixture role escaped rollback")
+        require(c.execute(sa.text("SELECT to_regprocedure('public.aranya_fixture_fi_resolve(text,text)') IS NULL")).scalar_one(),"Fixture function escaped rollback")
     return report
 
 
