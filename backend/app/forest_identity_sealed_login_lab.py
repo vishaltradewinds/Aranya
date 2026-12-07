@@ -36,15 +36,15 @@ ISSUER="https://forest-record-fixture.example.test"
 def body(stage):
     caller=CALLERS[stage]
     raw=FUNCTIONS[stage]
-    prior_check="""IF NOT EXISTS (SELECT 1 FROM public.forest_identity_consents v
-         JOIN public.users u ON u.id=v.actor_id
-         JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=v.actor_epoch AND x.last_request_id=v.actor_receipt_id
+    prior_check="""IF NOT EXISTS (SELECT 1 FROM public.forest_identity_consents prior
+         JOIN public.users u ON u.id=prior.actor_id
+         JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=prior.actor_epoch AND x.last_request_id=prior.actor_receipt_id
          JOIN public.forest_identity_proofs p ON p.request_id=x.last_request_id
-         JOIN public.forest_identity_authorities d ON d.id=v.authority_id
-         WHERE v.request_id='synthetic-fi-auth-login-enroll' AND v.stage='REQUEST'
+         JOIN public.forest_identity_authorities d ON d.id=prior.authority_id
+         WHERE prior.request_id='synthetic-fi-auth-login-enroll' AND prior.stage='REQUEST'
           AND u.active AND u.role='FOREST_HEADQUARTERS' AND u.organization_id='synthetic-fi-org'
-          AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until AND p.provider_evidence_sha256=v.proof_sha256
-          AND d.active AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=v.delegation_sha256)
+          AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until AND p.provider_evidence_sha256=prior.proof_sha256
+          AND d.active AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=prior.delegation_sha256)
        THEN RAISE EXCEPTION 'Prior authorization denied' USING ERRCODE='42501'; END IF;""" if stage=="APPROVE" else ""
     return f"""DECLARE e public.aranya_fixture_fi_record_envelopes; t bigint; v jsonb; r jsonb; aid text;
     BEGIN

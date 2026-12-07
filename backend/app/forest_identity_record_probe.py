@@ -20,11 +20,12 @@ from .forest_identity_execution_probe import stage_fixture
 from .forest_identity_record_lab import ORG,A,B,TARGET,HQ,FIELD,fi,now,create_request,approve_request
 from .managed_identity_token import trust_snapshot,AUDIENCES
 
+ROOTS=("synthetic-fi-root-a","synthetic-fi-root-b")
+
 def stage_administrators(c):
     stage_fixture(c);install_consent(c)
     at=now(c)
-    roots=("synthetic-fi-root-a","synthetic-fi-root-b")
-    for root in roots:
+    for root in ROOTS:
         c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
                   dict(u=root,o=ORG,r=HQ.value))
     def add(name,**v):c.execute(fi(name).insert().values(**v))
@@ -36,14 +37,14 @@ def stage_administrators(c):
         c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
         rid="synthetic-fi-hq-enroll-"+suffix
         da,db=rid+"-a",rid+"-b"
-        delegation(da,roots[0],HQ,"REQUEST");delegation(db,roots[1],HQ,"APPROVE")
+        delegation(da,ROOTS[0],HQ,"REQUEST");delegation(db,ROOTS[1],HQ,"APPROVE")
         bind=sha256(user.encode()).hexdigest()
-        r=Request(rid,ORG,user,HQ,roots[0],da,Action.ENROLL,None,bind,at-20,at+300)
-        add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
+        r=Request(rid,ORG,user,HQ,ROOTS[0],da,Action.ENROLL,None,bind,at-20,at+300)
+        add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
             initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
             request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
-        add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
-            initiator_authority_id=da,approver_id=roots[1],authority_id=db,action="ENROLL",
+        add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
+            initiator_authority_id=da,approver_id=ROOTS[1],authority_id=db,action="ENROLL",
             target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
         add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
             action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
@@ -85,7 +86,7 @@ def run(*,retain_fixture=False):
                 else:raise RuntimeError("Unexpected recording authorization")
                 require(before==(count("requests"),count("approvals"),count("receipts"),consent_count()),"Denied recording mutated history")
                 denials+=1
-            deny(lambda:create_request(c,r,digest,sign(roots[0]),trust))
+            deny(lambda:create_request(c,r,digest,sign(ROOTS[0]),trust))
             deny(lambda:create_request(c,r,digest,sign(B),trust))
             deny(lambda:create_request(c,r,digest,sign(A,1),trust))
             deny(lambda:create_request(c,r,"f"*64,sign(A),trust))

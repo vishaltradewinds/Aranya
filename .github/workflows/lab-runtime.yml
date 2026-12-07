@@ -40,6 +40,20 @@ jobs:
         run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_execution_probe
       - name: Native authenticated forest identity request and approval recording
         run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe
+      - name: Fresh disposable actual forest recording login acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_sealed_login_lab
+      - name: Restore clean migrated lab after sealed forest recording fixture
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM users')" = 0
       - name: API and frontend startup
         run: |
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
@@ -297,12 +311,6 @@ jobs:
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe --retain-disposable-recovery-fixture
           docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_consent_recovery_acceptance.sh
-      - name: Fresh disposable actual forest recording login acceptance
-        run: |
-          docker compose -f compose.lab.yml down -v --remove-orphans
-          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
-          docker compose -f compose.lab.yml run --rm --no-deps migrate
-          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_sealed_login_lab
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
