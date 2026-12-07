@@ -98,7 +98,7 @@ def prepare(admin):
             before_upgrade=history_snapshot()
             command.upgrade(config,"head")
             command.upgrade(config,"head")
-            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Recovery head mismatch")
+            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0032_forest_identity","Recovery head mismatch")
             require(history_snapshot()==before_upgrade,"Migration rewrote historical data")
             require(scalar(c,"SELECT count(*) FROM public.commercial_review_grant_documentary_links")==0,"Unexpected legacy backfill")
         return {"executed_decisions":6,"documentary_receipts":len(history),"current_grant_active":before.active,"current_grant_version":before.version}
@@ -155,7 +155,7 @@ def prepare_canonical_link(admin):
             config.set_main_option("script_location",str(Path(__file__).resolve().parents[1]/"alembic"))
             config.attributes["connection"]=c
             command.upgrade(config,"head")
-            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0031_commercial_grant_links","Link recovery revision mismatch")
+            require(scalar(c,"SELECT version_num FROM public.alembic_version")=="0032_forest_identity","Link recovery revision mismatch")
             metadata=sa.MetaData()
             for name in LINK_COPY:
                 table=sa.Table(name,metadata,autoload_with=c,schema="public")

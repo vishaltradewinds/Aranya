@@ -1,6 +1,7 @@
 """Rollback-only synthetic transition acceptance on canonical migrated tables."""
 import json
 import sqlalchemy as sa
+from sqlalchemy.exc import DBAPIError
 from .db import Base, engine, RUNTIME
 from .auth import Role
 from .forest_identity_lifecycle import Request, Action
@@ -52,6 +53,27 @@ def run():
                 row=c.execute(sa.text("SELECT e.epoch,u.active FROM forest_identity_epochs e JOIN users u ON u.id=e.user_id WHERE u.id=:id"),{"id":target}).one()
                 require(tuple(row)==(epoch,active),"Unexpected current identity")
             enroll,authority=stage(Action.ENROLL,None,"enroll")
+            # Inject a late failure after receipt/binding/epoch INSERTs but
+            # before the canonical user state update completes.
+            c.exec_driver_sql("""CREATE FUNCTION pg_temp.fi_reject_activation() RETURNS trigger
+                LANGUAGE plpgsql AS $ BEGIN
+                IF NEW.id='synthetic-fi-target' THEN
+                    RAISE EXCEPTION 'Synthetic late identity failure' USING ERRCODE='23514';
+                END IF; RETURN NEW; END $""")
+            c.exec_driver_sql("""CREATE TRIGGER synthetic_fi_failure BEFORE UPDATE ON public.users
+                FOR EACH ROW EXECUTE FUNCTION pg_temp.fi_reject_activation()""")
+            try:
+                execute(c,enroll)
+            except DBAPIError as exc:
+                require(getattr(exc.orig,"sqlstate",None)=="23514","Unexpected injected failure")
+            else:
+                raise RuntimeError("Injected failure did not abort enrollment")
+            require(count("receipts")==0 and count("bindings")==0 and count("epochs")==0,
+                    "Partial enrollment escaped savepoint")
+            require(c.execute(sa.text("SELECT active FROM users WHERE id=:id"),{"id":target}).scalar_one() is False,
+                    "Target activation escaped savepoint")
+            c.exec_driver_sql("DROP TRIGGER synthetic_fi_failure ON public.users")
+            c.exec_driver_sql("DROP FUNCTION pg_temp.fi_reject_activation()")
             require(execute(c,enroll)["next_epoch"]==0,"Enrollment failed");state(0,True);denied(enroll)
             stale,_=stage(Action.REVOKE,1,"stale");denied(stale);state(0,True)
             revoke,authority=stage(Action.REVOKE,0,"revoke")
@@ -65,7 +87,7 @@ def run():
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==react).values(revoked=False))
             require(execute(c,react)["next_epoch"]==2,"Reactivation failed");state(2,True)
             require(count("receipts")==3 and count("bindings")==1 and count("epochs")==1,"Invalid ledger")
-            report=dict(synthetic_transitions=3,denied_transitions=4,final_epoch=2,
+            report=dict(synthetic_transitions=3,denied_transitions=4,injected_failure_rollback=1,final_epoch=2,
                         rollback_only=True,production_authorized=False,token_issued=False)
         finally:
             tx.rollback()

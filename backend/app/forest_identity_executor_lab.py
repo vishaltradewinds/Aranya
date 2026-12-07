@@ -34,7 +34,10 @@ def execute(connection, request_id):
     def optional(t,predicate):
         return c.execute(sa.select(t).where(predicate).with_for_update()).mappings().one_or_none()
     def write(stmt):
-        if c.execute(stmt).rowcount!=1: raise ValueError("Lifecycle transaction conflict")
+        # psycopg/SQLAlchemy may report -1 for INSERT rowcount. Require one
+        # actual RETURNING row, not a driver-specific rowcount heuristic.
+        rows=c.execute(stmt.returning(sa.literal(1))).all()
+        if len(rows)!=1: raise ValueError("Lifecycle transaction conflict")
 
     with c.begin_nested():
         # Serialize this synthetic organization, then lock current users and
