@@ -100,11 +100,11 @@ def create_request(c,r,confirmed_digest,token,trust):
         require(session.session_expires>now(c))
         q=fi("requests")
         require(lock(c,q,q.c.id==r.request_id,optional=True) is None)
-        c.execute(q.insert().values(id=r.request_id,organization_id=ORG,target_id=TARGET,
+        record_row=dict(id=r.request_id,organization_id=ORG,target_id=TARGET,
           initiator_id=A,initiator_authority_id=r.initiator_authority_id,action=r.action.value,
-          target_role=FIELD.value,expected_epoch=r.expected_epoch,binding_sha256=r.binding_sha256,
-          request_digest=confirmed_digest,created_at=r.created_at,expires_at=r.expires_at))
-        consent=record_consent(c,r,"REQUEST",session,token,trust,r.initiator_authority_id,at)
+          target_role=FIELD.value,authority_function="REQUEST",expected_epoch=r.expected_epoch,
+          binding_sha256=r.binding_sha256,request_digest=confirmed_digest,created_at=r.created_at,expires_at=r.expires_at)
+        consent=record_consent(c,r,"REQUEST",session,token,trust,r.initiator_authority_id,at,record_row)
         return dict(request_id=r.request_id,request_digest=confirmed_digest,
                     session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)
 
@@ -125,10 +125,10 @@ def approve_request(c,request_id,confirmed_digest,authority_id,token,trust):
         a=fi("approvals")
         require(lock(c,a,a.c.request_id==request_id,optional=True) is None)
         require(session.session_expires>now(c))
-        c.execute(a.insert().values(request_id=request_id,organization_id=ORG,target_id=TARGET,
+        record_row=dict(request_id=request_id,organization_id=ORG,target_id=TARGET,
             initiator_id=A,initiator_authority_id=r.initiator_authority_id,approver_id=B,
-            authority_id=authority_id,action=r.action.value,target_role=FIELD.value,
-            request_digest=confirmed_digest,approved_at=at))
-        consent=record_consent(c,r,"APPROVE",session,token,trust,authority_id,at)
+            authority_id=authority_id,action=r.action.value,target_role=FIELD.value,authority_function="APPROVE",
+            request_digest=confirmed_digest,approved_at=at)
+        consent=record_consent(c,r,"APPROVE",session,token,trust,authority_id,at,record_row)
         return dict(request_id=request_id,request_digest=confirmed_digest,
                     session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)

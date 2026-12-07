@@ -13,6 +13,7 @@ from .db import engine,RUNTIME
 from .db_security_probe import identity,require,expect_sqlstate
 from .forest_identity_consent_candidate import install as install_consent,TABLE as CONSENT
 from .forest_identity_confirmed_execution_lab import execute_confirmed
+from .forest_identity_restricted_record_lab import install as install_recorders,qualify_permissions,remove as remove_recorders
 from .forest_identity_lifecycle import Request,Action
 from .forest_identity_executor_lab import execute
 from .forest_identity_execution_probe import stage_fixture
@@ -55,6 +56,9 @@ def run(*,retain_fixture=False):
                 add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
                     action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
                 require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+            install_recorders(c)
+            restricted_denials=qualify_permissions(c)
+            require(restricted_denials==62,"Unexpected recording privilege inventory")
             key=Ed25519PrivateKey.generate()
             issuer="https://forest-record-fixture.example.test"
             trust=trust_snapshot(issuer,"forest",{"fixture":key.public_key().public_bytes_raw().hex()})
@@ -187,6 +191,8 @@ def run(*,retain_fixture=False):
                         confirmed_enrollment=1,confirmed_execution_denials=execution_denials,
                         missing_execution_provenance_denied=True,confirmed_execution_rollback_only=True,
                         rollback_only=True,production_authorized=False,statutory_authority_verified=False)
+            remove_recorders(c)
+            report.update(restricted_recording_role_denials=restricted_denials,restricted_recording_roles_removed=True)
             if retain_fixture:
                 tx.commit()
                 report.update(rollback_only=False,confirmed_execution_rollback_only=False,

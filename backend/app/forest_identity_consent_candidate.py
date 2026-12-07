@@ -23,7 +23,7 @@ def install(c):
         AND tgrelid='public.forest_identity_consents'::regclass
         AND tgname IN ('fi_validate_consent','aranya_protect_row','aranya_protect_truncate')""")).scalar_one()==3)
 
-def record(c,r,stage,session,token,trust,authority_id,at):
+def record(c,r,stage,session,token,trust,authority_id,at,record_row):
     guard(c);identity(c)
     # Invoked only immediately after successful cryptographic session verification
     # and canonical row locks, within the recording operation's savepoint.
@@ -40,8 +40,7 @@ def record(c,r,stage,session,token,trust,authority_id,at):
         approval_request_id=r.request_id if stage=="APPROVE" else None,recorded_at=at,session_expires=session.session_expires,
         issuer=trust.issuer,key_id=kid,key_sha256=sha256(public).hexdigest(),session_sha256=sha256(token.encode("ascii")).hexdigest(),
         delegation_sha256=row["delegation_evidence_sha256"],proof_sha256=row["provider_evidence_sha256"])
-    cols=",".join(values)
-    binds=",".join(":"+k for k in values)
-    require(c.execute(sa.text(f"INSERT INTO {TABLE} ({cols}) VALUES ({binds}) RETURNING request_id"),values).scalar_one()==r.request_id)
+    from .forest_identity_restricted_record_lab import persist
+    require(persist(c,stage,record_row,values)==r.request_id)
     return dict(stage=stage,actor_epoch=session.identity_epoch,actor_receipt_id=row["last_request_id"],
                 authenticated_recording_observed=True,request_signature_verified=False,production_authorized=False)
