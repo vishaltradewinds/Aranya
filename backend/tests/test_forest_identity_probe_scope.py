@@ -12,11 +12,13 @@ import pytest
 
 from app import forest_identity_record_probe, forest_identity_sealed_login_lab
 from app import forest_identity_record_lab, forest_identity_consent_candidate, forest_identity_sealed_execution_lab
+from app import forest_identity_login_lab
 
 
 @pytest.mark.parametrize("module",[
     forest_identity_record_probe,forest_identity_sealed_login_lab,
-    forest_identity_record_lab,forest_identity_consent_candidate,forest_identity_sealed_execution_lab])
+    forest_identity_record_lab,forest_identity_consent_candidate,forest_identity_sealed_execution_lab,
+    forest_identity_login_lab])
 def test_probe_global_references_resolve(module):
     source=inspect.getsource(module)
     table=symtable.symtable(source,inspect.getfile(module),"exec")
@@ -140,3 +142,20 @@ def test_sealed_recording_reactivation_fixed_scope(stage):
     assert "v->>'request_id'='"+forest_identity_sealed_login_lab.REACTIVATE_RID+"'" in sql
     assert "v->>'action'='REACTIVATE'" in sql
     assert "x.epoch=1 AND h.after_epoch=1 AND h.action='REVOKE'" in sql
+
+
+def test_sealed_session_reader_is_explicit_opt_in():
+    cls=forest_identity_login_lab.RestrictedSessionLab
+    assert cls(object()).sealed_fixture is False
+    assert cls(object(),sealed_fixture=True).sealed_fixture is True
+
+
+def test_restricted_session_check_rejects_expired_token_before_database(monkeypatch):
+    import jwt
+    lab=forest_identity_login_lab.RestrictedSessionLab(object())
+    token=lab.token(0)
+    def expired(*args,**kwargs):
+        raise jwt.ExpiredSignatureError("expired fixture")
+    monkeypatch.setattr(forest_identity_login_lab.jwt,"decode",expired)
+    with pytest.raises(jwt.ExpiredSignatureError):
+        lab.check(token,None,locked=True)

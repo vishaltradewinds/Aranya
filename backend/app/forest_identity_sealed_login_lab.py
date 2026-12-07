@@ -24,6 +24,8 @@ from .forest_identity_consent_candidate import consent_values
 from .forest_identity_record_probe import stage_administrators
 from .forest_identity_restricted_record_lab import install as install_raw,remove as remove_raw,FUNCTIONS,ROLES,TABLES
 from .managed_identity_token import trust_snapshot,AUDIENCES
+from .forest_identity_login_lab import RestrictedSessionLab
+from .forest_identity_session_lab import check_privileges
 
 STAGES=("REQUEST","APPROVE")
 CALLERS={s:"aranya_fi_login_"+s.lower() for s in STAGES}
@@ -176,6 +178,7 @@ def run():
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     passwords={s:token_hex(32) for s in STAGES}
     readers={}
+    sessions=None
     installed=False
     denials=0
     try:
@@ -253,6 +256,25 @@ def run():
         deny("APPROVE",secret);state(3,3,2,0)
         from .forest_identity_sealed_execution_lab import qualify
         execution=qualify(engine,r,token_a,token_b,trust)
+        # Reader uses a separate actual database login and independent signing
+        # key. Keep the same signed epoch-0 token through all three transitions.
+        sessions=RestrictedSessionLab(engine,sealed_fixture=True)
+        sessions.__enter__()
+        epoch0=sessions.token(0)
+        epoch1=sessions.token(1)
+        epoch2=sessions.token(2)
+        with sessions.reader.begin() as c:
+            sessions.login(c)
+            check_privileges(c)
+            expect_sqlstate(c,"SET ROLE aranya_lab","42501")
+        session_checks=0
+        def check_session(token,expected):
+            nonlocal session_checks
+            sessions.check(token,expected,locked=True)
+            session_checks+=1
+        check_session(epoch0,0)
+        check_session(epoch1,None)
+        check_session(epoch2,None)
         # Second fixed transition uses the same real request and approval logins.
         with engine.begin() as c:
             t=now(c)
@@ -272,7 +294,13 @@ def run():
             secret=seal(c,"APPROVE",revoke,rb,trust)
         with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REVOKE_RID,"Revocation approval failed")
         deny("APPROVE",secret)
+        # Enrollment proof was revoked before lifecycle execution; the
+        # old signed credential must already fail closed.
+        check_session(epoch0,None)
         revocation=qualify(engine,revoke,ra,rb,trust)
+        check_session(epoch0,None)
+        check_session(epoch1,None)
+        check_session(epoch2,None)
         # Third fixed transition preserves the original binding and uses a new proof.
         with engine.begin() as c:
             t=now(c)
@@ -291,6 +319,19 @@ def run():
         with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REACTIVATE_RID,"Reactivation approval failed")
         deny("APPROVE",secret)
         reactivation=qualify(engine,reactivate,ca,cb,trust)
+        check_session(epoch0,None)
+        check_session(epoch1,None)
+        check_session(epoch2,2)
+        # A further proof change after activation must deny the current epoch.
+        with engine.begin() as c:
+            identity(c)
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id==REACTIVATE_RID).values(revoked=True))
+        check_session(epoch2,None)
+        with engine.begin() as c:
+            identity(c)
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id==REACTIVATE_RID).values(revoked=False))
+        check_session(epoch2,2)
+        require(session_checks==12,"Incomplete restricted session inventory")
         with engine.connect() as c:
             identity(c)
             require(scalar(c,"SELECT count(*) FROM forest_identity_consents")==6,"Incomplete lifecycle consent history")
@@ -300,10 +341,15 @@ def run():
         return dict(actual_restricted_logins=2,denials=denials,request_recorded=3,approval_recorded=3,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
-                    restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation)
+                    restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation,
+                    restricted_lifecycle_session_checks=session_checks,stale_session_rejected=True,
+                    current_epoch_session_verified=True,independent_session_reader=True)
     finally:
-        for reader in readers.values():reader.dispose()
-        if installed:
-            with engine.begin() as c:remove(c)
+        try:
+            if sessions is not None:sessions.__exit__()
+        finally:
+            for reader in readers.values():reader.dispose()
+            if installed:
+                with engine.begin() as c:remove(c)
 
 if __name__=="__main__":print(json.dumps(run(),sort_keys=True))

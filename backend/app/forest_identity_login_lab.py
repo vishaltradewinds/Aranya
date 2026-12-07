@@ -18,8 +18,9 @@ ISSUER="https://forest-fixture.example.test"
 
 
 class RestrictedSessionLab:
-    def __init__(self,admin):
+    def __init__(self,admin,*,sealed_fixture=False):
         self.admin=admin
+        self.sealed_fixture=sealed_fixture
         self.reader=None
         self.key=Ed25519PrivateKey.generate()
         self.trust=trust_snapshot(ISSUER,"forest",{"fixture":self.key.public_key().public_bytes_raw().hex()})
@@ -29,8 +30,20 @@ class RestrictedSessionLab:
         password=token_hex(32)
         with self.admin.begin() as c:
             identity(c)
-            require(scalar(c,"SELECT count(*) FROM organizations")==1
-                    and scalar(c,"SELECT count(*) FROM users")==3
+            require(scalar(c,"SELECT count(*) FROM organizations")==1,"Fresh enrolled fixture required")
+            if self.sealed_fixture:
+                require(scalar(c,"SELECT count(*) FROM users")==5
+                    and scalar(c,"SELECT count(*) FROM forest_identity_receipts")==3
+                    and scalar(c,"SELECT count(*) FROM forest_identity_consents")==2
+                    and scalar(c,"""SELECT count(*) FROM public.forest_identity_receipts h
+                       JOIN public.forest_identity_epochs e ON e.last_request_id=h.request_id
+                       JOIN public.users u ON u.id=e.user_id
+                       WHERE h.request_id='synthetic-fi-auth-login-enroll' AND h.target_id='synthetic-fi-target'
+                         AND h.action='ENROLL' AND h.after_epoch=0 AND e.epoch=0
+                         AND u.active AND u.organization_id='synthetic-fi-org' AND u.role='FOREST_FIELD'""")==1,
+                    "Fresh sealed enrolled fixture required")
+            else:
+                require(scalar(c,"SELECT count(*) FROM users")==3
                     and scalar(c,"SELECT count(*) FROM forest_identity_receipts")==1,"Fresh enrolled fixture required")
             install(c)
             require(scalar(c,"SELECT to_regprocedure('public.aranya_fixture_fi_lock_resolve(text,text)') IS NULL"),"Existing lock function")
@@ -99,9 +112,14 @@ class RestrictedSessionLab:
         else:
             require(expected is not None and principal.identity_epoch==expected,"Unexpected restricted session accepted")
 
-    def check(self,token,expected):
+    def check(self,token,expected,*,locked=False):
+        # Establish that denial is a current-state result, not token expiry.
+        claims=jwt.decode(token,self.trust.keys["fixture"],algorithms=["EdDSA"],
+                          issuer=ISSUER,audience=AUDIENCES["forest"],
+                          options={"require":["exp","iat","epoch"],"strict_aud":True})
+        require(claims["exp"]>int(time.time()),"Fixture credential expired")
         with self.reader.begin() as c:
-            self.verify(c,token,expected)
+            self.verify(c,token,expected,locked=locked)
 
     def qualify_initial(self,token):
         with self.reader.begin() as c:
