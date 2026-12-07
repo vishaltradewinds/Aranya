@@ -11,6 +11,7 @@ from .db_security_probe import identity
 from .forest_identity_session_lab import guard, SQL as PROJECTION
 from .forest_identity_lifecycle import Request,Action,valid_id,valid_digest,instant,require
 from .managed_identity_token import CurrentIdentity, ManagedTrust, verify_session
+from .forest_identity_consent_candidate import record as record_consent
 
 ORG="synthetic-fi-org"
 A="synthetic-fi-hq-a"
@@ -103,8 +104,9 @@ def create_request(c,r,confirmed_digest,token,trust):
           initiator_id=A,initiator_authority_id=r.initiator_authority_id,action=r.action.value,
           target_role=FIELD.value,expected_epoch=r.expected_epoch,binding_sha256=r.binding_sha256,
           request_digest=confirmed_digest,created_at=r.created_at,expires_at=r.expires_at))
+        consent=record_consent(c,r,"REQUEST",session,token,trust,r.initiator_authority_id,at)
         return dict(request_id=r.request_id,request_digest=confirmed_digest,
-                    session_epoch=session.identity_epoch,simulated=True,production_authorized=False)
+                    session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)
 
 def approve_request(c,request_id,confirmed_digest,authority_id,token,trust):
     with c.begin_nested():
@@ -127,5 +129,6 @@ def approve_request(c,request_id,confirmed_digest,authority_id,token,trust):
             initiator_id=A,initiator_authority_id=r.initiator_authority_id,approver_id=B,
             authority_id=authority_id,action=r.action.value,target_role=FIELD.value,
             request_digest=confirmed_digest,approved_at=at))
+        consent=record_consent(c,r,"APPROVE",session,token,trust,authority_id,at)
         return dict(request_id=request_id,request_digest=confirmed_digest,
-                    session_epoch=session.identity_epoch,simulated=True,production_authorized=False)
+                    session_epoch=session.identity_epoch,consent=consent,simulated=True,production_authorized=False)

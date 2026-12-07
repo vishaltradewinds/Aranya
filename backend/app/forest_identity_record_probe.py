@@ -10,7 +10,8 @@ import jwt
 import sqlalchemy as sa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .db import engine,RUNTIME
-from .db_security_probe import identity,require
+from .db_security_probe import identity,require,expect_sqlstate
+from .forest_identity_consent_candidate import install as install_consent,TABLE as CONSENT
 from .forest_identity_lifecycle import Request,Action
 from .forest_identity_executor_lab import execute
 from .forest_identity_execution_probe import stage_fixture
@@ -22,7 +23,7 @@ def run():
     with engine.connect() as c:
         tx=c.begin()
         try:
-            identity(c);stage_fixture(c)
+            identity(c);stage_fixture(c);install_consent(c)
             at=now(c)
             roots=("synthetic-fi-root-a","synthetic-fi-root-b")
             for root in roots:
@@ -61,14 +62,15 @@ def run():
             r=Request(rid,ORG,TARGET,FIELD,A,da,Action.ENROLL,None,"b"*64,now(c),at+300)
             digest=r.digest()
             def count(name):return c.execute(sa.select(sa.func.count()).select_from(fi(name))).scalar_one()
+            def consent_count():return c.execute(sa.text("SELECT count(*) FROM "+CONSENT)).scalar_one()
             denials=0
             def deny(fn):
                 nonlocal denials
-                before=(count("requests"),count("approvals"),count("receipts"))
+                before=(count("requests"),count("approvals"),count("receipts"),consent_count())
                 try:fn()
                 except (ValueError,jwt.InvalidTokenError):pass
                 else:raise RuntimeError("Unexpected recording authorization")
-                require(before==(count("requests"),count("approvals"),count("receipts")),"Denied recording mutated history")
+                require(before==(count("requests"),count("approvals"),count("receipts"),consent_count()),"Denied recording mutated history")
                 denials+=1
             deny(lambda:create_request(c,r,digest,sign(roots[0]),trust))
             deny(lambda:create_request(c,r,digest,sign(B),trust))
@@ -88,15 +90,37 @@ def run():
             require(approve_request(c,rid,digest,db,sign(B),trust)["request_digest"]==digest,"Independent approval failed")
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             require(count("requests")==3 and count("approvals")==3 and count("receipts")==2,"Unexpected recording ledger")
+            rows=c.execute(sa.text("SELECT stage,actor_id,actor_epoch,actor_receipt_id,request_digest FROM "+CONSENT+" ORDER BY stage")).all()
+            require([tuple(x) for x in rows]==[("APPROVE",B,0,"synthetic-fi-hq-enroll-b",digest),
+                ("REQUEST",A,0,"synthetic-fi-hq-enroll-a",digest)],"Consent provenance mismatch")
+            for sql in ("UPDATE "+CONSENT+" SET actor_epoch=actor_epoch","DELETE FROM "+CONSENT,"TRUNCATE "+CONSENT):
+                expect_sqlstate(c,sql,"23514")
+            # Drop candidate table inside a nested transaction. The recording
+            # cannot fall back to an unaudited request; outer fixture survives.
+            sp=c.begin_nested()
+            try:
+                c.exec_driver_sql("DROP TABLE "+CONSENT)
+                extra="synthetic-fi-auth-extra"
+                delegation(extra+"-a",A,FIELD,"REQUEST")
+                extra_r=replace(r,request_id=extra,initiator_authority_id=extra+"-a",created_at=now(c))
+                from sqlalchemy.exc import DBAPIError
+                try:create_request(c,extra_r,extra_r.digest(),sign(A),trust)
+                except DBAPIError:pass
+                else:raise RuntimeError("Recording succeeded without provenance storage")
+                require(count("requests")==3,"Unaudited request survived")
+            finally:sp.rollback()
+            require(consent_count()==2,"Candidate provenance not restored")
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recording activated target")
             report=dict(enrolled_fixture_hq_accounts=2,explicit_unbound_roots=2,authenticated_requests=1,
                         independent_approvals=1,recording_denials=denials,target_activation=False,
+                        consent_records=2,immutable_consent_denials=3,missing_storage_atomic_denial=True,
                         rollback_only=True,production_authorized=False,statutory_authority_verified=False)
         finally:tx.rollback()
     with engine.connect() as c:
         identity(c)
         require(c.execute(sa.text("SELECT count(*) FROM organizations WHERE id=:o"),{"o":ORG}).scalar_one()==0,"Fixture escaped rollback")
         require(c.execute(sa.text("SELECT count(*) FROM forest_identity_requests")).scalar_one()==0,"Requests escaped rollback")
+        require(c.execute(sa.text("SELECT to_regclass(:name) IS NULL"),{"name":CONSENT}).scalar_one(),"Candidate schema escaped rollback")
     return report
 
 if __name__=="__main__":print(json.dumps(run(),sort_keys=True))
