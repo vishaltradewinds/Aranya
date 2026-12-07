@@ -94,3 +94,16 @@ def test_sealed_execution_sql_contract():
     assert "calculated IS DISTINCT FROM e.result_digest" in m.SQL
     assert "INSERT INTO public.forest_identity_receipts" in m.SQL
     assert "UPDATE public.users SET active=true" in m.SQL
+
+
+def test_sealed_revocation_fixed_scope_and_digest_contract():
+    m=forest_identity_sealed_execution_lab
+    sql=m.revocation_sql()
+    assert "WHERE id='"+m.REVOKE_RID+"'" in sql
+    assert "q.action<>'REVOKE'" in sql
+    assert "'next_epoch',1,'active',false" in sql
+    assert "UPDATE public.forest_identity_epochs SET epoch=1" in sql
+    assert "INSERT INTO public.forest_identity_bindings" not in sql
+    assert "e.target_proof_sha256<>'not-required'" in sql
+    assert "IF n<>2" in sql
+    assert "calculated IS DISTINCT FROM e.result_digest" in sql

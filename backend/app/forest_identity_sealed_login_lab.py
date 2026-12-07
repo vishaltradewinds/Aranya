@@ -31,6 +31,7 @@ OWNER="aranya_fi_sealed_owner"
 ENVELOPES="public.aranya_fixture_fi_record_envelopes"
 WRAPPERS={s:"public.aranya_fixture_fi_consume_"+s.lower() for s in STAGES}
 RID="synthetic-fi-auth-login-enroll"
+REVOKE_RID="synthetic-fi-auth-login-revoke"
 ISSUER="https://forest-record-fixture.example.test"
 
 def body(stage):
@@ -41,7 +42,7 @@ def body(stage):
          JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=prior.actor_epoch AND x.last_request_id=prior.actor_receipt_id
          JOIN public.forest_identity_proofs p ON p.request_id=x.last_request_id
          JOIN public.forest_identity_authorities d ON d.id=prior.authority_id
-         WHERE prior.request_id='synthetic-fi-auth-login-enroll' AND prior.stage='REQUEST'
+         WHERE prior.request_id=(v->>'request_id') AND prior.stage='REQUEST'
           AND u.active AND u.role='FOREST_HEADQUARTERS' AND u.organization_id='synthetic-fi-org'
           AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until AND p.provider_evidence_sha256=prior.proof_sha256
           AND d.active AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=prior.delegation_sha256)
@@ -58,7 +59,7 @@ def body(stage):
       PERFORM user_id FROM public.forest_identity_epochs WHERE user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b','synthetic-fi-target') ORDER BY user_id FOR SHARE;
       PERFORM p.request_id FROM public.forest_identity_proofs p JOIN public.forest_identity_epochs x
         ON x.last_request_id=p.request_id WHERE x.user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b') ORDER BY p.request_id FOR SHARE OF p;
-      PERFORM id FROM public.forest_identity_authorities WHERE id IN ('{RID}-a','{RID}-b') ORDER BY id FOR SHARE;
+      PERFORM id FROM public.forest_identity_authorities WHERE id IN ('{RID}-a','{RID}-b','{REVOKE_RID}-a','{REVOKE_RID}-b') ORDER BY id FOR SHARE;
       DELETE FROM public.aranya_fixture_fi_record_envelopes
         WHERE stage='{stage}' AND secret_sha256=encode(sha256(convert_to(p_secret,'UTF8')),'hex')
         RETURNING * INTO e;
@@ -66,14 +67,25 @@ def body(stage):
       t:=floor(extract(epoch FROM clock_timestamp()))::bigint;
       v:=e.consent; r:=e.record_row;
       aid:=v->>'authority_id';
-      IF e.expires_at<=t OR v->>'request_id' IS DISTINCT FROM '{RID}'
-        OR v->>'action' IS DISTINCT FROM 'ENROLL' OR v->>'stage' IS DISTINCT FROM '{stage}'
+      IF e.expires_at<=t OR NOT (
+           (v->>'request_id'='{RID}' AND v->>'action'='ENROLL')
+           OR (v->>'request_id'='{REVOKE_RID}' AND v->>'action'='REVOKE'))
+        OR v->>'stage' IS DISTINCT FROM '{stage}'
+        OR aid IS DISTINCT FROM (v->>'request_id')||CASE WHEN '{stage}'='REQUEST' THEN '-a' ELSE '-b' END
         OR (v->>'session_expires')::bigint<=t
         OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id='synthetic-fi-target'
-             AND u.organization_id='synthetic-fi-org' AND u.role='FOREST_FIELD' AND NOT u.active)
-        OR EXISTS (SELECT 1 FROM public.forest_identity_epochs WHERE user_id='synthetic-fi-target')
-        OR EXISTS (SELECT 1 FROM public.forest_identity_bindings WHERE user_id='synthetic-fi-target')
-        OR EXISTS (SELECT 1 FROM public.forest_identity_receipts WHERE target_id='synthetic-fi-target')
+             AND u.organization_id='synthetic-fi-org' AND u.role='FOREST_FIELD'
+             AND u.active=(v->>'action'='REVOKE'))
+        OR (v->>'action'='ENROLL' AND (EXISTS (SELECT 1 FROM public.forest_identity_epochs WHERE user_id='synthetic-fi-target')
+          OR EXISTS (SELECT 1 FROM public.forest_identity_bindings WHERE user_id='synthetic-fi-target')
+          OR EXISTS (SELECT 1 FROM public.forest_identity_receipts WHERE target_id='synthetic-fi-target')))
+        OR (v->>'action'='REVOKE' AND (
+          (SELECT count(*) FROM public.forest_identity_receipts WHERE target_id='synthetic-fi-target')<>1
+          OR NOT EXISTS (SELECT 1 FROM public.forest_identity_epochs x
+            JOIN public.forest_identity_bindings b ON b.user_id=x.user_id AND b.binding_sha256=x.binding_sha256
+            JOIN public.forest_identity_receipts h ON h.request_id=x.last_request_id AND h.target_id=x.user_id
+            WHERE x.user_id='synthetic-fi-target' AND x.epoch=0 AND h.after_epoch=0 AND h.action='ENROLL'
+              AND h.request_id='{RID}' AND b.request_id='{RID}')))
         OR NOT EXISTS (SELECT 1 FROM public.forest_identity_authorities d WHERE d.id=aid AND d.active
              AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=v->>'delegation_sha256')
         OR NOT EXISTS (SELECT 1 FROM public.users u JOIN public.forest_identity_epochs x ON x.user_id=u.id
@@ -127,7 +139,7 @@ def seal(c,stage,r,token,trust):
             r,p,at,row=prepare_request(c,r,r.digest(),token,trust)
             aid=r.initiator_authority_id
         else:
-            aid=RID+"-b"
+            aid=r.request_id+"-b"
             r,p,at,row=prepare_approval(c,r.request_id,r.digest(),aid,token,trust)
         v=consent_values(c,r,stage,p,token,trust,aid,at)
         secret=token_hex(32)
@@ -231,10 +243,30 @@ def run():
         deny("APPROVE",secret);state(3,3,2,0)
         from .forest_identity_sealed_execution_lab import qualify
         execution=qualify(engine,r,token_a,token_b,trust)
-        return dict(actual_restricted_logins=2,denials=denials,request_recorded=1,approval_recorded=1,
+        # Second fixed transition uses the same real request and approval logins.
+        with engine.begin() as c:
+            t=now(c)
+            for actor_id,stage,suffix in ((A,"REQUEST","-a"),(B,"APPROVE","-b")):
+                c.execute(fi("authorities").insert().values(id=REVOKE_RID+suffix,actor_id=actor_id,
+                    organization_id=ORG,action="REVOKE",target_role=FIELD.value,function=stage,
+                    delegation_evidence_sha256="a"*64,valid_from=t-1,valid_until=t+180,active=True))
+            # A revoked target proof must not prevent security revocation.
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id==RID).values(revoked=True))
+            revoke=Request(REVOKE_RID,ORG,TARGET,FIELD,A,REVOKE_RID+"-a",Action.REVOKE,0,r.binding_sha256,t,t+120)
+            ra=sign(A)
+            secret=seal(c,"REQUEST",revoke,ra,trust)
+        with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==REVOKE_RID,"Revocation request failed")
+        deny("REQUEST",secret)
+        with engine.begin() as c:
+            rb=sign(B)
+            secret=seal(c,"APPROVE",revoke,rb,trust)
+        with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REVOKE_RID,"Revocation approval failed")
+        deny("APPROVE",secret)
+        revocation=qualify(engine,revoke,ra,rb,trust)
+        return dict(actual_restricted_logins=2,denials=denials,request_recorded=2,approval_recorded=2,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
-                    restricted_execution=execution)
+                    restricted_execution=execution,restricted_revocation=revocation)
     finally:
         for reader in readers.values():reader.dispose()
         if installed:
