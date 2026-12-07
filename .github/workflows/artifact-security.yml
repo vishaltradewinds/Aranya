@@ -504,6 +504,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/aranya-wolfi-cache"
           archive="$RUNNER_TEMP/aranya-wolfi.tar"
           docker save aranya-api-wolfi-diagnostic -o "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d" " -f1)
           trap 'rm -f "$archive"' EXIT
           scan=0
           docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-cache:/root/.cache/trivy" \
@@ -525,6 +526,10 @@ jobs:
           assert not rows, 'strict vulnerability gate failed'
           PY
           test "$scan" = 0
+          read -r candidate user < wolfi-qualification/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$candidate" "$scanner" "$(git rev-parse HEAD)" wolfi-qualification/scan.json wolfi-qualification/sbom.cdx.json wolfi-qualification/scan-archive-receipt.json
       - name: Exact scanned Wolfi image native PostgreSQL and evidence acceptance
         run: |
           set -euo pipefail
@@ -703,11 +708,7 @@ jobs:
           read -r web_id web_user < qualification/web-openssl-image.txt
           test "$web_user" = 65532:65532
           test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$web_id"
-          archive="$RUNNER_TEMP/aranya-paired-web.tar"
-          trap 'rm -f "$archive"' EXIT
-          docker save "$web_id" -o "$archive"
-          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
-          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-openssl-sbom.cdx.json
+          # Scan and SBOM generated from one archive by web_openssl_candidate.sh.
           python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
       - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
         run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh

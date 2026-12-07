@@ -72,8 +72,16 @@ test "$ready" = 1
 printf 'Synthetic /forest smoke passed; not integrated or release approved\n' > qualification/web-openssl-smoke.txt
 scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
 docker save aranya-web-openssl-diagnostic -o "$work/image.tar"
+archive_sha=$(sha256sum "$work/image.tar" | cut -d" " -f1)
 docker run --rm -v "$work/image.tar:/image.tar:ro" \
     -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
     "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
     --format json --exit-code 1 --timeout 5m > qualification/web-openssl-audit.json
+docker run --rm -v "$work/image.tar:/image.tar:ro" \
+    -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+    "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-openssl-sbom.cdx.json
+read -r candidate user < qualification/web-openssl-image.txt
+test "$user" = 65532:65532
+test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$candidate"
+python3 infra/qualification/scan_archive_receipt.py "$work/image.tar" "$archive_sha" "$candidate" "$scanner" "$(git rev-parse HEAD)" qualification/web-openssl-audit.json qualification/web-openssl-sbom.cdx.json qualification/web-scan-archive-receipt.json
 echo 'PATCHED_FRONTEND_DIAGNOSTIC_STRICT_SCAN_PASSED'

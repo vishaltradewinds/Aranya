@@ -1,4 +1,8 @@
 import json
+import hashlib
+from scan_archive_receipt import SCANNER, create_receipt, digest
+import io
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,6 +34,13 @@ class CandidateEvidence(unittest.TestCase):
                      "paired-web/full-department-browser.txt","paired-web/full-gateway-browser.txt",
                      "paired-web/full-dossier-http.txt","paired-web/full-dossier-fixture.txt"):
             self.put(name,"fixture evidence")
+        for receipt,scan,sbom,image in (("scan-archive-receipt.json","scan.json","sbom.cdx.json",self.api),
+            ("paired-web/web-scan-archive-receipt.json","paired-web/web-openssl-audit.json","paired-web/web-openssl-sbom.cdx.json",self.web)):
+            self.put(receipt,json.dumps(dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",
+                source_commit=self.commit,image_id=image,archive_sha256="f"*64,scanner=SCANNER,
+                scan_sha256=hashlib.sha256((self.root/scan).read_bytes()).hexdigest(),
+                sbom_sha256=hashlib.sha256((self.root/sbom).read_bytes()).hexdigest(),
+                archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)))
         self.forest_report={"contract":"ARANYA-FOREST-CONSOLIDATION-BROWSER/1","preparedness_reference_and_revocation":True,"ecology_complete_and_incomplete":True,"session_draft_network_retry":True,"encrypted_backup_reload_and_restore":True,"wrong_passphrase_rejected":True,"tampered_ciphertext_rejected":True,"acknowledged_draft_idempotent_replay":True,"session_cleanup":True,"synthetic":True,"production_authorized":False,"network_fault_injection":True,"offline_login_qualified":False}
         self.put("paired-web/full-department-browser.txt","FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps(self.forest_report))
         self.put("paired-web/full-grant-history-browser.json",json.dumps({"reviewer_grant_live_browser_read_checks":57,"explicit_http_mutation_checks":10,"intercepted_api":False,"production_authorized":False}))
@@ -177,3 +188,41 @@ class CandidateEvidence(unittest.TestCase):
             with self.subTest(key=key):
                 self.put("paired-web/full-department-browser.txt","FOREST_CONSOLIDATION_ACCEPTANCE "+json.dumps({**self.forest_report,key:True}))
                 with self.assertRaises(ValueError):self.check()
+
+    def test_missing_scan_receipt(self):
+        (self.root/"scan-archive-receipt.json").unlink()
+        with self.assertRaises(ValueError):self.check()
+
+    def test_substituted_scan_or_sbom(self):
+        for name in ("scan.json","paired-web/web-openssl-sbom.cdx.json"):
+            with self.subTest(name=name):
+                p=self.root/name
+                original=p.read_text()
+                p.write_text(original+" ")
+                with self.assertRaises(ValueError):self.check()
+                p.write_text(original)
+
+    def test_wrong_receipt_binding(self):
+        name="paired-web/web-scan-archive-receipt.json"
+        v=json.loads((self.root/name).read_text())
+        for key,value in (("image_id",self.api),("source_commit","f"*40),("scanner","unqualified"),
+                          ("same_archive_scan_and_sbom",False),("production_authorized",True)):
+            with self.subTest(key=key):
+                self.put(name,json.dumps({**v,key:value}))
+                with self.assertRaises(ValueError):self.check()
+
+    def test_archive_receipt_creation_and_tamper(self):
+        archive=self.root/"test-image.tar"
+        config=json.dumps({"os":"linux","architecture":"amd64"}).encode()
+        image="sha256:"+hashlib.sha256(config).hexdigest()
+        with tarfile.open(archive,"w") as tar:
+            for name,data in (("manifest.json",json.dumps([{"Config":"config.json"}]).encode()),("config.json",config)):
+                m=tarfile.TarInfo(name);m.size=len(data);tar.addfile(m,io.BytesIO(data))
+        scan=self.root/"test-scan.json"
+        scan.write_text(json.dumps({"Results":[{"Class":"os-pkgs"}],"Metadata":{"ImageID":image}}))
+        args=(archive,digest(archive),image,SCANNER,self.commit,scan,self.root/"sbom.cdx.json")
+        receipt=create_receipt(*args)
+        self.assertEqual(receipt["image_id"],image)
+        self.assertTrue(receipt["same_archive_scan_and_sbom"])
+        with archive.open("ab") as stream:stream.write(b"tamper")
+        with self.assertRaises(ValueError):create_receipt(*args)

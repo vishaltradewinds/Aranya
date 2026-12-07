@@ -4,6 +4,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from scan_archive_receipt import SCANNER
 
 ID = re.compile(r"sha256:[0-9a-f]{64}")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -40,6 +41,19 @@ def verify(root, commit, api, web):
         # must agree; the workflow also verifies the exact scanned image tag.
         recorded=scan.get("Metadata",{}).get("ImageID")
         require(recorded is None or recorded==image,"Scanner image mismatch: "+name)
+    for receipt_name,scan_name,sbom_name,image in (
+            ("scan-archive-receipt.json","scan.json","sbom.cdx.json",api),
+            ("paired-web/web-scan-archive-receipt.json","paired-web/web-openssl-audit.json",
+             "paired-web/web-openssl-sbom.cdx.json",web)):
+        receipt=document(receipt_name)
+        expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,image_id=image,
+            scanner=SCANNER,scan_sha256=hashlib.sha256((root/scan_name).read_bytes()).hexdigest(),
+            sbom_sha256=hashlib.sha256((root/sbom_name).read_bytes()).hexdigest(),
+            archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+        require(isinstance(receipt,dict) and set(receipt)==set(expected)|{"archive_sha256"}
+                and isinstance(receipt["archive_sha256"],str) and re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
+                and all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items()),
+                "Scan archive provenance mismatch: "+receipt_name)
     for name in ("sbom.cdx.json","paired-web/web-openssl-sbom.cdx.json"):
         sbom=document(name)
         require(sbom.get("bomFormat")=="CycloneDX" and sbom.get("components"),"Missing SBOM: "+name)
@@ -152,6 +166,7 @@ def verify(root, commit, api, web):
     return {"schema":"aranya.runtime-candidate-evidence.v1","source_commit":commit,
             "api_image_id":api,"web_image_id":web,"artifact_evidence_sha256":hashes,
             "qualification_scope":"synthetic_targeted_and_paired",
+            "same_archive_scan_and_sbom_qualified":True,
             "exact_paired_forest_consolidation_browser_qualified":True,
             "exact_paired_grant_browser_qualified":True,
             "exact_paired_identity_browser_qualified":True,
