@@ -159,3 +159,12 @@ def test_restricted_session_check_rejects_expired_token_before_database(monkeypa
     monkeypatch.setattr(forest_identity_login_lab.jwt,"decode",expired)
     with pytest.raises(jwt.ExpiredSignatureError):
         lab.check(token,None,locked=True)
+
+
+def test_contention_requires_real_database_lock_observation():
+    source=inspect.getsource(forest_identity_sealed_execution_lab.qualify_contention)
+    assert "pg_blocking_pids" in source
+    assert "winner_pid!=loser_pid" in source
+    assert 'require(blocked,' in source
+    assert '"42501"' in source
+    assert 'future.result(timeout=20)=="CONSUMED"' in source

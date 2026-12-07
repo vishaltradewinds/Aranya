@@ -6,7 +6,10 @@ private one-use capability. SQL independently checks canonical authorization,
 current evidence and target state. No general service, production authority or
 database signature verifier is installed.
 """
+from concurrent.futures import ThreadPoolExecutor
+from queue import Queue
 from hashlib import sha256
+import time
 from secrets import token_hex
 import sqlalchemy as sa
 from sqlalchemy.pool import NullPool
@@ -222,6 +225,45 @@ def seal(c,r,ta,tb,trust):
            a=sha256(ta.encode("ascii")).hexdigest(),b=sha256(tb.encode("ascii")).hexdigest(),p=proof))
     return secret,expected
 
+def qualify_contention(admin,reader,call,secret,expected):
+    """Observe a real lock wait between two actual restricted executor logins."""
+    pids=Queue()
+    def competing():
+        with reader.begin() as c:
+            c.exec_driver_sql("SET LOCAL lock_timeout='10s'")
+            c.exec_driver_sql("SET LOCAL statement_timeout='15s'")
+            pids.put(scalar(c,"SELECT pg_backend_pid()"))
+            try:
+                with c.begin_nested():call(c,secret)
+            except DBAPIError as exc:
+                require(getattr(exc.orig,"sqlstate",None)=="42501",
+                        "Unexpected competing execution rejection")
+                return "CONSUMED"
+            raise RuntimeError("Competing authorization unexpectedly succeeded")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with reader.begin() as winner:
+            winner.exec_driver_sql("SET LOCAL statement_timeout='15s'")
+            winner_pid=scalar(winner,"SELECT pg_backend_pid()")
+            require(call(winner,secret)==expected,"Restricted winner digest mismatch")
+            future=pool.submit(competing)
+            loser_pid=pids.get(timeout=5)
+            require(winner_pid!=loser_pid,"Independent executor connections required")
+            deadline=time.monotonic()+3
+            blocked=False
+            with admin.connect() as observer:
+                identity(observer)
+                while time.monotonic()<deadline:
+                    blocked=scalar(observer,"SELECT :winner = ANY(pg_blocking_pids(:loser))",
+                                   {"winner":winner_pid,"loser":loser_pid})
+                    if blocked:break
+                    time.sleep(.025)
+            require(blocked,"Restricted executor lock wait not observed")
+        # Only after the winner commits may the competing transaction continue.
+        require(future.result(timeout=20)=="CONSUMED","Competing capability not rejected")
+    return dict(restricted_transaction_races=1,observed_executor_lock_waits=1,
+                concurrent_capability_denials=1)
+
+
 def qualify(admin,r,ta,tb,trust):
     require(r.request_id in (RID,REVOKE_RID,REACTIVATE_RID),"Wrong fixture request")
     revocation=r.request_id==REVOKE_RID
@@ -293,7 +335,7 @@ def qualify(admin,r,ta,tb,trust):
             try:require(call(c,secret)==expected,"Reference digest mismatch")
             finally:tx.rollback()
         state(initial,identity_count,identity_count,revocation,1)
-        with reader.begin() as c:require(call(c,secret)==expected,"Restricted enrollment failed")
+        race=qualify_contention(admin,reader,call,secret,expected)
         deny(secret);state(initial+1,3,3,not revocation,0)
         with admin.connect() as c:
             identity(c)
@@ -303,7 +345,7 @@ def qualify(admin,r,ta,tb,trust):
                     restricted_enrollment=not revocation and not reactivation,restricted_revocation=revocation,
                     restricted_reactivation=reactivation,
                     execution_rollback_verified=True,execution_digest_parity=True,
-                    production_authorized=False)
+                    production_authorized=False,**race)
     finally:
         if reader is not None:reader.dispose()
         if installed:

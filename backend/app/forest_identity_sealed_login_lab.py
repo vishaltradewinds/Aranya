@@ -338,12 +338,16 @@ def run():
             require(scalar(c,"SELECT count(*) FROM forest_identity_receipts")==5,"Incomplete lifecycle receipts")
             require(scalar(c,"SELECT count(*) FROM forest_identity_bindings WHERE user_id=:u AND request_id=:r",{"u":TARGET,"r":RID})==1,"Original binding changed")
             require(scalar(c,"SELECT revoked FROM forest_identity_proofs WHERE request_id=:r",{"r":RID}) is True,"Historical proof revocation lost")
+        transitions=(execution,revocation,reactivation)
+        race_totals={key:sum(v[key] for v in transitions) for key in
+                     ("restricted_transaction_races","observed_executor_lock_waits","concurrent_capability_denials")}
+        require(all(value==3 for value in race_totals.values()),"Incomplete restricted contention inventory")
         return dict(actual_restricted_logins=2,denials=denials,request_recorded=3,approval_recorded=3,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
                     restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation,
                     restricted_lifecycle_session_checks=session_checks,stale_session_rejected=True,
-                    current_epoch_session_verified=True,independent_session_reader=True)
+                    current_epoch_session_verified=True,independent_session_reader=True,**race_totals)
     finally:
         try:
             if sessions is not None:sessions.__exit__()
