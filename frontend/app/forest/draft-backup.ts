@@ -38,6 +38,14 @@ function requireCrypto(){
 }
 function validateScope(scope:string){
   if(typeof scope!=="string"||scope.length<64||scope.length>2048)throw new Error("Invalid draft scope")
+  const tuple:unknown=JSON.parse(scope)
+  if(!Array.isArray(tuple)||tuple.length!==3||!tuple.every(v=>typeof v==="string")||
+    !/^[0-9a-f]{64}$/.test(tuple[2])||JSON.stringify(tuple)!==scope)throw new Error("Invalid draft scope")
+  for(const origin of tuple.slice(0,2)){
+    const u=new URL(origin)
+    if(u.origin!==origin||!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname))))
+      throw new Error("Invalid draft origin")
+  }
 }
 function passwordBytes(password:string){
   if(typeof password!=="string"||password.length<12||password.length>128||!password.trim())throw new Error("Use a separate backup passphrase of 12–128 characters")

@@ -66,6 +66,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run test:build-profile
+      - name: Adversarial encrypted draft contract
+        run: node --experimental-strip-types --test tests/draft-backup.test.mjs
       - run: npm run build
         env:
           ARANYA_WEB_PROFILE: lab

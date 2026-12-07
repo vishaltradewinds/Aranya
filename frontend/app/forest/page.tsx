@@ -359,6 +359,9 @@ export default function ForestWorkspace() {
         const h=await call<ManualHistory>(session,wildPath(session)+"/observations")
         if(draftScope(h,session)!==draftScope(manualHistory,session))throw new Error("Draft scope changed")
         const rows=await decryptDrafts(draftScope(h,session),await backupFile.text(),backupPass)
+        // Recheck after potentially slow key derivation/decryption, before exposing drafts.
+        const current=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        if(draftScope(current,session)!==draftScope(h,session))throw new Error("Draft scope changed")
         setPendingManual(mergeDrafts(pendingManual,rows))
         setNotice("Encrypted drafts restored in this session. Review and retry individually; no automatic submission.")
       }else{
