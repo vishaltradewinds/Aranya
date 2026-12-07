@@ -12,13 +12,13 @@ import pytest
 
 from app import forest_identity_record_probe, forest_identity_sealed_login_lab
 from app import forest_identity_record_lab, forest_identity_consent_candidate, forest_identity_sealed_execution_lab
-from app import forest_identity_login_lab
+from app import forest_identity_login_lab, forest_identity_context_lab
 
 
 @pytest.mark.parametrize("module",[
     forest_identity_record_probe,forest_identity_sealed_login_lab,
     forest_identity_record_lab,forest_identity_consent_candidate,forest_identity_sealed_execution_lab,
-    forest_identity_login_lab])
+    forest_identity_login_lab,forest_identity_context_lab])
 def test_probe_global_references_resolve(module):
     source=inspect.getsource(module)
     table=symtable.symtable(source,inspect.getfile(module),"exec")
@@ -168,3 +168,20 @@ def test_contention_requires_real_database_lock_observation():
     assert 'require(blocked,' in source
     assert '"42501"' in source
     assert 'future.result(timeout=20)=="CONSUMED"' in source
+
+
+def test_context_lab_never_accepts_unqualified_reader():
+    with pytest.raises((RuntimeError,ValueError)):
+        forest_identity_context_lab.build_app(object())
+
+
+def test_context_lab_rejects_cross_actor_before_returning():
+    from types import SimpleNamespace
+    from app.auth import Role,Principal
+    m=forest_identity_context_lab
+    principal=Principal(m.TARGET,m.ORG,Role.FOREST_FIELD,0,4102444800)
+    reader=SimpleNamespace(principal=lambda *args,**kwargs:principal)
+    with pytest.raises(PermissionError):
+        m.read_context(object(),reader,"fixture","another-user",m.ORG)
+    with pytest.raises(PermissionError):
+        m.read_context(object(),reader,"fixture",m.TARGET,"another-org")

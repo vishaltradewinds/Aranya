@@ -26,6 +26,7 @@ from .forest_identity_restricted_record_lab import install as install_raw,remove
 from .managed_identity_token import trust_snapshot,AUDIENCES
 from .forest_identity_login_lab import RestrictedSessionLab
 from .forest_identity_session_lab import check_privileges
+from .forest_identity_context_lab import build_app,check_http,qualify_locks
 
 STAGES=("REQUEST","APPROVE")
 CALLERS={s:"aranya_fi_login_"+s.lower() for s in STAGES}
@@ -275,6 +276,21 @@ def run():
         check_session(epoch0,0)
         check_session(epoch1,None)
         check_session(epoch2,None)
+        context_app=build_app(sessions)
+        http_checks=0
+        def http(token,expected,**kwargs):
+            nonlocal http_checks
+            check_http(context_app,token,expected,**kwargs)
+            http_checks+=1
+        http(epoch0,200,epoch=0)
+        http(epoch1,401)
+        http(epoch2,401)
+        http(None,401)
+        http("invalid",401)
+        http(epoch0,403,user=A)
+        http(epoch0,403,org="synthetic-other-org")
+        http(epoch0,405,method="POST")
+        lock_checks=qualify_locks(sessions,epoch0,RID,0)
         # Second fixed transition uses the same real request and approval logins.
         with engine.begin() as c:
             t=now(c)
@@ -297,10 +313,14 @@ def run():
         # Enrollment proof was revoked before lifecycle execution; the
         # old signed credential must already fail closed.
         check_session(epoch0,None)
+        http(epoch0,401)
         revocation=qualify(engine,revoke,ra,rb,trust)
         check_session(epoch0,None)
         check_session(epoch1,None)
         check_session(epoch2,None)
+        http(epoch0,401)
+        http(epoch1,401)
+        http(epoch2,401)
         # Third fixed transition preserves the original binding and uses a new proof.
         with engine.begin() as c:
             t=now(c)
@@ -322,15 +342,22 @@ def run():
         check_session(epoch0,None)
         check_session(epoch1,None)
         check_session(epoch2,2)
+        http(epoch0,401)
+        http(epoch1,401)
+        http(epoch2,200,epoch=2)
+        lock_checks+=qualify_locks(sessions,epoch2,REACTIVATE_RID,2)
         # A further proof change after activation must deny the current epoch.
         with engine.begin() as c:
             identity(c)
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==REACTIVATE_RID).values(revoked=True))
         check_session(epoch2,None)
+        http(epoch2,401)
         with engine.begin() as c:
             identity(c)
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==REACTIVATE_RID).values(revoked=False))
         check_session(epoch2,2)
+        http(epoch2,200,epoch=2)
+        require(http_checks==17 and lock_checks==8,"Incomplete context authorization inventory")
         require(session_checks==12,"Incomplete restricted session inventory")
         with engine.connect() as c:
             identity(c)
@@ -347,7 +374,8 @@ def run():
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
                     restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation,
                     restricted_lifecycle_session_checks=session_checks,stale_session_rejected=True,
-                    current_epoch_session_verified=True,independent_session_reader=True,**race_totals)
+                    current_epoch_session_verified=True,independent_session_reader=True,
+                    restricted_context_http_checks=http_checks,context_identity_lock_conflicts=lock_checks,**race_totals)
     finally:
         try:
             if sessions is not None:sessions.__exit__()

@@ -97,7 +97,7 @@ class RestrictedSessionLab:
                 ("aranya_lab",ROLE,ROLE),"Actual restricted login required")
         require(scalar(c,"SELECT NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user"),"Elevated fixture login")
 
-    def verify(self,c,token,expected,*,locked=False):
+    def principal(self,c,token,*,locked=False):
         self.login(c)
         def lookup(u,o,d):
             if not locked:return resolve(c,u,o,d)
@@ -106,7 +106,10 @@ class RestrictedSessionLab:
             from .auth import Role
             row=c.execute(sa.text(f"SELECT * FROM {LOCK_FN}(:u,:o)"),dict(u=u,o=o)).mappings().one_or_none()
             return None if row is None else CurrentIdentity(row["user_id"],row["organization_id"],Role(row["role"]),"forest",row["epoch"],True)
-        try:principal=verify_session(token,self.trust,lookup)
+        return verify_session(token,self.trust,lookup)
+
+    def verify(self,c,token,expected,*,locked=False):
+        try:principal=self.principal(c,token,locked=locked)
         except (ValueError,jwt.InvalidTokenError):
             require(expected is None,"Current restricted session denied")
         else:
