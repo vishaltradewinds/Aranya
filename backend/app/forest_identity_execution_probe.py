@@ -9,40 +9,45 @@ from .forest_identity_executor_lab import execute, ORG, PREFIX
 from .db_security_probe import identity, require
 
 
+def stage_fixture(c):
+    def t(name):return Base.metadata.tables[name]
+    def fi(name):return t("forest_identity_"+name)
+    def add(name,**v):c.execute(t(name).insert().values(**v))
+    def count(name):return c.execute(sa.select(sa.func.count()).select_from(fi(name))).scalar_one()
+    require(all(count(n)==0 for n in ("authorities","requests","approvals","receipts","bindings","proofs","epochs")),"Existing forest identity data")
+    now=c.execute(sa.text("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")).scalar_one()
+    c.execute(sa.text("INSERT INTO organizations(id,name,org_type,created_at) VALUES (:id,'Synthetic identity fixture','FOREST_DEPARTMENT',now())"),{"id":ORG})
+    a,b,target=(PREFIX+x for x in ("hq-a","hq-b","target"))
+    for user,role,active in ((a,"FOREST_HEADQUARTERS",True),(b,"FOREST_HEADQUARTERS",True),(target,"FOREST_FIELD",False)):
+        c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Synthetic fixture',:r,:a,now())"),dict(u=user,o=ORG,r=role,a=active))
+    def stage(action,expected,suffix):
+        key=PREFIX+suffix
+        ids=[key+"-a",key+"-b"]
+        for ident,actor,function in zip(ids,(a,b),("REQUEST","APPROVE")):
+            add("forest_identity_authorities",id=ident,actor_id=actor,organization_id=ORG,action=action.value,
+                target_role="FOREST_FIELD",function=function,delegation_evidence_sha256="a"*64,
+                valid_from=now-60,valid_until=now+600,active=True)
+        req=Request(key,ORG,target,Role.FOREST_FIELD,a,ids[0],action,expected,"b"*64,now-20,now+300)
+        add("forest_identity_requests",id=key,organization_id=ORG,target_id=target,initiator_id=a,
+            initiator_authority_id=ids[0],action=action.value,target_role="FOREST_FIELD",expected_epoch=expected,
+            binding_sha256=req.binding_sha256,request_digest=req.digest(),created_at=req.created_at,expires_at=req.expires_at)
+        add("forest_identity_approvals",request_id=key,organization_id=ORG,target_id=target,initiator_id=a,
+            initiator_authority_id=ids[0],approver_id=b,authority_id=ids[1],action=action.value,
+            target_role="FOREST_FIELD",request_digest=req.digest(),approved_at=now-10)
+        if action is not Action.REVOKE:
+            add("forest_identity_proofs",request_id=key,user_id=target,binding_sha256="b"*64,
+                provider_evidence_sha256="c"*64,action=action.value,verified_at=now-30,valid_until=now+300,revoked=False)
+        return key,ids[1]
+    return stage,count,target,fi
+
+
 def run():
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Integrated lab required")
     with engine.connect() as c:
         tx=c.begin()
         try:
             identity(c)
-            def t(name):return Base.metadata.tables[name]
-            def fi(name):return t("forest_identity_"+name)
-            def add(name,**v):c.execute(t(name).insert().values(**v))
-            def count(name):return c.execute(sa.select(sa.func.count()).select_from(fi(name))).scalar_one()
-            require(all(count(n)==0 for n in ("authorities","requests","approvals","receipts","bindings","proofs","epochs")),"Existing forest identity data")
-            now=c.execute(sa.text("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")).scalar_one()
-            c.execute(sa.text("INSERT INTO organizations(id,name,org_type,created_at) VALUES (:id,'Synthetic identity fixture','FOREST_DEPARTMENT',now())"),{"id":ORG})
-            a,b,target=(PREFIX+x for x in ("hq-a","hq-b","target"))
-            for user,role,active in ((a,"FOREST_HEADQUARTERS",True),(b,"FOREST_HEADQUARTERS",True),(target,"FOREST_FIELD",False)):
-                c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Synthetic fixture',:r,:a,now())"),dict(u=user,o=ORG,r=role,a=active))
-            def stage(action,expected,suffix):
-                key=PREFIX+suffix
-                ids=[key+"-a",key+"-b"]
-                for ident,actor,function in zip(ids,(a,b),("REQUEST","APPROVE")):
-                    add("forest_identity_authorities",id=ident,actor_id=actor,organization_id=ORG,action=action.value,
-                        target_role="FOREST_FIELD",function=function,delegation_evidence_sha256="a"*64,
-                        valid_from=now-60,valid_until=now+600,active=True)
-                req=Request(key,ORG,target,Role.FOREST_FIELD,a,ids[0],action,expected,"b"*64,now-20,now+300)
-                add("forest_identity_requests",id=key,organization_id=ORG,target_id=target,initiator_id=a,
-                    initiator_authority_id=ids[0],action=action.value,target_role="FOREST_FIELD",expected_epoch=expected,
-                    binding_sha256=req.binding_sha256,request_digest=req.digest(),created_at=req.created_at,expires_at=req.expires_at)
-                add("forest_identity_approvals",request_id=key,organization_id=ORG,target_id=target,initiator_id=a,
-                    initiator_authority_id=ids[0],approver_id=b,authority_id=ids[1],action=action.value,
-                    target_role="FOREST_FIELD",request_digest=req.digest(),approved_at=now-10)
-                if action is not Action.REVOKE:
-                    add("forest_identity_proofs",request_id=key,user_id=target,binding_sha256="b"*64,
-                        provider_evidence_sha256="c"*64,action=action.value,verified_at=now-30,valid_until=now+300,revoked=False)
-                return key,ids[1]
+            stage,count,target,fi=stage_fixture(c)
             def denied(key):
                 before=count("receipts")
                 try:execute(c,key)
@@ -55,13 +60,13 @@ def run():
             enroll,authority=stage(Action.ENROLL,None,"enroll")
             # Inject a late failure after receipt/binding/epoch INSERTs but
             # before the canonical user state update completes.
-            c.exec_driver_sql("""CREATE FUNCTION pg_temp.fi_reject_activation() RETURNS trigger
-                LANGUAGE plpgsql AS $ BEGIN
+            c.exec_driver_sql("""CREATE FUNCTION public.aranya_fixture_fi_reject_activation() RETURNS trigger
+                LANGUAGE plpgsql AS $fi_failure$ BEGIN
                 IF NEW.id='synthetic-fi-target' THEN
                     RAISE EXCEPTION 'Synthetic late identity failure' USING ERRCODE='23514';
-                END IF; RETURN NEW; END $""")
+                END IF; RETURN NEW; END; $fi_failure$""")
             c.exec_driver_sql("""CREATE TRIGGER synthetic_fi_failure BEFORE UPDATE ON public.users
-                FOR EACH ROW EXECUTE FUNCTION pg_temp.fi_reject_activation()""")
+                FOR EACH ROW EXECUTE FUNCTION public.aranya_fixture_fi_reject_activation()""")
             try:
                 execute(c,enroll)
             except DBAPIError as exc:
@@ -73,7 +78,7 @@ def run():
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:id"),{"id":target}).scalar_one() is False,
                     "Target activation escaped savepoint")
             c.exec_driver_sql("DROP TRIGGER synthetic_fi_failure ON public.users")
-            c.exec_driver_sql("DROP FUNCTION pg_temp.fi_reject_activation()")
+            c.exec_driver_sql("DROP FUNCTION public.aranya_fixture_fi_reject_activation()")
             require(execute(c,enroll)["next_epoch"]==0,"Enrollment failed");state(0,True);denied(enroll)
             stale,_=stage(Action.REVOKE,1,"stale");denied(stale);state(0,True)
             revoke,authority=stage(Action.REVOKE,0,"revoke")

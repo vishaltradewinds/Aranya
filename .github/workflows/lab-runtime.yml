@@ -279,6 +279,13 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/reviewer_grant_governed_browser.py
+      - name: Fresh disposable forest identity contention acceptance
+        run: |
+          # Separate committed fixture from the rollback-only and other domain probes.
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_contention_probe
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web
