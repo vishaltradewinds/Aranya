@@ -6,6 +6,7 @@ import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
 import PlanningPanel from "./planning"
 import PreparednessPanel from "./preparedness"
+import EcologyPanel from "./ecology"
 import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
@@ -433,6 +434,7 @@ export default function ForestWorkspace() {
       <GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
       {session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
       {session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/preparedness",body)} busy={busy}/>}
+      {session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/ecology",body)} busy={busy}/>}
       {session.mode !== "equipment" && <div className={styles.grid}>
       <section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>

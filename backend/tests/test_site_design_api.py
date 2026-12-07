@@ -145,3 +145,58 @@ def test_preparedness_disabled_without_simulation(lab):
     app.dependency_overrides[current_forest_principal]=lambda:Principal('user','org',Role.FOREST_FIELD)
     with TestClient(app) as c:
         assert c.post(PREP,json=PREP_INPUT).status_code==403
+
+
+ECO=BASE+'/ecology'
+
+@pytest.mark.parametrize('name,kind',[('soil-stock','soil_stock'),('flux-complete','flux_review'),('flux-incomplete','flux_review')])
+def test_ecology_fixture_preview(lab,name,kind):
+    from app.ecological_research import demo_fixture, review_fixture
+    _,c,_=lab
+    payload={'fixture':name}
+    response=c.post(ECO,json=payload)
+    assert response.status_code==200,response.text
+    v=response.json()
+    assert response.headers['cache-control']=='no-store'
+    assert v['unit_id']=='beat' and v['fixture']==name and v['simulated'] is True and v['persisted'] is False
+    assert v['fixture_basis']=='SERVER_OWNED_FICTIONAL_FIXTURE'
+    assert v['external_transfer_authorized'] is False and v['physical_activation_authorized'] is False
+    assert v['report']==review_fixture(demo_fixture(name))
+    assert v['report']['kind']==kind and v['report']['method_status']=='HOLD_NO_APPROVED_METHOD'
+    assert v['report']['credit_eligible'] is False and v['report']['issuance_authorized'] is False
+    assert c.post(ECO,json=payload).json()==v
+    other=c.post(ECO,json={'fixture':'flux-incomplete' if name!='flux-incomplete' else 'soil-stock'}).json()
+    assert other['scope_sha256']!=v['scope_sha256']
+    if name=='soil-stock': assert v['report']['result']['stock_tC_per_ha']==pytest.approx(42.12)
+    elif name=='flux-complete': assert v['report']['result']['coverage_fraction']==1
+    else:
+        assert v['report']['result']['coverage_fraction']==.5
+        assert v['report']['result']['period_integral_gC_m2'] is None
+
+@pytest.mark.parametrize('table',['forest_dossier_grants','forest_context_grants','forest_units','users'])
+def test_ecology_revocation(lab,table):
+    e,c,_=lab
+    assert c.post(ECO,json={'fixture':'soil-stock'}).status_code==200
+    with e.begin() as db: db.execute(text('UPDATE '+table+' SET active=false'))
+    assert c.post(ECO,json={'fixture':'soil-stock'}).status_code==404
+
+@pytest.mark.parametrize('payload',[{}, {'fixture':'real-site'}, {'fixture':True},
+    {'fixture':'soil-stock','source_base64':'AAAA'}, {'fixture':'soil-stock','result':{}},
+    {'fixture':'soil-stock','credit_eligible':True}, {'fixture':'soil-stock','external_transfer_authorized':True}])
+def test_ecology_forgery(lab,payload):
+    _,c,_=lab
+    assert c.post(ECO,json=payload).status_code==422
+
+def test_ecology_scope_and_simulation(lab):
+    e,c,identity=lab
+    payload={'fixture':'soil-stock'}
+    assert c.post(ECO.replace('/beat/','/other/'),json=payload).status_code==404
+    identity(org='other')
+    assert c.post(ECO,json=payload).status_code==404
+    identity(Role.FOREST_IT)
+    assert c.post(ECO,json=payload).status_code==403
+    app=FastAPI()
+    app.include_router(make_site_design_router(e,simulation=False))
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('user','org',Role.FOREST_FIELD)
+    with TestClient(app) as denied:
+        assert denied.post(ECO,json=payload).status_code==403

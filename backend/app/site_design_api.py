@@ -12,6 +12,7 @@ from .deployment_dossier import _AUTH
 from .hierarchy_bom import SiteDesign,site_design
 from .design_snapshot import input_digest, canonical
 from .preparedness_wildfire_planner import demo_inputs, plan
+from .ecological_research import demo_fixture, review_fixture
 
 PREPAREDNESS_CONTRACT = 'ARANYA-SYNTHETIC-PREPAREDNESS/1'
 _PREPAREDNESS_SLOT = BoundedSemaphore(1)
@@ -44,6 +45,24 @@ def _preparedness_preview(payload, params):
             'simulated':True,'persisted':False,'engineering_approval':False,
             'procurement_authorized_inr':0,'physical_activation_authorized':False,
             'result':result}
+
+ECOLOGY_PREVIEW_CONTRACT = 'ARANYA-SYNTHETIC-ECOLOGY-PREVIEW/1'
+
+class EcologyPreview(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    fixture: Literal['soil-stock','flux-complete','flux-incomplete']
+
+def _ecology_preview(payload, params):
+    report = review_fixture(demo_fixture(payload.fixture))
+    scoped = {'contract': ECOLOGY_PREVIEW_CONTRACT, 'organization_id': params['org'],
+              'unit_id': params['unit'], 'actor_id': params['actor'], 'role': params['role'],
+              'fixture': payload.fixture, 'source_sha256': report['source_sha256'],
+              'content_sha256': report['content_sha256']}
+    return {'contract': ECOLOGY_PREVIEW_CONTRACT, 'unit_id': params['unit'],
+            'fixture': payload.fixture, 'scope_sha256': _hash(scoped),
+            'fixture_basis': 'SERVER_OWNED_FICTIONAL_FIXTURE', 'report': report,
+            'simulated': True, 'persisted': False, 'external_transfer_authorized': False,
+            'physical_activation_authorized': False}
 
 from .oem_interoperability import catalog
 
@@ -99,4 +118,24 @@ def make_site_design_router(engine, *, simulation: bool):
                 return _preparedness_preview(payload,params)
         finally:
             _PREPAREDNESS_SLOT.release()
+
+    @router.post('/ecology')
+    def ecology(payload: EcologyPreview,response: Response,
+                unit_id: str=Path(min_length=1,max_length=40),
+                principal: Principal=Depends(current_forest_principal)):
+        response.headers['Cache-Control']='no-store'
+        if not simulation or not role_permits(principal.role,'dossier:submit'):
+            raise HTTPException(403,'Synthetic research preview not permitted')
+        params=dict(org=principal.organization_id,unit=unit_id,actor=principal.user_id,role=principal.role.value)
+        with engine.begin() as c:
+            if c.dialect.name=='sqlite':
+                c.exec_driver_sql('BEGIN')
+                lock=''
+            elif c.dialect.name=='postgresql':
+                lock=' FOR SHARE OF d,g,f,o,u'
+            else:
+                raise HTTPException(503,'Unsupported database')
+            if not c.execute(text(_AUTH+lock),params).first():
+                raise HTTPException(404,'Site planning context not found')
+            return _ecology_preview(payload,params)
     return router

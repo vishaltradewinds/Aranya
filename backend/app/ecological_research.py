@@ -139,3 +139,23 @@ def review_fixture(raw):
         return {**packet, 'content_sha256': sha256(_canonical(packet)).hexdigest()}
     except (UnicodeError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise ValueError('Invalid ecological fixture') from exc
+
+
+def demo_fixture(name):
+    """Server-owned fictional bytes; no caller-supplied measurements."""
+    if name == 'soil-stock':
+        kind = 'soil_stock'
+        inputs = dict(carbon_pct=1.2, fine_earth_density_g_cm3=1.3,
+                      depth_cm=30, coarse_volume_fraction=.1)
+    elif name in ('flux-complete', 'flux-incomplete'):
+        kind = 'flux_review'
+        rows = [dict(start='2026-01-01T00:00:00Z', quality='PASS', nee=2)]
+        rows.append(dict(start='2026-01-01T00:30:00Z',
+                         quality='PASS' if name=='flux-complete' else 'MISSING',
+                         nee=2 if name=='flux-complete' else None))
+        inputs = dict(start='2026-01-01T00:00:00Z', end='2026-01-01T01:00:00Z',
+                      unit='umol_CO2_m-2_s-1', sign='positive_to_atmosphere', rows=rows)
+    else:
+        raise ValueError('Unknown fictional ecological fixture')
+    return _canonical(dict(contract=CONTRACT, site='SYN-ecology-demo',
+                           simulated=True, kind=kind, input=inputs))

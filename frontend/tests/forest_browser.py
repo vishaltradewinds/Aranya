@@ -71,11 +71,12 @@ def disconnected(page):
           incidentLifecycle: el.querySelectorAll('[data-incident-lifecycle]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
           preparedness: el.querySelectorAll('[aria-label="Synthetic wildfire preparedness planning"]').length,
+          ecology: el.querySelectorAll('[aria-label="Synthetic ecological research"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'incidentLifecycle':0,'planning':0,'preparedness':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'incidentLifecycle':0,'planning':0,'preparedness':0,'ecology':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -403,6 +404,24 @@ def run(page, tokens):
         assert_no_token_storage(page,tokens)
         step = 'preparedness native browser acceptance'
         preparedness_browser(page,tokens)
+        step = 'ecological research native browser acceptance'
+        ecology=page.get_by_role('region',name='Synthetic ecological research')
+        fixture=ecology.get_by_label('Fictional ecological fixture')
+        evaluate=ecology.get_by_role('button',name='Evaluate ecological fixture')
+        expect(ecology).to_be_visible()
+        evaluate.click()
+        expect(ecology.get_by_text('Illustrative soil stock: 42.12 tC/ha',exact=True)).to_be_visible()
+        fixture.select_option('flux-complete')
+        expect(ecology.get_by_text('Illustrative soil stock:',exact=False)).to_have_count(0)
+        evaluate.click()
+        expect(ecology.get_by_text('Interval coverage: 100%',exact=True)).to_be_visible()
+        expect(ecology.get_by_text('Period integral: 0.086479 gC/m²',exact=True)).to_be_visible()
+        fixture.select_option('flux-incomplete')
+        evaluate.click()
+        expect(ecology.get_by_text('Interval coverage: 50%',exact=True)).to_be_visible()
+        expect(ecology.get_by_text('Period integral: Unavailable — incomplete coverage',exact=True)).to_be_visible()
+        expect(ecology.get_by_text('Non-persistent preview. Credit eligibility, issuance and external transfer not authorized.',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
         step = 'engineering planning draft and export'
         panel=page.get_by_role('region',name='ASU engineering planning')
         panel.get_by_label('Virtual design reference').fill('VIRTUAL-BROWSER-DESIGN')
@@ -549,6 +568,7 @@ def run(page, tokens):
         expect(page.get_by_label('Lab access token')).to_have_value('')
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         expect(page.get_by_role('region',name='Synthetic wildfire preparedness planning')).to_have_count(0)
+        expect(page.get_by_role('region',name='Synthetic ecological research')).to_have_count(0)
         assert_no_token_storage(page,tokens)
     except Exception:
         # Deliberately omit raw browser exceptions, which may expose token inputs.

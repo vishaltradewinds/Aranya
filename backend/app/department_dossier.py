@@ -21,6 +21,7 @@ FIELD_ROUTES=COMMON | {
     (BASE+'/dossiers/{dossier_id}/request-review','POST'),
     (BASE+'/site-design','POST'),
     (BASE+'/site-design/preparedness','POST'),
+    (BASE+'/site-design/ecology','POST'),
 }
 REVIEW_ROUTES=COMMON | {
     (BASE+'/dossier-review','GET'),

@@ -379,6 +379,16 @@ def probe_actor_api(owner, passwords):
         call(rc,'POST',base+'/site-design/preparedness',reviewer,404,prepared)
         call(fc,'POST',base+'/site-design/preparedness',field,422,{**prepared,'authorises_dispatch':True})
         checks+=5
+        ecology=dict(fixture='soil-stock')
+        ecological=call(fc,'POST',base+'/site-design/ecology',field,200,ecology)
+        require(abs(ecological['report']['result']['stock_tC_per_ha']-42.12)<1e-9 and
+            ecological['persisted'] is False and ecological['report']['credit_eligible'] is False and
+            ecological['external_transfer_authorized'] is False,'Restricted ecological result mismatch')
+        call(fc,'POST',other+'/site-design/ecology',field,404,ecology)
+        call(fc,'POST',base+'/site-design/ecology',reviewer,404,ecology)
+        call(rc,'POST',base+'/site-design/ecology',reviewer,404,ecology)
+        call(fc,'POST',base+'/site-design/ecology',field,422,{**ecology,'external_transfer_authorized':True})
+        checks+=5
         body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1,
             engineering_input=inputs,engineering_input_sha256=plan['input_sha256'])
         call(fc,'POST',base+'/dossiers',field,409,{**body,'engineering_input_sha256':'0'*64})
