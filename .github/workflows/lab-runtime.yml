@@ -127,6 +127,9 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
       - name: Restricted gateway receipt write mediation
         run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
+      - name: Native Chromium forest identity administration read-only contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_browser.py
       - name: Native Chromium gateway management lifecycle
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py

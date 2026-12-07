@@ -15,7 +15,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from .db import RUNTIME
 from .db_security_probe import identity,require,scalar
-from .forest_identity_record_lab import start,actor,A,B,ORG,TARGET,FIELD
+from .forest_identity_record_lab import start,actor,authority,now,fi,A,B,ORG,TARGET,FIELD
 from .forest_identity_lifecycle import Request,Action,valid_digest
 from .managed_identity_token import ManagedTrust
 from .forest_identity_context_lab import _asgi_request
@@ -32,6 +32,49 @@ def denied(status,detail):
     headers={"Cache-Control":"no-store"}
     if status==401:headers["WWW-Authenticate"]="Bearer"
     return HTTPException(status,detail,headers=headers)
+
+def administration_snapshot(c,r):
+    """Exact fixed-scope canonical history; called under existing owner locks."""
+    require(valid_fixture(r),"Invalid administration fixture")
+    q=fi("requests");a=fi("approvals");h=fi("receipts");e=fi("epochs")
+    recorded=c.execute(sa.select(q).where(q.c.id==r.request_id)).mappings().one_or_none()
+    approved=c.execute(sa.select(a).where(a.c.request_id==r.request_id)).mappings().one_or_none()
+    history=c.execute(sa.select(h).where(h.c.target_id==r.target_id).order_by(h.c.after_epoch)).mappings().all()
+    require(len(history)<=3,"Unexpected lifecycle history")
+    rows=[]
+    for item in history:
+        linked=c.execute(sa.select(q).where(q.c.id==item["request_id"])).mappings().one()
+        require(linked["organization_id"]==ORG and linked["target_id"]==TARGET
+                and linked["request_digest"]==item["request_digest"] and linked["action"]==item["action"]
+                and valid_digest(item["request_digest"]) and valid_digest(item["result_digest"])
+                and SCOPES.get(item["request_id"])==Action(item["action"]),"Receipt linkage denied")
+        require(item["after_epoch"]==len(rows) and item["before_epoch"]==(len(rows)-1 if rows else None),"Receipt chronology denied")
+        rows.append({k:item[k] for k in ("request_id","action","request_digest","result_digest","before_epoch","after_epoch","executed_at")})
+    executed=next((x for x in rows if x["request_id"]==r.request_id),None)
+    require(recorded is None or recorded["request_digest"]==r.digest(),"Request linkage denied")
+    require(approved is None or (recorded is not None and approved["request_digest"]==r.digest()),"Approval linkage denied")
+    require(executed is None or (approved is not None and executed["request_digest"]==r.digest()),"Execution linkage denied")
+    epoch=c.execute(sa.select(e.c.epoch).where(e.c.user_id==TARGET)).scalar_one_or_none()
+    active=scalar(c,"SELECT active FROM public.users WHERE id=:u",{"u":TARGET})
+    require(epoch==(rows[-1]["after_epoch"] if rows else None) and active==(bool(rows) and rows[-1]["action"]!="REVOKE"),"Identity state mismatch")
+    return dict(request_id=r.request_id,request_digest=r.digest(),organization_id=ORG,target_id=TARGET,
+                target_role=FIELD.value,action=r.action.value,expected_epoch=r.expected_epoch,
+                current_epoch=epoch,active=active,state="EXECUTED" if executed else "APPROVED" if approved else "RECORDED" if recorded else "PREPARED",
+                history=rows,mutation_enabled=False,execution_authorized=False,
+                synthetic=True,production_authorized=False)
+
+
+def check_status_http(app,r,token,status,*,state=None,epoch=None,active=None,history=None,org=ORG):
+    actual,headers,body=asyncio.run(_asgi_request(app,token,TARGET,ORG,"GET",path=BASE+"/"+r.request_id+"/status",
+        query={"organization":org,"target":TARGET}))
+    require(actual==status and headers.get(b"cache-control")==b"no-store","Unexpected status HTTP response")
+    if status==200:
+        require(body["request_id"]==r.request_id and body["request_digest"]==r.digest()
+                and body["state"]==state and body["current_epoch"]==epoch and body["active"] is active
+                and len(body["history"])==history and body["mutation_enabled"] is False
+                and body["execution_authorized"] is False,"Unexpected canonical administration status")
+    else:require("history" not in body,"Historical data leaked")
+
 
 def build_admin_app(admin,readers,trust,r):
     # Local import avoids a module cycle when the probe runs with -m.
@@ -93,6 +136,34 @@ def build_admin_app(admin,readers,trust,r):
         return JSONResponse(dict(request_id=r.request_id,request_digest=r.digest(),stage=stage,
             recorded=True,execution_authorized=False,synthetic=True,production_authorized=False),
             status_code=201,headers={"Cache-Control":"no-store"})
+
+    @app.get(BASE+"/{request_id}/status")
+    def status(request_id:str,organization:str,target:str,
+               credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
+        if credentials is None:raise denied(401,"Authentication required")
+        try:
+            with admin.begin() as c:
+                start(c)
+                token=credentials.credentials
+                try:
+                    principal=actor(c,token,trust,A)
+                except (ValueError,jwt.InvalidTokenError):
+                    try:principal=actor(c,token,trust,B)
+                    except (ValueError,jwt.InvalidTokenError):raise denied(401,"Current administrator required") from None
+                if (request_id,organization,target)!=(r.request_id,r.organization_id,r.target_id):
+                    raise denied(403,"Administration scope denied")
+                stage="REQUEST" if principal.user_id==A else "APPROVE"
+                aid=r.request_id+("-a" if stage=="REQUEST" else "-b")
+                at=now(c)
+                try:authority(c,r,principal.user_id,aid,stage,at,at)
+                except ValueError:raise denied(403,"Current delegation required") from None
+                result=administration_snapshot(c,r)
+                if actor(c,token,trust,principal.user_id)!=principal:
+                    raise denied(401,"Current administrator required")
+        except HTTPException:raise
+        except (ValueError,jwt.InvalidTokenError):raise denied(401,"Current administrator required") from None
+        except (SQLAlchemyError,RuntimeError):raise denied(503,"Status unavailable") from None
+        return JSONResponse(result,headers={"Cache-Control":"no-store"})
 
     @app.post(BASE+"/{request_id}/request")
     def request(request_id:str,organization:str,target:str,digest:str,

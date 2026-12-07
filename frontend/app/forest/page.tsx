@@ -417,7 +417,7 @@ export default function ForestWorkspace() {
     window.location.replace(window.location.pathname)
   }
   return <main className={styles.shell} data-session-state={session ? "connected" : "disconnected"}>
-    <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p></header>
+    <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p><p><a href="/forest/administration" style={{color:"inherit"}}>Stakeholder identity administration (qualification)</a></p></header>
     {!session ? <form key="disconnected" className={styles.panel} data-session-login="true" onSubmit={e => { e.preventDefault(); void connect() }}>
       <h2>Connect to authorised lab workspace</h2>
       <label>Unit identifier<input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} disabled={busy}/></label>

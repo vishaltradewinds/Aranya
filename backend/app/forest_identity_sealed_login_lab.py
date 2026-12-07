@@ -27,7 +27,7 @@ from .managed_identity_token import trust_snapshot,AUDIENCES
 from .forest_identity_login_lab import RestrictedSessionLab
 from .forest_identity_session_lab import check_privileges
 from .forest_identity_context_lab import build_app,check_http,qualify_locks
-from .forest_identity_admin_lab import build_admin_app,check_admin_http
+from .forest_identity_admin_lab import build_admin_app,check_admin_http,check_status_http
 
 STAGES=("REQUEST","APPROVE")
 CALLERS={s:"aranya_fi_login_"+s.lower() for s in STAGES}
@@ -336,6 +336,9 @@ def run():
             ca=sign(A)
             cb=sign(B)
         admin_app=build_admin_app(engine,readers,trust,reactivate)
+        check_status_http(admin_app,reactivate,None,401)
+        check_status_http(admin_app,reactivate,ca,403,org="synthetic-other-org")
+        check_status_http(admin_app,reactivate,ca,200,state="PREPARED",epoch=1,active=False,history=2)
         admin_http(admin_app,reactivate,"REQUEST",None,401)
         admin_http(admin_app,reactivate,"REQUEST","invalid",401)
         admin_http(admin_app,reactivate,"REQUEST",cb,401)
@@ -347,6 +350,7 @@ def run():
         admin_http(admin_app,reactivate,"APPROVE",cb,409)
         admin_http(admin_app,reactivate,"REQUEST",ca,405,method="GET")
         admin_http(admin_app,reactivate,"REQUEST",ca,201)
+        check_status_http(admin_app,reactivate,ca,200,state="RECORDED",epoch=1,active=False,history=2)
         admin_http(admin_app,reactivate,"REQUEST",ca,409)
         with engine.begin() as c:
             c.execute(fi("authorities").update().where(fi("authorities").c.id==REACTIVATE_RID+"-b").values(active=False))
@@ -354,6 +358,7 @@ def run():
         with engine.begin() as c:
             c.execute(fi("authorities").update().where(fi("authorities").c.id==REACTIVATE_RID+"-b").values(active=True))
         admin_http(admin_app,reactivate,"APPROVE",cb,201)
+        check_status_http(admin_app,reactivate,cb,200,state="APPROVED",epoch=1,active=False,history=2)
         admin_http(admin_app,reactivate,"APPROVE",cb,409)
         with engine.connect() as c:
             identity(c)
@@ -362,6 +367,7 @@ def run():
             require(scalar(c,"SELECT active FROM users WHERE id=:u",{"u":TARGET}) is False,"Recording activated target")
         require(admin_checks==19,"Incomplete administration HTTP inventory")
         reactivation=qualify(engine,reactivate,ca,cb,trust)
+        check_status_http(admin_app,reactivate,cb,200,state="EXECUTED",epoch=2,active=True,history=3)
         check_session(epoch0,None)
         check_session(epoch1,None)
         check_session(epoch2,2)
@@ -399,7 +405,7 @@ def run():
                     restricted_lifecycle_session_checks=session_checks,stale_session_rejected=True,
                     current_epoch_session_verified=True,independent_session_reader=True,
                     restricted_context_http_checks=http_checks,context_identity_lock_conflicts=lock_checks,
-                    restricted_admin_http_checks=admin_checks,admin_recording_only=True,**race_totals)
+                    restricted_admin_http_checks=admin_checks,admin_status_http_checks=6,admin_recording_only=True,**race_totals)
     finally:
         try:
             if sessions is not None:sessions.__exit__()
