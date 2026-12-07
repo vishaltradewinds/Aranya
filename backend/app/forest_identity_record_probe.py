@@ -171,7 +171,7 @@ def run():
         identity(c)
         require(c.execute(sa.text("SELECT count(*) FROM organizations WHERE id=:o"),{"o":ORG}).scalar_one()==0,"Fixture escaped rollback")
         require(c.execute(sa.text("SELECT count(*) FROM forest_identity_requests")).scalar_one()==0,"Requests escaped rollback")
-        require(c.execute(sa.text("SELECT to_regclass(:name) IS NULL"),{"name":CONSENT}).scalar_one(),"Candidate schema escaped rollback")
+        require(c.execute(sa.text("SELECT count(*) FROM "+CONSENT)).scalar_one()==0,"Consent records escaped rollback")
     return report
 
 if __name__=="__main__":print(json.dumps(run(),sort_keys=True))

@@ -56,7 +56,7 @@ def receipt(db,**changes):
 def test_frozen_schema_parity(dialect):
     m=migration.identity_metadata()
     names={n for n in m.tables if n.startswith(PREFIX)}
-    assert len(names)==7 and names=={n for n in Base.metadata.tables if n.startswith(PREFIX)}
+    assert len(names)==7 and names=={n for n in Base.metadata.tables if n.startswith(PREFIX) and n!="forest_identity_consents"}
     for n in names:
         def ddl(t):
             return sorted(x.strip().rstrip(",") for x in str(CreateTable(t).compile(dialect=dialect)).splitlines() if x.strip())

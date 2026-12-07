@@ -22,7 +22,7 @@ def run():
             and engine.dialect.name=="postgresql","Disposable native lab required")
     with engine.begin() as c:
         identity(c)
-        require(c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()=="0032_forest_identity","Wrong revision")
+        require(c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()=="0033_forest_identity_consent","Wrong revision")
         require(c.execute(sa.text("SELECT count(*) FROM organizations")).scalar_one()==0
                 and c.execute(sa.text("SELECT count(*) FROM users")).scalar_one()==0,"Fresh lab required")
         stage,count,target,_=stage_fixture(c)

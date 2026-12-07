@@ -9,7 +9,7 @@ export PGOPTIONS='-c timezone=UTC'
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -U "$SRC" -d "$1" -c "$2"; }
 [ "$(query "$SRC" "SELECT current_database()||':'||current_user||':'||session_user")" = "$SRC:$SRC:$SRC" ]
 [ "$(query "$SRC" "SELECT current_setting('server_version_num')::int BETWEEN 160000 AND 169999")" = t ]
-[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0032_forest_identity ]
+[ "$(query "$SRC" 'SELECT version_num FROM public.alembic_version')" = 0033_forest_identity_consent ]
 [ "$(query "$SRC" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
 [ "$(query "$SRC" "SELECT count(*)=1 AND bool_and(id='synthetic-fi-org' AND org_type='FOREST_DEPARTMENT') FROM public.organizations")" = t ]
 [ "$(query "$SRC" "SELECT count(*)=3 AND bool_and(id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b','synthetic-fi-target') AND organization_id='synthetic-fi-org') FROM public.users")" = t ]
@@ -25,7 +25,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-TABLES='alembic_version organizations users forest_identity_authorities forest_identity_requests forest_identity_approvals forest_identity_receipts forest_identity_bindings forest_identity_proofs forest_identity_epochs'
+TABLES='alembic_version organizations users forest_identity_authorities forest_identity_requests forest_identity_approvals forest_identity_receipts forest_identity_bindings forest_identity_proofs forest_identity_epochs forest_identity_consents'
 manifest() {
     for table in $TABLES; do
         printf '%s:' "$table"
@@ -41,7 +41,11 @@ pg_restore -U "$SRC" -d "$DST" --exit-on-error --single-transaction --no-owner -
 manifest "$DST" > "$work/restored.before"
 cmp -s "$work/source.before" "$work/restored.before"
 for table in $TABLES; do
-    [ "$(query "$DST" "SELECT count(*)>0 FROM public.$table")" = t ]
+    if [ "$table" = forest_identity_consents ]; then
+        [ "$(query "$DST" "SELECT count(*) FROM public.$table")" = 0 ]
+    else
+        [ "$(query "$DST" "SELECT count(*)>0 FROM public.$table")" = t ]
+    fi
 done
 [ "$(query "$DST" "SELECT NOT u.active AND e.epoch=3 AND e.last_request_id='synthetic-fi-recovery-revoke' FROM public.users u JOIN public.forest_identity_epochs e ON e.user_id=u.id WHERE u.id='synthetic-fi-target'")" = t ]
 [ "$(query "$DST" "SELECT string_agg(action||':'||after_epoch::text,',' ORDER BY after_epoch) FROM public.forest_identity_receipts")" = 'ENROLL:0,REVOKE:1,REACTIVATE:2,REVOKE:3' ]
@@ -50,7 +54,7 @@ done
 [ "$(query "$DST" "SELECT count(*) FROM public.forest_identity_proofs WHERE revoked")" = 1 ]
 [ "$(query "$DST" "SELECT count(*) FROM public.forest_identity_authorities WHERE NOT active")" = 1 ]
 [ "$(query "$DST" "SELECT count(*) FROM public.forest_identity_epochs e JOIN public.forest_identity_bindings b ON (e.user_id,e.binding_sha256)=(b.user_id,b.binding_sha256) JOIN public.forest_identity_receipts x ON (e.last_request_id,e.user_id,e.epoch)=(x.request_id,x.target_id,x.after_epoch) JOIN public.forest_identity_receipts initial ON (b.request_id,b.user_id,b.action)=(initial.request_id,initial.target_id,initial.action) WHERE initial.after_epoch=0 AND x.action='REVOKE'")" = 1 ]
-[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('aranya_protect_row','aranya_protect_truncate') AND tgrelid IN ('public.forest_identity_requests'::regclass,'public.forest_identity_approvals'::regclass,'public.forest_identity_receipts'::regclass,'public.forest_identity_bindings'::regclass)")" = 8 ]
+[ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgname IN ('aranya_protect_row','aranya_protect_truncate') AND tgrelid IN ('public.forest_identity_requests'::regclass,'public.forest_identity_approvals'::regclass,'public.forest_identity_receipts'::regclass,'public.forest_identity_bindings'::regclass,'public.forest_identity_consents'::regclass)")" = 10 ]
 psql -X -q -v ON_ERROR_STOP=1 -U "$SRC" -d "$DST" <<'SQL'
 DO $forest_recovery$
 DECLARE t text; cmd text;
@@ -76,4 +80,4 @@ cleanup
 created=0
 trap - EXIT
 [ "$(query "$SRC" "SELECT count(*) FROM pg_database WHERE datname='$DST'")" = 0 ]
-printf '%s\n' 'Forest identity recovery: 10 nonempty scoped manifests matched; 4 executed receipts; 2 unexecuted competing requests; revoked epoch 3; 8 guards; 12 mutation denials; source unchanged; restored temporary database removed; no production privileges or tokens restored.'
+printf '%s\n' 'Forest identity recovery: 10 nonempty and 1 empty provenance manifest matched; 4 executed receipts; 2 unexecuted competing requests; revoked epoch 3; 10 guards; 12 mutation denials; source unchanged; restored temporary database removed; no production privileges or tokens restored.'
