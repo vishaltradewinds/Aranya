@@ -37,7 +37,8 @@ def routine(stage):
             AND prior.recorded_at<=v.recorded_at)
     """)
     digest_check="""obj:=jsonb_build_object('contract','ARANYA-FOREST-IDENTITY-LIFECYCLE/1','request_id',q.id,'organization_id',q.organization_id,'target_id',q.target_id,'target_role',q.target_role,'initiator_id',q.initiator_id,'initiator_authority_id',q.initiator_authority_id,'action',q.action,'expected_epoch',q.expected_epoch,'binding_sha256',q.binding_sha256,'created_at',q.created_at,'expires_at',q.expires_at); SELECT encode(sha256(convert_to('{'||string_agg(to_json(key)::text||':'||value::text,',' ORDER BY key COLLATE "C")||'}','UTF8')),'hex') INTO h FROM jsonb_each(obj); IF h IS DISTINCT FROM q.request_digest THEN RAISE EXCEPTION 'Digest denied' USING ERRCODE='42501'; END IF;""" if stage=="REQUEST" else ""
-    return f"""DECLARE q public.{table}%ROWTYPE; v public.forest_identity_consents%ROWTYPE;
+    # Explicit PostgreSQL composite types avoid DBAPI percent placeholders.
+    return f"""DECLARE q public.{table}; v public.forest_identity_consents;
       t bigint; h text; obj jsonb;
     BEGIN
       q:=jsonb_populate_record(NULL::public.{table},p_row);
