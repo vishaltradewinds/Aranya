@@ -1,4 +1,4 @@
-"""Independent actual restricted recording logins, fixed ENROLL fixture only.
+"""Independent actual restricted recording logins, three fixed lifecycle fixtures only.
 
 The trusted owner gateway verifies signed sessions and seals the exact row and
 consent in a private, short-lived one-use envelope. Actual stage logins cannot
@@ -32,6 +32,7 @@ ENVELOPES="public.aranya_fixture_fi_record_envelopes"
 WRAPPERS={s:"public.aranya_fixture_fi_consume_"+s.lower() for s in STAGES}
 RID="synthetic-fi-auth-login-enroll"
 REVOKE_RID="synthetic-fi-auth-login-revoke"
+REACTIVATE_RID="synthetic-fi-auth-login-reactivate"
 ISSUER="https://forest-record-fixture.example.test"
 
 def body(stage):
@@ -60,7 +61,7 @@ def body(stage):
       PERFORM user_id FROM public.forest_identity_epochs WHERE user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b','synthetic-fi-target') ORDER BY user_id FOR SHARE;
       PERFORM p.request_id FROM public.forest_identity_proofs p JOIN public.forest_identity_epochs x
         ON x.last_request_id=p.request_id WHERE x.user_id IN ('synthetic-fi-hq-a','synthetic-fi-hq-b') ORDER BY p.request_id FOR SHARE OF p;
-      PERFORM id FROM public.forest_identity_authorities WHERE id IN ('{RID}-a','{RID}-b','{REVOKE_RID}-a','{REVOKE_RID}-b') ORDER BY id FOR SHARE;
+      PERFORM id FROM public.forest_identity_authorities WHERE id IN ('{RID}-a','{RID}-b','{REVOKE_RID}-a','{REVOKE_RID}-b','{REACTIVATE_RID}-a','{REACTIVATE_RID}-b') ORDER BY id FOR SHARE;
       DELETE FROM public.aranya_fixture_fi_record_envelopes
         WHERE stage='{stage}' AND secret_sha256=encode(sha256(convert_to(p_secret,'UTF8')),'hex')
         RETURNING * INTO e;
@@ -70,7 +71,8 @@ def body(stage):
       aid:=v->>'authority_id';
       IF e.expires_at<=t OR NOT (
            (v->>'request_id'='{RID}' AND v->>'action'='ENROLL')
-           OR (v->>'request_id'='{REVOKE_RID}' AND v->>'action'='REVOKE'))
+           OR (v->>'request_id'='{REVOKE_RID}' AND v->>'action'='REVOKE')
+           OR (v->>'request_id'='{REACTIVATE_RID}' AND v->>'action'='REACTIVATE'))
         OR v->>'stage' IS DISTINCT FROM '{stage}'
         OR aid IS DISTINCT FROM ((v->>'request_id')||'{suffix}')
         OR (v->>'session_expires')::bigint<=t
@@ -87,6 +89,13 @@ def body(stage):
             JOIN public.forest_identity_receipts h ON h.request_id=x.last_request_id AND h.target_id=x.user_id
             WHERE x.user_id='synthetic-fi-target' AND x.epoch=0 AND h.after_epoch=0 AND h.action='ENROLL'
               AND h.request_id='{RID}' AND b.request_id='{RID}')))
+        OR (v->>'action'='REACTIVATE' AND (
+          (SELECT count(*) FROM public.forest_identity_receipts WHERE target_id='synthetic-fi-target')<>2
+          OR NOT EXISTS (SELECT 1 FROM public.forest_identity_epochs x
+            JOIN public.forest_identity_bindings b ON b.user_id=x.user_id AND b.binding_sha256=x.binding_sha256
+            JOIN public.forest_identity_receipts h ON h.request_id=x.last_request_id AND h.target_id=x.user_id
+            WHERE x.user_id='synthetic-fi-target' AND x.epoch=1 AND h.after_epoch=1 AND h.action='REVOKE'
+              AND h.request_id='{REVOKE_RID}' AND b.request_id='{RID}')))
         OR NOT EXISTS (SELECT 1 FROM public.forest_identity_authorities d WHERE d.id=aid AND d.active
              AND d.valid_from<=t AND t<d.valid_until AND d.delegation_evidence_sha256=v->>'delegation_sha256')
         OR NOT EXISTS (SELECT 1 FROM public.users u JOIN public.forest_identity_epochs x ON x.user_id=u.id
@@ -264,10 +273,34 @@ def run():
         with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REVOKE_RID,"Revocation approval failed")
         deny("APPROVE",secret)
         revocation=qualify(engine,revoke,ra,rb,trust)
-        return dict(actual_restricted_logins=2,denials=denials,request_recorded=2,approval_recorded=2,
+        # Third fixed transition preserves the original binding and uses a new proof.
+        with engine.begin() as c:
+            t=now(c)
+            for actor_id,stage,suffix in ((A,"REQUEST","-a"),(B,"APPROVE","-b")):
+                c.execute(fi("authorities").insert().values(id=REACTIVATE_RID+suffix,actor_id=actor_id,
+                    organization_id=ORG,action="REACTIVATE",target_role=FIELD.value,function=stage,
+                    delegation_evidence_sha256="a"*64,valid_from=t-1,valid_until=t+180,active=True))
+            reactivate=Request(REACTIVATE_RID,ORG,TARGET,FIELD,A,REACTIVATE_RID+"-a",Action.REACTIVATE,1,r.binding_sha256,t,t+120)
+            ca=sign(A)
+            secret=seal(c,"REQUEST",reactivate,ca,trust)
+        with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==REACTIVATE_RID,"Reactivation request failed")
+        deny("REQUEST",secret)
+        with engine.begin() as c:
+            cb=sign(B)
+            secret=seal(c,"APPROVE",reactivate,cb,trust)
+        with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REACTIVATE_RID,"Reactivation approval failed")
+        deny("APPROVE",secret)
+        reactivation=qualify(engine,reactivate,ca,cb,trust)
+        with engine.connect() as c:
+            identity(c)
+            require(scalar(c,"SELECT count(*) FROM forest_identity_consents")==6,"Incomplete lifecycle consent history")
+            require(scalar(c,"SELECT count(*) FROM forest_identity_receipts")==5,"Incomplete lifecycle receipts")
+            require(scalar(c,"SELECT count(*) FROM forest_identity_bindings WHERE user_id=:u AND request_id=:r",{"u":TARGET,"r":RID})==1,"Original binding changed")
+            require(scalar(c,"SELECT revoked FROM forest_identity_proofs WHERE request_id=:r",{"r":RID}) is True,"Historical proof revocation lost")
+        return dict(actual_restricted_logins=2,denials=denials,request_recorded=3,approval_recorded=3,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
-                    restricted_execution=execution,restricted_revocation=revocation)
+                    restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation)
     finally:
         for reader in readers.values():reader.dispose()
         if installed:

@@ -117,3 +117,26 @@ def test_sealed_recording_authority_suffix_is_fixed(stage,suffix):
     assert "v->>'action'='ENROLL'" in sql
     assert "v->>'action'='REVOKE'" in sql
     assert "v->>'stage' IS DISTINCT FROM '"+stage+"'" in sql
+
+
+def test_sealed_reactivation_fixed_scope_and_fresh_proof():
+    m=forest_identity_sealed_execution_lab
+    sql=m.reactivation_sql()
+    assert "WHERE id='"+m.REACTIVATE_RID+"'" in sql
+    assert "q.action<>'REACTIVATE'" in sql
+    assert "'next_epoch',2,'active',true" in sql
+    assert "UPDATE public.forest_identity_epochs SET epoch=2" in sql
+    assert "AND epoch=1 AND last_request_id='"+m.REVOKE_RID+"'" in sql
+    assert "p.action='REACTIVATE'" in sql
+    assert "p.verified_at>=q.created_at" in sql
+    assert "old.provider_evidence_sha256=p.provider_evidence_sha256" in sql
+    assert "INSERT INTO public.forest_identity_bindings" not in sql
+    assert "IF n<>2" in sql
+
+
+@pytest.mark.parametrize("stage",["REQUEST","APPROVE"])
+def test_sealed_recording_reactivation_fixed_scope(stage):
+    sql=forest_identity_sealed_login_lab.body(stage)
+    assert "v->>'request_id'='"+forest_identity_sealed_login_lab.REACTIVATE_RID+"'" in sql
+    assert "v->>'action'='REACTIVATE'" in sql
+    assert "x.epoch=1 AND h.after_epoch=1 AND h.action='REVOKE'" in sql

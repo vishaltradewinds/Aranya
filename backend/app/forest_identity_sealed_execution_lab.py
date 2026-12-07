@@ -1,4 +1,4 @@
-"""Independent fixed-enrollment executor qualification, fresh disposable lab only.
+"""Independent fixed lifecycle executor qualification, fresh disposable lab only.
 
 The trusted owner verifies both exact JWTs via rollback-only reference execution
 and seals its expected result digest. The restricted LOGIN can consume only a
@@ -18,6 +18,7 @@ from .forest_identity_record_lab import start
 
 RID="synthetic-fi-auth-login-enroll"
 REVOKE_RID="synthetic-fi-auth-login-revoke"
+REACTIVATE_RID="synthetic-fi-auth-login-reactivate"
 ROLE="aranya_fi_execute_login"
 OWNER="aranya_fi_execute_owner"
 TABLE="public.aranya_fixture_fi_execution_envelope"
@@ -146,7 +147,34 @@ def revocation_sql():
     return sql
 
 
-def install(c,password,*,revocation=False):
+def reactivation_sql():
+    sql=revocation_sql().replace(REVOKE_RID,REACTIVATE_RID)
+    sql=sql.replace("q.action<>'REVOKE' OR q.expected_epoch IS DISTINCT FROM 0::bigint",
+                    "q.action<>'REACTIVATE' OR q.expected_epoch IS DISTINCT FROM 1::bigint")
+    sql=sql.replace("AND role=q.target_role AND active)","AND role=q.target_role AND NOT active)")
+    sql=sql.replace("WHERE target_id=q.target_id)<>1","WHERE target_id=q.target_id)<>2")
+    sql=sql.replace("x.epoch=0 AND x.binding_sha256=q.binding_sha256","x.epoch=1 AND x.binding_sha256=q.binding_sha256")
+    sql=sql.replace("h.after_epoch=0 AND h.action='ENROLL' AND h.request_id='synthetic-fi-auth-login-enroll'",
+                    "h.after_epoch=1 AND h.action='REVOKE' AND h.request_id='synthetic-fi-auth-login-revoke'")
+    sql=sql.replace("AND b.request_id=h.request_id)","AND b.request_id='synthetic-fi-auth-login-enroll')")
+    sql=sql.replace("OR e.target_proof_sha256<>'not-required'", """OR NOT EXISTS(SELECT 1 FROM public.forest_identity_proofs p WHERE p.request_id=q.id AND p.user_id=q.target_id
+        AND p.action='REACTIVATE' AND p.binding_sha256=q.binding_sha256 AND NOT p.revoked
+        AND p.verified_at>=q.created_at AND p.verified_at<=t AND t<p.valid_until
+        AND p.provider_evidence_sha256=e.target_proof_sha256
+        AND NOT EXISTS(SELECT 1 FROM public.forest_identity_proofs old
+           WHERE old.request_id='synthetic-fi-auth-login-enroll' AND old.provider_evidence_sha256=p.provider_evidence_sha256))""")
+    sql=sql.replace("'expected_epoch',0,\n 'next_epoch',1,'active',false",
+                    "'expected_epoch',1,\n 'next_epoch',2,'active',true")
+    sql=sql.replace("calculated,0,1,t);","calculated,1,2,t);")
+    sql=sql.replace("SET epoch=1,last_request_id=q.id","SET epoch=2,last_request_id=q.id")
+    sql=sql.replace("AND epoch=0 AND last_request_id='synthetic-fi-auth-login-enroll'",
+                    "AND epoch=1 AND last_request_id='synthetic-fi-auth-login-revoke'")
+    sql=sql.replace("UPDATE public.users SET active=false WHERE id=q.target_id AND organization_id=q.organization_id AND role=q.target_role AND active;",
+                    "UPDATE public.users SET active=true WHERE id=q.target_id AND organization_id=q.organization_id AND role=q.target_role AND NOT active;")
+    return sql
+
+
+def install(c,password,*,revocation=False,reactivation=False):
     guard(c);identity(c)
     for name in (OWNER,ROLE):
         require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":name})==0,"Existing executor role")
@@ -164,12 +192,12 @@ def install(c,password,*,revocation=False):
     for table,col in (("organizations","name"),("users","active"),("forest_identity_authorities","active"),
                       ("forest_identity_epochs","epoch"),("forest_identity_proofs","revoked")):
         c.exec_driver_sql(f"GRANT UPDATE({col}) ON public.{table} TO {OWNER}")
-    if revocation:
+    if revocation or reactivation:
         c.exec_driver_sql(f"GRANT INSERT ON public.forest_identity_receipts TO {OWNER}")
         c.exec_driver_sql(f"GRANT UPDATE(last_request_id) ON public.forest_identity_epochs TO {OWNER}")
     else:
         c.exec_driver_sql(f"GRANT INSERT ON public.forest_identity_receipts,public.forest_identity_bindings,public.forest_identity_epochs TO {OWNER}")
-    body=revocation_sql() if revocation else SQL
+    body=reactivation_sql() if reactivation else revocation_sql() if revocation else SQL
     c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {OWNER}")
     c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_secret text) RETURNS text
       LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fi_exec$ {body} $fi_exec$""")
@@ -181,7 +209,7 @@ def install(c,password,*,revocation=False):
 def seal(c,r,ta,tb,trust):
     guard(c);identity(c)
     start(c)
-    proof="not-required" if r.request_id==REVOKE_RID else scalar(c,"SELECT provider_evidence_sha256 FROM public.forest_identity_proofs WHERE request_id=:r FOR SHARE",{"r":RID})
+    proof="not-required" if r.request_id==REVOKE_RID else scalar(c,"SELECT provider_evidence_sha256 FROM public.forest_identity_proofs WHERE request_id=:r FOR SHARE",{"r":r.request_id})
     sp=c.begin_nested()
     try:expected=execute_confirmed(c,r.request_id,r.digest(),ta,tb,trust)["result_digest"]
     finally:sp.rollback()
@@ -195,9 +223,11 @@ def seal(c,r,ta,tb,trust):
     return secret,expected
 
 def qualify(admin,r,ta,tb,trust):
-    require(r.request_id in (RID,REVOKE_RID),"Wrong fixture request")
+    require(r.request_id in (RID,REVOKE_RID,REACTIVATE_RID),"Wrong fixture request")
     revocation=r.request_id==REVOKE_RID
-    initial=3 if revocation else 2
+    reactivation=r.request_id==REACTIVATE_RID
+    initial=4 if reactivation else 3 if revocation else 2
+    identity_count=3 if revocation or reactivation else 2
     password=token_hex(32);reader=None;installed=False;denials=0
     try:
         with admin.begin() as c:
@@ -206,10 +236,10 @@ def qualify(admin,r,ta,tb,trust):
             if not revocation:
                 c.execute(sa.text("""INSERT INTO public.forest_identity_proofs(request_id,user_id,binding_sha256,
                      provider_evidence_sha256,action,verified_at,valid_until,revoked)
-                     VALUES(:r,:u,:b,:p,'ENROLL',floor(extract(epoch FROM clock_timestamp()))::bigint,
+                     VALUES(:r,:u,:b,:p,:action,floor(extract(epoch FROM clock_timestamp()))::bigint,
                        floor(extract(epoch FROM clock_timestamp()))::bigint+180,false)"""),
-                     dict(r=RID,u=r.target_id,b=r.binding_sha256,p="d"*64))
-            install(c,password,revocation=revocation)
+                     dict(r=r.request_id,u=r.target_id,b=r.binding_sha256,p=("e" if reactivation else "d")*64,action=r.action.value))
+            install(c,password,revocation=revocation,reactivation=reactivation)
         installed=True
         reader=sa.create_engine(admin.url.set(username=ROLE,password=password),poolclass=NullPool,hide_parameters=True)
         def login(c):
@@ -249,28 +279,29 @@ def qualify(admin,r,ta,tb,trust):
             if revocation:
                 c.execute(sa.text("UPDATE forest_identity_authorities SET active=false WHERE id=:r"),{"r":REVOKE_RID+"-b"})
             else:
-                c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=true WHERE request_id=:r"),{"r":RID})
-        deny(secret);state(initial,initial,initial,revocation,1)
+                c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=true WHERE request_id=:r"),{"r":r.request_id})
+        deny(secret);state(initial,identity_count,identity_count,revocation,1)
         with admin.begin() as c:
             c.execute(sa.text(f"DELETE FROM {TABLE}"))
             if revocation:
                 c.execute(sa.text("UPDATE forest_identity_authorities SET active=true WHERE id=:r"),{"r":REVOKE_RID+"-b"})
             else:
-                c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=false WHERE request_id=:r"),{"r":RID})
+                c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=false WHERE request_id=:r"),{"r":r.request_id})
             secret,expected=seal(c,r,ta,tb,trust)
         with reader.connect() as c:
             tx=c.begin()
             try:require(call(c,secret)==expected,"Reference digest mismatch")
             finally:tx.rollback()
-        state(initial,initial,initial,revocation,1)
+        state(initial,identity_count,identity_count,revocation,1)
         with reader.begin() as c:require(call(c,secret)==expected,"Restricted enrollment failed")
         deny(secret);state(initial+1,3,3,not revocation,0)
         with admin.connect() as c:
             identity(c)
             require(scalar(c,"SELECT result_digest FROM forest_identity_receipts WHERE request_id=:r",{"r":r.request_id})==expected,"Committed digest mismatch")
-            require(scalar(c,"SELECT epoch FROM forest_identity_epochs WHERE user_id=:u",{"u":r.target_id})==(1 if revocation else 0),"Wrong committed epoch")
+            require(scalar(c,"SELECT epoch FROM forest_identity_epochs WHERE user_id=:u",{"u":r.target_id})==(2 if reactivation else 1 if revocation else 0),"Wrong committed epoch")
         return dict(actual_restricted_executor_login=True,restricted_execution_denials=denials,
-                    restricted_enrollment=not revocation,restricted_revocation=revocation,
+                    restricted_enrollment=not revocation and not reactivation,restricted_revocation=revocation,
+                    restricted_reactivation=reactivation,
                     execution_rollback_verified=True,execution_digest_parity=True,
                     production_authorized=False)
     finally:
