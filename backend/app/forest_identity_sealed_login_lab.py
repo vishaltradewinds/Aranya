@@ -206,7 +206,8 @@ def run():
             deny(stage,"0"*64)
         with engine.begin() as c:
             r=Request(RID,ORG,TARGET,FIELD,A,RID+"-a",Action.ENROLL,None,"b"*64,now(c),at+300)
-            secret=seal(c,"REQUEST",r,sign(A),trust)
+            token_a=sign(A)
+            secret=seal(c,"REQUEST",r,token_a,trust)
         # Rollback consumes neither the prepared envelope nor canonical row.
         with readers["REQUEST"].connect() as c:
             tx=c.begin()
@@ -216,19 +217,24 @@ def run():
         with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==RID,"Committed request failed")
         deny("REQUEST",secret);state(3,2,1,0)
         with engine.begin() as c:
-            secret=seal(c,"APPROVE",r,sign(B),trust)
+            token_b=sign(B)
+            secret=seal(c,"APPROVE",r,token_b,trust)
             c.execute(fi("authorities").update().where(fi("authorities").c.id==RID+"-b").values(active=False))
         deny("APPROVE",secret);state(3,2,1,1)
         with engine.begin() as c:
             c.execute(sa.text(f"DELETE FROM {ENVELOPES}"))
             c.execute(fi("authorities").update().where(fi("authorities").c.id==RID+"-b").values(active=True))
-            secret=seal(c,"APPROVE",r,sign(B),trust)
+            token_b=sign(B)
+            secret=seal(c,"APPROVE",r,token_b,trust)
         deny("REQUEST",secret)
         with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==RID,"Committed approval failed")
         deny("APPROVE",secret);state(3,3,2,0)
+        from .forest_identity_sealed_execution_lab import qualify
+        execution=qualify(engine,r,token_a,token_b,trust)
         return dict(actual_restricted_logins=2,denials=denials,request_recorded=1,approval_recorded=1,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
-                    target_activated=False,production_authorized=False,statutory_authority_verified=False)
+                    recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,
+                    restricted_execution=execution)
     finally:
         for reader in readers.values():reader.dispose()
         if installed:

@@ -11,12 +11,12 @@ import symtable
 import pytest
 
 from app import forest_identity_record_probe, forest_identity_sealed_login_lab
-from app import forest_identity_record_lab, forest_identity_consent_candidate
+from app import forest_identity_record_lab, forest_identity_consent_candidate, forest_identity_sealed_execution_lab
 
 
 @pytest.mark.parametrize("module",[
     forest_identity_record_probe,forest_identity_sealed_login_lab,
-    forest_identity_record_lab,forest_identity_consent_candidate])
+    forest_identity_record_lab,forest_identity_consent_candidate,forest_identity_sealed_execution_lab])
 def test_probe_global_references_resolve(module):
     source=inspect.getsource(module)
     table=symtable.symtable(source,inspect.getfile(module),"exec")
@@ -83,3 +83,14 @@ def test_consent_record_rejects_wrong_persistence_receipt(monkeypatch):
     with pytest.raises(ValueError):
         m.record(object(),request,"REQUEST",SimpleNamespace(identity_epoch=0),
                  "fixture",None,"authority",1,{})
+
+
+def test_sealed_execution_sql_contract():
+    m=forest_identity_sealed_execution_lab
+    assert "%" not in m.SQL
+    assert "session_user IS DISTINCT FROM '"+m.ROLE+"'" in m.SQL
+    assert "DELETE FROM "+m.TABLE in m.SQL
+    assert "IF n<>2" in m.SQL
+    assert "calculated IS DISTINCT FROM e.result_digest" in m.SQL
+    assert "INSERT INTO public.forest_identity_receipts" in m.SQL
+    assert "UPDATE public.users SET active=true" in m.SQL

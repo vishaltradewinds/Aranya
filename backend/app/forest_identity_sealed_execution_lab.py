@@ -1,0 +1,231 @@
+"""Independent fixed-enrollment executor qualification, fresh disposable lab only.
+
+The trusted owner verifies both exact JWTs via rollback-only reference execution
+and seals its expected result digest. The restricted LOGIN can consume only a
+private one-use capability. SQL independently checks canonical authorization,
+current evidence and target state. No general service, production authority or
+database signature verifier is installed.
+"""
+from hashlib import sha256
+from secrets import token_hex
+import sqlalchemy as sa
+from sqlalchemy.pool import NullPool
+from sqlalchemy.exc import DBAPIError
+from .db_security_probe import identity,require,scalar,expect_sqlstate
+from .forest_identity_session_lab import guard
+from .forest_identity_confirmed_execution_lab import execute_confirmed
+
+RID="synthetic-fi-auth-login-enroll"
+ROLE="aranya_fi_execute_login"
+OWNER="aranya_fi_execute_owner"
+TABLE="public.aranya_fixture_fi_execution_envelope"
+FN="public.aranya_fixture_fi_execute_enrollment"
+TABLES=("organizations","users","forest_identity_authorities","forest_identity_requests",
+        "forest_identity_approvals","forest_identity_receipts","forest_identity_bindings",
+        "forest_identity_proofs","forest_identity_epochs","forest_identity_consents")
+
+SQL="""
+DECLARE e public.aranya_fixture_fi_execution_envelope;
+ q public.forest_identity_requests; a public.forest_identity_approvals;
+ t bigint; n bigint; calculated text; obj jsonb;
+BEGIN
+ IF session_user IS DISTINCT FROM 'aranya_fi_execute_login'
+    OR current_setting('transaction_isolation')<>'read committed'
+    OR p_secret IS NULL OR p_secret !~ '^[0-9a-f]{64}$'
+ THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM public.organizations WHERE id='synthetic-fi-org' AND org_type='FOREST_DEPARTMENT' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ SELECT * INTO q FROM public.forest_identity_requests WHERE id='synthetic-fi-auth-login-enroll';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ SELECT * INTO a FROM public.forest_identity_approvals WHERE request_id=q.id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ PERFORM id FROM public.users WHERE organization_id=q.organization_id
+   AND id IN(q.target_id,q.initiator_id,a.approver_id) ORDER BY id FOR UPDATE;
+ PERFORM id FROM public.forest_identity_authorities WHERE id IN(q.initiator_authority_id,a.authority_id) ORDER BY id FOR SHARE;
+ PERFORM user_id FROM public.forest_identity_epochs WHERE user_id IN(q.target_id,q.initiator_id,a.approver_id) ORDER BY user_id FOR SHARE;
+ PERFORM p.request_id FROM public.forest_identity_proofs p WHERE p.request_id=q.id OR p.request_id IN
+   (SELECT last_request_id FROM public.forest_identity_epochs WHERE user_id IN(q.initiator_id,a.approver_id))
+   ORDER BY p.request_id FOR SHARE;
+ DELETE FROM public.aranya_fixture_fi_execution_envelope
+ WHERE secret_sha256=encode(sha256(convert_to(p_secret,'UTF8')),'hex') RETURNING * INTO e;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ t:=floor(extract(epoch FROM clock_timestamp()))::bigint;
+ IF e.expires_at<=t OR q.organization_id<>'synthetic-fi-org' OR q.target_id<>'synthetic-fi-target'
+    OR q.target_role<>'FOREST_FIELD' OR q.action<>'ENROLL' OR q.expected_epoch IS NOT NULL
+    OR q.initiator_id<>'synthetic-fi-hq-a' OR a.approver_id<>'synthetic-fi-hq-b'
+    OR q.initiator_authority_id<>'synthetic-fi-auth-login-enroll-a' OR a.authority_id<>'synthetic-fi-auth-login-enroll-b'
+    OR q.request_digest<>e.request_digest OR a.request_digest<>q.request_digest
+    OR q.created_at>a.approved_at OR a.approved_at>t OR q.expires_at<=t OR q.created_at<t-120
+    OR q.expires_at-q.created_at>900 OR q.binding_sha256 !~ '^[0-9a-f]{64}$'
+    OR NOT EXISTS(SELECT 1 FROM public.users WHERE id=q.target_id AND organization_id=q.organization_id
+         AND role=q.target_role AND NOT active)
+    OR EXISTS(SELECT 1 FROM public.forest_identity_receipts WHERE target_id=q.target_id)
+    OR EXISTS(SELECT 1 FROM public.forest_identity_bindings WHERE user_id=q.target_id)
+    OR EXISTS(SELECT 1 FROM public.forest_identity_epochs WHERE user_id=q.target_id)
+    OR NOT EXISTS(SELECT 1 FROM public.forest_identity_proofs p WHERE p.request_id=q.id AND p.user_id=q.target_id
+        AND p.action='ENROLL' AND p.binding_sha256=q.binding_sha256 AND NOT p.revoked
+        AND p.verified_at<=t AND t<p.valid_until AND p.provider_evidence_sha256=e.target_proof_sha256)
+ THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ SELECT count(*) INTO n FROM public.forest_identity_consents c
+ JOIN public.users u ON u.id=c.actor_id
+ JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=c.actor_epoch AND x.last_request_id=c.actor_receipt_id
+ JOIN public.forest_identity_proofs p ON p.request_id=x.last_request_id
+ JOIN public.forest_identity_authorities d ON d.id=c.authority_id
+ WHERE c.request_id=q.id AND c.request_digest=q.request_digest AND c.organization_id=q.organization_id
+ AND c.target_id=q.target_id AND c.target_role=q.target_role AND c.action=q.action
+ AND u.active AND u.organization_id=q.organization_id AND u.role='FOREST_HEADQUARTERS'
+ AND p.user_id=u.id AND p.binding_sha256=x.binding_sha256 AND NOT p.revoked AND p.verified_at<=t AND t<p.valid_until
+ AND p.provider_evidence_sha256=c.proof_sha256
+ AND d.active AND d.actor_id=u.id AND d.organization_id=q.organization_id AND d.action=q.action
+ AND d.target_role=q.target_role AND d.function=c.stage AND d.valid_from<=c.recorded_at AND t<d.valid_until
+ AND d.delegation_evidence_sha256=c.delegation_sha256
+ AND q.created_at<=c.recorded_at AND c.recorded_at<=t AND t<c.session_expires
+ AND ((c.stage='REQUEST' AND c.actor_id=q.initiator_id AND c.authority_id=q.initiator_authority_id
+       AND c.session_sha256=e.initiator_session_sha256 AND d.valid_from<=q.created_at)
+   OR (c.stage='APPROVE' AND c.actor_id=a.approver_id AND c.authority_id=a.authority_id
+       AND c.recorded_at=a.approved_at AND c.session_sha256=e.approver_session_sha256));
+ IF n<>2 THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ obj:=jsonb_build_object('contract','ARANYA-FOREST-IDENTITY-LIFECYCLE/1','request_id',q.id,
+ 'organization_id',q.organization_id,'target_id',q.target_id,'target_role',q.target_role,
+ 'initiator_id',q.initiator_id,'initiator_authority_id',q.initiator_authority_id,'action',q.action,
+ 'expected_epoch',q.expected_epoch,'binding_sha256',q.binding_sha256,'created_at',q.created_at,'expires_at',q.expires_at);
+ SELECT encode(sha256(convert_to('{'||string_agg(to_json(key)::text||':'||value::text,',' ORDER BY key COLLATE "C")||'}','UTF8')),'hex') INTO calculated FROM jsonb_each(obj);
+ IF calculated IS DISTINCT FROM q.request_digest THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ obj:=jsonb_build_object('contract','ARANYA-FOREST-IDENTITY-PLAN/1','request_digest',q.request_digest,
+ 'target_id',q.target_id,'organization_id',q.organization_id,'role',q.target_role,'expected_epoch',NULL::bigint,
+ 'next_epoch',0,'active',true,'binding_sha256',q.binding_sha256,'invalidate_prior_sessions',true,
+ 'simulated',true,'execution_authorized',false,'statutory_authority_verified',false,'grants_changed',false,'token_issued',false);
+ SELECT encode(sha256(convert_to('{'||string_agg(to_json(key)::text||':'||value::text,',' ORDER BY key COLLATE "C")||'}','UTF8')),'hex') INTO calculated FROM jsonb_each(obj);
+ IF calculated IS DISTINCT FROM e.result_digest THEN RAISE EXCEPTION 'Execution denied' USING ERRCODE='42501'; END IF;
+ INSERT INTO public.forest_identity_receipts(request_id,target_id,action,request_digest,result_digest,before_epoch,after_epoch,executed_at)
+ VALUES(q.id,q.target_id,q.action,q.request_digest,calculated,NULL,0,t);
+ INSERT INTO public.forest_identity_bindings(user_id,binding_sha256,request_id,action,bound_at)
+ VALUES(q.target_id,q.binding_sha256,q.id,'ENROLL',t);
+ INSERT INTO public.forest_identity_epochs(user_id,epoch,last_request_id,binding_sha256) VALUES(q.target_id,0,q.id,q.binding_sha256);
+ UPDATE public.users SET active=true WHERE id=q.target_id AND organization_id=q.organization_id AND role=q.target_role AND NOT active;
+ GET DIAGNOSTICS n=ROW_COUNT;
+ IF n<>1 THEN RAISE EXCEPTION 'Execution conflict' USING ERRCODE='42501'; END IF;
+ RETURN calculated;
+END;
+"""
+
+def install(c,password):
+    guard(c);identity(c)
+    for name in (OWNER,ROLE):
+        require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname=:r",{"r":name})==0,"Existing executor role")
+        c.exec_driver_sql(f"CREATE ROLE {name} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
+        c.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {name}")
+    c.exec_driver_sql(f"ALTER ROLE {ROLE} LOGIN PASSWORD '{password}'")
+    c.exec_driver_sql(f"GRANT CONNECT ON DATABASE aranya_lab TO {ROLE}")
+    c.exec_driver_sql(f"""CREATE TABLE {TABLE} (
+      secret_sha256 text PRIMARY KEY,expires_at bigint NOT NULL,request_digest text NOT NULL,
+      result_digest text NOT NULL,initiator_session_sha256 text NOT NULL,approver_session_sha256 text NOT NULL,
+      target_proof_sha256 text NOT NULL)""")
+    c.exec_driver_sql(f"REVOKE ALL ON {TABLE} FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT SELECT,DELETE ON {TABLE} TO {OWNER}")
+    c.exec_driver_sql("GRANT SELECT ON "+",".join("public."+t for t in TABLES)+f" TO {OWNER}")
+    for table,col in (("organizations","name"),("users","active"),("forest_identity_authorities","active"),
+                      ("forest_identity_epochs","epoch"),("forest_identity_proofs","revoked")):
+        c.exec_driver_sql(f"GRANT UPDATE({col}) ON public.{table} TO {OWNER}")
+    c.exec_driver_sql(f"GRANT INSERT ON public.forest_identity_receipts,public.forest_identity_bindings,public.forest_identity_epochs TO {OWNER}")
+    c.exec_driver_sql(f"GRANT CREATE ON SCHEMA public TO {OWNER}")
+    c.exec_driver_sql(f"""CREATE FUNCTION {FN}(p_secret text) RETURNS text
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fi_exec$ {SQL} $fi_exec$""")
+    c.exec_driver_sql(f"ALTER FUNCTION {FN}(text) OWNER TO {OWNER}")
+    c.exec_driver_sql(f"REVOKE CREATE ON SCHEMA public FROM {OWNER}")
+    c.exec_driver_sql(f"REVOKE ALL ON FUNCTION {FN}(text) FROM PUBLIC")
+    c.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {FN}(text) TO {ROLE}")
+
+def seal(c,r,ta,tb,trust):
+    guard(c);identity(c)
+    sp=c.begin_nested()
+    try:expected=execute_confirmed(c,RID,r.digest(),ta,tb,trust)["result_digest"]
+    finally:sp.rollback()
+    # Keep the outer owner transaction and locks until the capability commits.
+    secret=token_hex(32)
+    proof=scalar(c,"SELECT provider_evidence_sha256 FROM public.forest_identity_proofs WHERE request_id=:r",{"r":RID})
+    c.execute(sa.text(f"""INSERT INTO {TABLE} VALUES(:h,
+      floor(extract(epoch FROM clock_timestamp()))::bigint+5,:q,:v,:a,:b,:p)"""),
+      dict(h=sha256(secret.encode("ascii")).hexdigest(),q=r.digest(),v=expected,
+           a=sha256(ta.encode("ascii")).hexdigest(),b=sha256(tb.encode("ascii")).hexdigest(),p=proof))
+    return secret,expected
+
+def qualify(admin,r,ta,tb,trust):
+    require(r.request_id==RID,"Wrong fixture request")
+    password=token_hex(32);reader=None;installed=False;denials=0
+    try:
+        with admin.begin() as c:
+            identity(c)
+            require(scalar(c,"SELECT count(*) FROM public.forest_identity_receipts")==2,"Wrong initial fixture history")
+            c.execute(sa.text("""INSERT INTO public.forest_identity_proofs(request_id,user_id,binding_sha256,
+                 provider_evidence_sha256,action,verified_at,valid_until,revoked)
+                 VALUES(:r,:u,:b,:p,'ENROLL',floor(extract(epoch FROM clock_timestamp()))::bigint,
+                   floor(extract(epoch FROM clock_timestamp()))::bigint+180,false)"""),
+                 dict(r=RID,u=r.target_id,b=r.binding_sha256,p="d"*64))
+            install(c,password)
+        installed=True
+        reader=sa.create_engine(admin.url.set(username=ROLE,password=password),poolclass=NullPool,hide_parameters=True)
+        def login(c):
+            require(tuple(c.execute(sa.text("SELECT current_database(),current_user,session_user")).one())==
+                    ("aranya_lab",ROLE,ROLE),"Actual executor login required")
+        def call(c,secret):
+            login(c);return scalar(c,f"SELECT {FN}(:secret)",{"secret":secret})
+        def deny(secret):
+            nonlocal denials
+            with reader.begin() as c:
+                try:
+                    with c.begin_nested():call(c,secret)
+                except DBAPIError as exc:require(getattr(exc.orig,"sqlstate",None)=="42501","Unexpected execution rejection")
+                else:raise RuntimeError("Unauthorized execution")
+            denials+=1
+        def state(receipts,epochs,bindings,active,envelopes):
+            with admin.connect() as c:
+                identity(c)
+                row=c.execute(sa.text(f"""SELECT (SELECT count(*) FROM forest_identity_receipts),
+                   (SELECT count(*) FROM forest_identity_epochs),(SELECT count(*) FROM forest_identity_bindings),
+                   (SELECT active FROM users WHERE id='synthetic-fi-target'),(SELECT count(*) FROM {TABLE})""")).one()
+                require(tuple(row)==(receipts,epochs,bindings,active,envelopes),"Unexpected execution state")
+        with reader.begin() as c:
+            login(c)
+            for table in (*TABLES,TABLE.split(".")[1]):
+                for stmt in (f"SELECT * FROM public.{table}",f"DELETE FROM public.{table} WHERE false"):
+                    expect_sqlstate(c,stmt,"42501");denials+=1
+            for stmt in (f"SET ROLE {OWNER}","UPDATE public.users SET active=true WHERE false",
+                         "INSERT INTO public.forest_identity_receipts DEFAULT VALUES",
+                         "INSERT INTO public.forest_identity_bindings DEFAULT VALUES",
+                         "INSERT INTO public.forest_identity_epochs DEFAULT VALUES",
+                         f"INSERT INTO {TABLE} DEFAULT VALUES"):
+                expect_sqlstate(c,stmt,"42501");denials+=1
+        deny("0"*64)
+        with admin.begin() as c:
+            secret,expected=seal(c,r,ta,tb,trust)
+            c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=true WHERE request_id=:r"),{"r":RID})
+        deny(secret);state(2,2,2,False,1)
+        with admin.begin() as c:
+            c.execute(sa.text(f"DELETE FROM {TABLE}"))
+            c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=false WHERE request_id=:r"),{"r":RID})
+            secret,expected=seal(c,r,ta,tb,trust)
+        with reader.connect() as c:
+            tx=c.begin()
+            try:require(call(c,secret)==expected,"Reference digest mismatch")
+            finally:tx.rollback()
+        state(2,2,2,False,1)
+        with reader.begin() as c:require(call(c,secret)==expected,"Restricted enrollment failed")
+        deny(secret);state(3,3,3,True,0)
+        with admin.connect() as c:
+            identity(c)
+            require(scalar(c,"SELECT result_digest FROM forest_identity_receipts WHERE request_id=:r",{"r":RID})==expected,"Committed digest mismatch")
+        return dict(actual_restricted_executor_login=True,restricted_execution_denials=denials,
+                    restricted_enrollment=True,execution_rollback_verified=True,execution_digest_parity=True,
+                    production_authorized=False)
+    finally:
+        if reader is not None:reader.dispose()
+        if installed:
+            with admin.begin() as c:
+                identity(c)
+                c.exec_driver_sql(f"DROP FUNCTION {FN}(text)")
+                c.exec_driver_sql(f"DROP TABLE {TABLE}")
+                for name in (OWNER,ROLE):
+                    c.exec_driver_sql(f"DROP OWNED BY {name}")
+                    c.exec_driver_sql(f"DROP ROLE {name}")
+                require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:a,:b)",{"a":OWNER,"b":ROLE})==0,"Executor roles retained")
