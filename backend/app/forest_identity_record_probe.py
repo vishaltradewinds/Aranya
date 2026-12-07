@@ -1,0 +1,102 @@
+"""Rollback-only native authenticated creation and independent approval.
+
+Explicit unbound synthetic roots are used solely to stage enrolled HQ accounts
+through the existing executor. They never get signed managed sessions.
+"""
+import json,time
+from dataclasses import replace
+from hashlib import sha256
+import jwt
+import sqlalchemy as sa
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from .db import engine,RUNTIME
+from .db_security_probe import identity,require
+from .forest_identity_lifecycle import Request,Action
+from .forest_identity_executor_lab import execute
+from .forest_identity_execution_probe import stage_fixture
+from .forest_identity_record_lab import ORG,A,B,TARGET,HQ,FIELD,fi,now,create_request,approve_request
+from .managed_identity_token import trust_snapshot,AUDIENCES
+
+def run():
+    require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
+    with engine.connect() as c:
+        tx=c.begin()
+        try:
+            identity(c);stage_fixture(c)
+            at=now(c)
+            roots=("synthetic-fi-root-a","synthetic-fi-root-b")
+            for root in roots:
+                c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
+                          dict(u=root,o=ORG,r=HQ.value))
+            def add(name,**v):c.execute(fi(name).insert().values(**v))
+            def delegation(id,actor,role,function):
+                add("authorities",id=id,actor_id=actor,organization_id=ORG,action="ENROLL",
+                    target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
+                    valid_from=at-60,valid_until=at+600,active=True)
+            for suffix,user in (("a",A),("b",B)):
+                c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
+                rid="synthetic-fi-hq-enroll-"+suffix
+                da,db=rid+"-a",rid+"-b"
+                delegation(da,roots[0],HQ,"REQUEST");delegation(db,roots[1],HQ,"APPROVE")
+                bind=sha256(user.encode()).hexdigest()
+                r=Request(rid,ORG,user,HQ,roots[0],da,Action.ENROLL,None,bind,at-20,at+300)
+                add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
+                    initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
+                    request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
+                add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=roots[0],
+                    initiator_authority_id=da,approver_id=roots[1],authority_id=db,action="ENROLL",
+                    target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
+                add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
+                    action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
+                require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+            key=Ed25519PrivateKey.generate()
+            issuer="https://forest-record-fixture.example.test"
+            trust=trust_snapshot(issuer,"forest",{"fixture":key.public_key().public_bytes_raw().hex()})
+            def sign(user,epoch=0):
+                t=int(time.time())
+                return jwt.encode(dict(sub=user,org=ORG,role=HQ.value,domain="forest",epoch=epoch,
+                    iat=t,exp=t+120,iss=issuer,aud=AUDIENCES["forest"]),key,algorithm="EdDSA",headers={"kid":"fixture"})
+            rid="synthetic-fi-auth-enroll";da=rid+"-a";db=rid+"-b"
+            delegation(da,A,FIELD,"REQUEST");delegation(db,B,FIELD,"APPROVE")
+            r=Request(rid,ORG,TARGET,FIELD,A,da,Action.ENROLL,None,"b"*64,now(c),at+300)
+            digest=r.digest()
+            def count(name):return c.execute(sa.select(sa.func.count()).select_from(fi(name))).scalar_one()
+            denials=0
+            def deny(fn):
+                nonlocal denials
+                before=(count("requests"),count("approvals"),count("receipts"))
+                try:fn()
+                except (ValueError,jwt.InvalidTokenError):pass
+                else:raise RuntimeError("Unexpected recording authorization")
+                require(before==(count("requests"),count("approvals"),count("receipts")),"Denied recording mutated history")
+                denials+=1
+            deny(lambda:create_request(c,r,digest,sign(roots[0]),trust))
+            deny(lambda:create_request(c,r,digest,sign(B),trust))
+            deny(lambda:create_request(c,r,digest,sign(A,1),trust))
+            deny(lambda:create_request(c,r,"f"*64,sign(A),trust))
+            deny(lambda:create_request(c,replace(r,target_id=A),digest,sign(A),trust))
+            require(create_request(c,r,digest,sign(A),trust)["request_digest"]==digest,"Authenticated request failed")
+            deny(lambda:create_request(c,r,digest,sign(A),trust))
+            deny(lambda:approve_request(c,rid,digest,db,sign(A),trust))
+            deny(lambda:approve_request(c,rid,"f"*64,db,sign(B),trust))
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=False))
+            deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=True))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+            deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=False))
+            require(approve_request(c,rid,digest,db,sign(B),trust)["request_digest"]==digest,"Independent approval failed")
+            deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
+            require(count("requests")==3 and count("approvals")==3 and count("receipts")==2,"Unexpected recording ledger")
+            require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recording activated target")
+            report=dict(enrolled_fixture_hq_accounts=2,explicit_unbound_roots=2,authenticated_requests=1,
+                        independent_approvals=1,recording_denials=denials,target_activation=False,
+                        rollback_only=True,production_authorized=False,statutory_authority_verified=False)
+        finally:tx.rollback()
+    with engine.connect() as c:
+        identity(c)
+        require(c.execute(sa.text("SELECT count(*) FROM organizations WHERE id=:o"),{"o":ORG}).scalar_one()==0,"Fixture escaped rollback")
+        require(c.execute(sa.text("SELECT count(*) FROM forest_identity_requests")).scalar_one()==0,"Requests escaped rollback")
+    return report
+
+if __name__=="__main__":print(json.dumps(run(),sort_keys=True))

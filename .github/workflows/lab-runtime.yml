@@ -38,6 +38,8 @@ jobs:
         run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_schema_probe
       - name: Native rollback-only forest identity lifecycle transitions
         run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_execution_probe
+      - name: Native authenticated forest identity request and approval recording
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe
       - name: API and frontend startup
         run: |
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
