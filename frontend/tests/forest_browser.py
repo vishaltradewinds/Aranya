@@ -513,6 +513,37 @@ def run(page, tokens):
             raise RuntimeError('Lifecycle CSV planning status mismatch')
         if any('Field inspection team' in field or 'fixture://manual' in field for row in records for field in row):
             raise RuntimeError('Unbounded free text in lifecycle CSV')
+        step = 'session observation queue lost network retry'
+        form=page.locator('[data-manual-observation-form]')
+        queue=page.get_by_role('region',name='Session-only observation queue')
+        form.locator('#manual-observation-ref').fill('browser-session-draft')
+        form.locator('#manual-observation-kind').select_option('OTHER')
+        form.locator('#manual-observation-time').fill('2026-12-04T17:00:00+05:30')
+        form.locator('#manual-observation-note').fill('Synthetic retry fixture')
+        form.get_by_role('button',name='Hold synthetic draft in session').click()
+        expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
+        expect(queue.get_by_text('OTHER — browser-session-draft',exact=True)).to_be_visible()
+        route_pattern='**/api/v1/wildfire/units/'+UNIT+'/observations'
+        def fail_observation(route):
+            if route.request.method=='POST':
+                route.abort()
+            else:
+                route.continue_()
+        page.route(route_pattern,fail_observation)
+        try:
+            queue.get_by_role('button',name='Retry exact draft').click()
+            expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+            expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
+        finally:
+            page.unroute(route_pattern,fail_observation)
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/wildfire/units/'+UNIT+'/observations')) as pending:
+            queue.get_by_role('button',name='Retry exact draft').click()
+        retry=pending.value
+        if retry.status!=201 or retry.json().get('client_event_id')!='browser-session-draft':
+            raise RuntimeError('Session draft receipt mismatch')
+        expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
+        expect(page.get_by_text('OTHER — browser-session-draft',exact=True)).to_be_visible()
+        assert_no_token_storage(page,tokens)
         step = 'reload clears authorization'
         page.reload(wait_until='networkidle')
         expect(page.get_by_label('Lab access token')).to_have_value('')

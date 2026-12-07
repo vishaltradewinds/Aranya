@@ -369,6 +369,16 @@ def probe_actor_api(owner, passwords):
         # login cannot see the reviewer's identity or grant. Denial is scoped.
         call(fc,'POST',base+'/site-design',reviewer,404,inputs)
         checks+=3
+        prepared=dict(profile='central-dry',budget_inr=2200000)
+        preview=call(fc,'POST',base+'/site-design/preparedness',field,200,prepared)
+        require(preview['result']['cost_inr']==2000000 and preview['persisted'] is False and
+            preview['independently_verified'] is False and preview['procurement_authorized_inr']==0 and
+            preview['physical_activation_authorized'] is False,'Restricted preparedness result mismatch')
+        call(fc,'POST',other+'/site-design/preparedness',field,404,prepared)
+        call(fc,'POST',base+'/site-design/preparedness',reviewer,404,prepared)
+        call(rc,'POST',base+'/site-design/preparedness',reviewer,404,prepared)
+        call(fc,'POST',base+'/site-design/preparedness',field,422,{**prepared,'authorises_dispatch':True})
+        checks+=5
         body=dict(request_key='actor-api-proof',virtual_site='VIRTUAL-ACTOR',purpose='Synthetic identity proof',virtual_sets=1,
             engineering_input=inputs,engineering_input_sha256=plan['input_sha256'])
         call(fc,'POST',base+'/dossiers',field,409,{**body,'engineering_input_sha256':'0'*64})
