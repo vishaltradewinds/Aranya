@@ -174,3 +174,41 @@ Previous encrypted backup native run 47774144846 passed. Correct a provenance ga
 ## CON-07.3 — Independent custody evidence revalidation (7 December 2026)
 
 Reuse existing explicit workflow-dispatch-only image retention and separate clean runner restoration, disabled by default. Both producer and restoring runner now rederive the complete candidate manifest from retained evidence (including same-archive scan and SBOM receipts), check exact source checkout, event, run/attempt, platform and lab-only flags; reject evidence substitution and unlisted evidence. Restoration checks the exact four-file custody bundle and checksum inventory and validates both image archives and absence of both image identities before loading either. Reuses existing layer-diff-ID, config digest, runtime user, platform and tag checks. Adds five verifier regression methods. No archive retention dispatched, no additional storage requested, no new runtime architecture or production authorization. A future successful explicit clean-load run proves restoration of the retained image bytes/identities, not independent rebuild reproducibility or signed provenance. Current exact-head test acceptance pending. Production HOLD.
+
+
+## CON-08.1 — Integrated acceptance baseline and outstanding gates (7 December 2026)
+
+Read-only inventory at e42ee32685b4563fee11c226ff1578353d2b7358: 443 tracked blob paths, 104 backend test_*.py modules directly under backend/tests, 16 frontend test scripts (*.py/*.mjs directly under frontend/tests), 31 Python migration revisions under backend/alembic/versions. Complete recursive tree response, not test counts or proof that every historical capability has been ported. PR #2 remains draft on cto/forest-conservation-reconciliation; main 82dd8945899a9303fa74fba25f9956471a898a06. No new database, branch, merge or deployment.
+
+### Evidence pinned by qualification revision
+
+| Revision | Actual observed evidence | Decision |
+|---|---|---|
+| 6518c83219d79e3009cda5029b09db46b9e78613 | [CI 47775594165](https://github.com/vishaltradewinds/Aranya/actions/runs/47775594165); backend job 146481992523: 1,830 pytest passes, 3 warnings; 31 candidate-evidence and 11 archive-custody unittest methods passed; frontend succeeded | Application CI passed at this revision only |
+| 3494faedde021994667de9fa9f1ea2e46c980b98 | [Native 47774909868](https://github.com/vishaltradewinds/Aranya/actions/runs/47774909868/job/146479766054); structured FOREST_CONSOLIDATION_ACCEPTANCE receipt observed, all required positive flags true; offline_login_qualified and production_authorized false | Consolidated forest browser accepted at this revision |
+| d351e09e986747b514ff15adec0192404e8a1025 | [Alternative pair job 146478559504](https://github.com/vishaltradewinds/Aranya/actions/runs/47774541004/job/146478559504); Wolfi zero reported HIGH/CRITICAL findings, paired Chromium, departmental, grant, identity, commercial/epoch and exact mutation acceptance; candidate verifier passed | Earlier synthetic exact pair qualified, not current scan-archive/custody contract |
+| d351e09e986747b514ff15adec0192404e8a1025 | [Default artifact job 146478559982](https://github.com/vishaltradewinds/Aranya/actions/runs/47774541004/job/146478559982) failed strict baseline scans and both reduced-runtime steps; clean restoration skipped | Default runtime gate unresolved |
+| e42ee32685b4563fee11c226ff1578353d2b7358 | [CI 47775908732](https://github.com/vishaltradewinds/Aranya/actions/runs/47775908732), [native 47775908740](https://github.com/vishaltradewinds/Aranya/actions/runs/47775908740), [artifact 47775908706](https://github.com/vishaltradewinds/Aranya/actions/runs/47775908706) in progress at inspection; frontend succeeded | No complete exact-head acceptance claim |
+
+GitHub PR workflow association is not proof of literal head checkout: inspect checkout provenance/merge tree before transferring results. Counts above are executed test counts from logs for the specified job, not estimates for this revision. Earlier evidence remains historical.
+
+### Integrated capability and residual risk register
+
+| Capability | Current disposition | Required next evidence |
+|---|---|---|
+| Forest conservation and ASU preparedness | Scoped synthetic planner, no procurement or actuation | Field surveys, approved ecological constraints, real failure model and OEM validation |
+| Fire observation through closure/recovery | Synthetic workflow and signed evidence foundation | Approved methods, authorized operational roles and field incident drills |
+| GIS / FSI | Scoped local-grid fixture register, coincidence review | Official source agreement, authorized CRS/polygons, acquisition identity and correction semantics |
+| Scientific intelligence | Bounded temporal review context, no validated inference | Independent calibration, approved scientific methods, measured false alarm/detection performance |
+| Ecology and carbon | Fictional arithmetic workspace; no MRV or credit claim | Verified sources, approved methods, uncertainty and authorized RupayKg evidence interface |
+| Field synchronization | Explicit encrypted file recovery after fresh authorization; native receipt replay demonstrated | Offline shell/reopen, device-key custody, multi-tab/device conflict and lifecycle testing; no live data |
+| Forest identity | Scoped lab roles and active grants | Canonical managed enrollment authority, persistent session epoch/revocation, production least privilege; resume PC-02.9I/J |
+| Nature-based economy | Existing commercial and epoch synthetic acceptance preserved | Managed domain identity and isolation, participant consent, workflow and settlement governance |
+| Agentic intelligence | SHAKTI PD-01 historical partial controls | Separate verifier, bounded worker execution, actual model tests, operational evaluation; no full swarm conformance |
+| Runtime and dependency security | Earlier alternative pair qualified; default scan failed | Fresh exact-head strict paired scans and same-archive receipts; separately approved baseline replacement or remediation |
+| Artifact custody | Full manifest revalidation and preflight code committed | Explicit cost-approved retention, clean-runner restoration; pinned complete build inputs and separate rebuild comparison |
+| Operational readiness | HOLD | Statutory permissions, privacy, accessibility/local-language, recovery, field acceptance, independent assurance |
+
+### CON-08.2 priority and decision
+
+Do not add another platform or declare completion based on test count. First close current CI failures, preserve exact paired qualification evidence, review the full historical 125-path disposition register (not yet complete), then return to the highest-priority application gap: managed departmental identity lifecycle and revocation (PC-02.9I/J). Establish statutory enrollment authority, transactional revalidation, migration and database-role acceptance without real-user provisioning. Remaining real-world permissions, field validation, security remediation and governance gates must not be simulated into existence. No production TRL 9, regulatory certification, full PD-01 conformance, main convergence or deployment authorization.
