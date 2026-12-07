@@ -12,13 +12,13 @@ import pytest
 
 from app import forest_identity_record_probe, forest_identity_sealed_login_lab
 from app import forest_identity_record_lab, forest_identity_consent_candidate, forest_identity_sealed_execution_lab
-from app import forest_identity_login_lab, forest_identity_context_lab
+from app import forest_identity_login_lab, forest_identity_context_lab, forest_identity_admin_lab
 
 
 @pytest.mark.parametrize("module",[
     forest_identity_record_probe,forest_identity_sealed_login_lab,
     forest_identity_record_lab,forest_identity_consent_candidate,forest_identity_sealed_execution_lab,
-    forest_identity_login_lab,forest_identity_context_lab])
+    forest_identity_login_lab,forest_identity_context_lab,forest_identity_admin_lab])
 def test_probe_global_references_resolve(module):
     source=inspect.getsource(module)
     table=symtable.symtable(source,inspect.getfile(module),"exec")
@@ -185,3 +185,20 @@ def test_context_lab_rejects_cross_actor_before_returning():
         m.read_context(object(),reader,"fixture","another-user",m.ORG)
     with pytest.raises(PermissionError):
         m.read_context(object(),reader,"fixture",m.TARGET,"another-org")
+
+
+def test_admin_api_fixed_request_scope():
+    from dataclasses import replace
+    from app.forest_identity_lifecycle import Request,Action
+    m=forest_identity_admin_lab
+    r=Request("synthetic-fi-auth-login-reactivate",m.ORG,m.TARGET,m.FIELD,m.A,
+              "synthetic-fi-auth-login-reactivate-a",Action.REACTIVATE,1,"a"*64,1,100)
+    assert m.valid_fixture(r)
+    assert not m.valid_fixture(replace(r,organization_id="other"))
+    assert not m.valid_fixture(replace(r,target_id=m.B))
+    assert not m.valid_fixture(replace(r,action=Action.ENROLL))
+
+
+def test_admin_api_requires_explicit_fixture():
+    with pytest.raises((ValueError,RuntimeError)):
+        forest_identity_admin_lab.build_admin_app(object(),{},None,None)

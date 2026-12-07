@@ -57,7 +57,7 @@ def build_app(sessions):
         return JSONResponse(result,headers={"Cache-Control":"no-store"})
     return app
 
-async def _asgi_request(app,token,user,org,method):
+async def _asgi_request(app,token,user,org,method,*,path=PATH,query=None):
     # Direct ASGI protocol exchange; no HTTP client dependency, listening socket
     # or external network. FastAPI still runs the real endpoint/dependency stack.
     from urllib.parse import urlencode
@@ -67,8 +67,8 @@ async def _asgi_request(app,token,user,org,method):
     async def receive():return {"type":"http.request","body":b"","more_body":False}
     async def send(message):messages.append(message)
     await app({"type":"http","asgi":{"version":"3.0","spec_version":"2.3"},"http_version":"1.1",
-        "method":method,"scheme":"http","path":PATH,"raw_path":PATH.encode("ascii"),
-        "query_string":urlencode({"user":user,"organization":org}).encode("ascii"),
+        "method":method,"scheme":"http","path":path,"raw_path":path.encode("ascii"),
+        "query_string":urlencode({"user":user,"organization":org} if query is None else query).encode("ascii"),
         "root_path":"","headers":headers,"client":("127.0.0.1",1),"server":("fixture.invalid",80)},receive,send)
     starts=[m for m in messages if m["type"]=="http.response.start"]
     require(len(starts)==1,"Invalid fixture ASGI response")

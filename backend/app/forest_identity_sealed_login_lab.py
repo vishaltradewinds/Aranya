@@ -27,6 +27,7 @@ from .managed_identity_token import trust_snapshot,AUDIENCES
 from .forest_identity_login_lab import RestrictedSessionLab
 from .forest_identity_session_lab import check_privileges
 from .forest_identity_context_lab import build_app,check_http,qualify_locks
+from .forest_identity_admin_lab import build_admin_app,check_admin_http
 
 STAGES=("REQUEST","APPROVE")
 CALLERS={s:"aranya_fi_login_"+s.lower() for s in STAGES}
@@ -302,14 +303,17 @@ def run():
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id==RID).values(revoked=True))
             revoke=Request(REVOKE_RID,ORG,TARGET,FIELD,A,REVOKE_RID+"-a",Action.REVOKE,0,r.binding_sha256,t,t+120)
             ra=sign(A)
-            secret=seal(c,"REQUEST",revoke,ra,trust)
-        with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==REVOKE_RID,"Revocation request failed")
-        deny("REQUEST",secret)
-        with engine.begin() as c:
             rb=sign(B)
-            secret=seal(c,"APPROVE",revoke,rb,trust)
-        with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REVOKE_RID,"Revocation approval failed")
-        deny("APPROVE",secret)
+        admin_app=build_admin_app(engine,readers,trust,revoke)
+        admin_checks=0
+        def admin_http(app,request,stage,token,status,**kwargs):
+            nonlocal admin_checks
+            check_admin_http(app,request,stage,token,status,**kwargs)
+            admin_checks+=1
+        admin_http(admin_app,revoke,"REQUEST",ra,201)
+        admin_http(admin_app,revoke,"REQUEST",ra,409)
+        admin_http(admin_app,revoke,"APPROVE",rb,201)
+        admin_http(admin_app,revoke,"APPROVE",rb,409)
         # Enrollment proof was revoked before lifecycle execution; the
         # old signed credential must already fail closed.
         check_session(epoch0,None)
@@ -330,14 +334,33 @@ def run():
                     delegation_evidence_sha256="a"*64,valid_from=t-1,valid_until=t+180,active=True))
             reactivate=Request(REACTIVATE_RID,ORG,TARGET,FIELD,A,REACTIVATE_RID+"-a",Action.REACTIVATE,1,r.binding_sha256,t,t+120)
             ca=sign(A)
-            secret=seal(c,"REQUEST",reactivate,ca,trust)
-        with readers["REQUEST"].begin() as c:require(invoke(c,"REQUEST",secret)==REACTIVATE_RID,"Reactivation request failed")
-        deny("REQUEST",secret)
-        with engine.begin() as c:
             cb=sign(B)
-            secret=seal(c,"APPROVE",reactivate,cb,trust)
-        with readers["APPROVE"].begin() as c:require(invoke(c,"APPROVE",secret)==REACTIVATE_RID,"Reactivation approval failed")
-        deny("APPROVE",secret)
+        admin_app=build_admin_app(engine,readers,trust,reactivate)
+        admin_http(admin_app,reactivate,"REQUEST",None,401)
+        admin_http(admin_app,reactivate,"REQUEST","invalid",401)
+        admin_http(admin_app,reactivate,"REQUEST",cb,401)
+        admin_http(admin_app,reactivate,"APPROVE",ca,401)
+        admin_http(admin_app,reactivate,"REQUEST",ca,403,org="synthetic-other-org")
+        admin_http(admin_app,reactivate,"REQUEST",ca,403,target=A)
+        admin_http(admin_app,reactivate,"REQUEST",ca,403,request_id=REVOKE_RID)
+        admin_http(admin_app,reactivate,"REQUEST",ca,409,digest="f"*64)
+        admin_http(admin_app,reactivate,"APPROVE",cb,409)
+        admin_http(admin_app,reactivate,"REQUEST",ca,405,method="GET")
+        admin_http(admin_app,reactivate,"REQUEST",ca,201)
+        admin_http(admin_app,reactivate,"REQUEST",ca,409)
+        with engine.begin() as c:
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==REACTIVATE_RID+"-b").values(active=False))
+        admin_http(admin_app,reactivate,"APPROVE",cb,409)
+        with engine.begin() as c:
+            c.execute(fi("authorities").update().where(fi("authorities").c.id==REACTIVATE_RID+"-b").values(active=True))
+        admin_http(admin_app,reactivate,"APPROVE",cb,201)
+        admin_http(admin_app,reactivate,"APPROVE",cb,409)
+        with engine.connect() as c:
+            identity(c)
+            require(scalar(c,"SELECT count(*) FROM "+ENVELOPES)==0,"Administrative capability retained")
+            require(scalar(c,"SELECT count(*) FROM forest_identity_receipts")==4,"Recording executed lifecycle")
+            require(scalar(c,"SELECT active FROM users WHERE id=:u",{"u":TARGET}) is False,"Recording activated target")
+        require(admin_checks==19,"Incomplete administration HTTP inventory")
         reactivation=qualify(engine,reactivate,ca,cb,trust)
         check_session(epoch0,None)
         check_session(epoch1,None)
@@ -375,7 +398,8 @@ def run():
                     restricted_execution=execution,restricted_revocation=revocation,restricted_reactivation=reactivation,
                     restricted_lifecycle_session_checks=session_checks,stale_session_rejected=True,
                     current_epoch_session_verified=True,independent_session_reader=True,
-                    restricted_context_http_checks=http_checks,context_identity_lock_conflicts=lock_checks,**race_totals)
+                    restricted_context_http_checks=http_checks,context_identity_lock_conflicts=lock_checks,
+                    restricted_admin_http_checks=admin_checks,admin_recording_only=True,**race_totals)
     finally:
         try:
             if sessions is not None:sessions.__exit__()
