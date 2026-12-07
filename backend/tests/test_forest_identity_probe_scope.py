@@ -107,3 +107,13 @@ def test_sealed_revocation_fixed_scope_and_digest_contract():
     assert "e.target_proof_sha256<>'not-required'" in sql
     assert "IF n<>2" in sql
     assert "calculated IS DISTINCT FROM e.result_digest" in sql
+
+
+@pytest.mark.parametrize("stage,suffix",[("REQUEST","-a"),("APPROVE","-b")])
+def test_sealed_recording_authority_suffix_is_fixed(stage,suffix):
+    sql=forest_identity_sealed_login_lab.body(stage)
+    assert "OR aid IS DISTINCT FROM ((v->>'request_id')||'"+suffix+"')" in sql
+    assert "||CASE" not in sql
+    assert "v->>'action'='ENROLL'" in sql
+    assert "v->>'action'='REVOKE'" in sql
+    assert "v->>'stage' IS DISTINCT FROM '"+stage+"'" in sql

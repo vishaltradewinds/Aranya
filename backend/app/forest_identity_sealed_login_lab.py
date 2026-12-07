@@ -37,6 +37,7 @@ ISSUER="https://forest-record-fixture.example.test"
 def body(stage):
     caller=CALLERS[stage]
     raw=FUNCTIONS[stage]
+    suffix={"REQUEST":"-a","APPROVE":"-b"}[stage]
     prior_check="""IF NOT EXISTS (SELECT 1 FROM public.forest_identity_consents prior
          JOIN public.users u ON u.id=prior.actor_id
          JOIN public.forest_identity_epochs x ON x.user_id=u.id AND x.epoch=prior.actor_epoch AND x.last_request_id=prior.actor_receipt_id
@@ -71,7 +72,7 @@ def body(stage):
            (v->>'request_id'='{RID}' AND v->>'action'='ENROLL')
            OR (v->>'request_id'='{REVOKE_RID}' AND v->>'action'='REVOKE'))
         OR v->>'stage' IS DISTINCT FROM '{stage}'
-        OR aid IS DISTINCT FROM (v->>'request_id')||CASE WHEN '{stage}'='REQUEST' THEN '-a' ELSE '-b' END
+        OR aid IS DISTINCT FROM ((v->>'request_id')||'{suffix}')
         OR (v->>'session_expires')::bigint<=t
         OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id='synthetic-fi-target'
              AND u.organization_id='synthetic-fi-org' AND u.role='FOREST_FIELD'
