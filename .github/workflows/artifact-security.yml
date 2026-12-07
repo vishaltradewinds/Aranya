@@ -575,9 +575,10 @@ jobs:
           "${compose[@]}" up -d --wait --wait-timeout 120 db
           "${compose[@]}" run --rm --no-deps migrate
           "${compose[@]}" run --rm --no-deps migrate
-          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0031_commercial_grant_links'
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0032_forest_identity'
           test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
           "${compose[@]}" run --rm --no-deps api python -m app.migration_ownership_probe | tee wolfi-qualification/native-ownership.json
+          "${compose[@]}" run --rm --no-deps api python -m app.forest_identity_schema_probe | tee wolfi-qualification/native-forest-identity-schema.json
           "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
           cid=$("${compose[@]}" ps -q api)
           test -n "$cid"

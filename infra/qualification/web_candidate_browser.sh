@@ -246,7 +246,7 @@ if [ -n "$api_expected" ]; then
         "${compose[@]}" up -d --wait --wait-timeout 120 db
         "${compose[@]}" run --rm --no-deps migrate
         "${compose[@]}" run --rm --no-deps migrate
-        test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = 0031_commercial_grant_links
+        test "$("${compose[@]}" exec -T db psql -X -qAt -U aranya_lab -d aranya_lab -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = 0032_forest_identity
         "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
         api_cid=$("${compose[@]}" ps -q api)
         test -n "$api_cid"

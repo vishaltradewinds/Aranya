@@ -1,9 +1,16 @@
-"""Isolated candidate schema acceptance. Never touches canonical Base or Alembic."""
+"""Forest identity migration, independent canonical DDL parity and constraints."""
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateTable
-from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects import postgresql, sqlite
+from importlib.util import spec_from_file_location,module_from_spec
+from pathlib import Path
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+
+spec=spec_from_file_location('forest_identity_migration',Path(__file__).resolve().parents[1]/'alembic'/'versions'/'0032_forest_identity.py')
+migration=module_from_spec(spec);spec.loader.exec_module(migration)
 from app.forest_identity_schema_candidate import candidate_metadata, PREFIX
 from app.db import Base
 
@@ -13,7 +20,9 @@ def db():
     with engine.begin() as c:
         c.exec_driver_sql("PRAGMA foreign_keys=ON")
         m=candidate_metadata()
-        m.create_all(c)
+        m.create_all(c,tables=[m.tables['organizations'],m.tables['users']])
+        with Operations.context(MigrationContext.configure(c)):
+            migration.upgrade()
         c.execute(m.tables["organizations"].insert(),[dict(id="org"),dict(id="other")])
         c.execute(m.tables["users"].insert(),[dict(id=x) for x in ("a","b","target","other")])
         yield c,m
@@ -43,12 +52,15 @@ def receipt(db,**changes):
     insert(db,"receipts",**(dict(request_id="r",target_id="target",action="ENROLL",request_digest="c"*64,
         result_digest="d"*64,before_epoch=None,after_epoch=0,executed_at=30)|changes))
 
-def test_candidate_not_registered():
-    m=candidate_metadata()
+@pytest.mark.parametrize("dialect",[sqlite.dialect(),postgresql.dialect()])
+def test_frozen_schema_parity(dialect):
+    m=migration.identity_metadata()
     names={n for n in m.tables if n.startswith(PREFIX)}
-    assert len(names)==7 and not names.intersection(Base.metadata.tables)
+    assert len(names)==7 and names=={n for n in Base.metadata.tables if n.startswith(PREFIX)}
     for n in names:
-        assert str(CreateTable(m.tables[n]).compile(dialect=postgresql.dialect()))
+        def ddl(t):
+            return sorted(x.strip().rstrip(",") for x in str(CreateTable(t).compile(dialect=dialect)).splitlines() if x.strip())
+        assert ddl(m.tables[n])==ddl(Base.metadata.tables[n])
 
 def test_empty_schema_no_bootstrap(db):
     c,m=db
@@ -97,3 +109,16 @@ def test_epoch_requires_exact_receipt_and_binding(db):
     for change in (dict(epoch=1),dict(binding_sha256="f"*64),dict(user_id="other")):
         with pytest.raises(IntegrityError):
             insert(db,"epochs",**(dict(user_id="target",epoch=0,last_request_id="r",binding_sha256="b"*64)|change))
+
+
+@pytest.mark.parametrize("table,key", [("requests","id"),("approvals","request_id"),("receipts","request_id"),("bindings","user_id")])
+def test_protected_rows(db,table,key):
+    request(db);approval(db);receipt(db)
+    insert(db,"bindings",user_id="target",binding_sha256="b"*64,request_id="r",bound_at=30)
+    for stmt in (f"UPDATE {PREFIX+table} SET {key}={key}",f"DELETE FROM {PREFIX+table}"):
+        with pytest.raises(IntegrityError):
+            db[0].exec_driver_sql(stmt)
+
+def test_downgrade_denied():
+    with pytest.raises(RuntimeError):
+        migration.downgrade()

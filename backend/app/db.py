@@ -408,6 +408,10 @@ def _register_documentary_grant_links(m):
 
 _register_documentary_grant_links(Base.metadata)
 
+# Canonical forest identity metadata; managed migrations own DDL and triggers.
+from .forest_identity_schema_candidate import candidate_metadata as _forest_identity_metadata
+_forest_identity_metadata(Base.metadata)
+
 def init_db():
     # Local development may bootstrap SQLite. Production databases are migration-managed.
     if RUNTIME.requires_migrations:

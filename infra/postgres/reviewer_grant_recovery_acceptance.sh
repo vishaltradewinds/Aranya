@@ -40,7 +40,7 @@ createdb -U "$BASE" -T template0 "$DST"
 target_created=1
 pg_restore -U "$BASE" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/grants.dump"
 manifest "$DST" "$TABLES" > "$work/restored.before"
-[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0031_commercial_grant_links ]
+[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0032_forest_identity ]
 [ "$(query "$DST" 'SELECT count(*) FROM public.commercial_review_grant_documentary_links')" = 0 ]
 [ "$(query "$DST" "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled='O' AND tgrelid='public.commercial_review_grant_documentary_links'::regclass")" = 2 ]
 cmp -s "$work/source.before" "$work/restored.before"
@@ -107,7 +107,7 @@ target_created=1
 pg_restore -U "$BASE" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/links.dump"
 manifest "$DST" "$TABLES" > "$work/restored.before"
 cmp -s "$work/source.before" "$work/restored.before"
-[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0031_commercial_grant_links ]
+[ "$(query "$DST" 'SELECT version_num FROM public.alembic_version')" = 0032_forest_identity ]
 [ "$(query "$DST" "SELECT count(*) FROM public.$LINK")" = 1 ]
 [ "$(query "$DST" "SELECT count(*) FROM public.commercial_review_grant_receipts")" = 6 ]
 [ "$(query "$DST" "SELECT count(*) FROM public.commercial_outcome_reviews d LEFT JOIN public.$LINK l USING(outcome_id) WHERE l.outcome_id IS NULL")" = 1 ]

@@ -1,8 +1,6 @@
-"""Proposed forest identity persistence contract, not a registered migration.
+"""Forest identity metadata contract; no DDL execution or authority.
 
-Only builds SQLAlchemy metadata for isolated qualification. No runtime engine,
-DDL execution, grants, account bootstrap, token resolver or statutory authority.
-Freeze independently into the canonical migration after acceptance.
+Canonical migration 0032 freezes an independent copy for schema parity.
 """
 import sqlalchemy as sa
 
@@ -13,10 +11,11 @@ MAX_EPOCH = 2147483647
 IMMUTABLE = ("requests","approvals","receipts","bindings")
 
 
-def candidate_metadata():
-    m = sa.MetaData()
-    sa.Table("users",m,sa.Column("id",sa.String(40),primary_key=True))
-    sa.Table("organizations",m,sa.Column("id",sa.String(40),primary_key=True))
+def candidate_metadata(metadata=None):
+    m = sa.MetaData() if metadata is None else metadata
+    if metadata is None:
+        sa.Table("users",m,sa.Column("id",sa.String(40),primary_key=True))
+        sa.Table("organizations",m,sa.Column("id",sa.String(40),primary_key=True))
     def table(name,*cols):
         return sa.Table(PREFIX+name,m,*cols)
     def ident(name,**kw):
