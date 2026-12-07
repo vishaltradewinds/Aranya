@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from .db_security_probe import identity,require,scalar,expect_sqlstate
 from .forest_identity_session_lab import guard
 from .forest_identity_confirmed_execution_lab import execute_confirmed
+from .forest_identity_record_lab import start
 
 RID="synthetic-fi-auth-login-enroll"
 ROLE="aranya_fi_execute_login"
@@ -138,12 +139,14 @@ def install(c,password):
 
 def seal(c,r,ta,tb,trust):
     guard(c);identity(c)
+    start(c)
+    proof=scalar(c,"SELECT provider_evidence_sha256 FROM public.forest_identity_proofs WHERE request_id=:r FOR SHARE",{"r":RID})
     sp=c.begin_nested()
     try:expected=execute_confirmed(c,RID,r.digest(),ta,tb,trust)["result_digest"]
     finally:sp.rollback()
-    # Keep the outer owner transaction and locks until the capability commits.
+    # Reference savepoint rollback releases its own locks; the outer scope
+    # and proof locks remain. Consumption independently revalidates live evidence.
     secret=token_hex(32)
-    proof=scalar(c,"SELECT provider_evidence_sha256 FROM public.forest_identity_proofs WHERE request_id=:r",{"r":RID})
     c.execute(sa.text(f"""INSERT INTO {TABLE} VALUES(:h,
       floor(extract(epoch FROM clock_timestamp()))::bigint+5,:q,:v,:a,:b,:p)"""),
       dict(h=sha256(secret.encode("ascii")).hexdigest(),q=r.digest(),v=expected,

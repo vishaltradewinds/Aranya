@@ -313,7 +313,7 @@ jobs:
           docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_consent_recovery_acceptance.sh
       - name: Container diagnostics on failure
         if: failure()
-        run: docker compose -f compose.lab.yml logs --tail 100 api web
+        run: docker compose -f compose.lab.yml logs --tail 100 db api web
       - name: Remove disposable lab resources
         if: always()
         run: docker compose -f compose.lab.yml down -v --remove-orphans
