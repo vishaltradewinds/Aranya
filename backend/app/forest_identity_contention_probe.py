@@ -14,6 +14,7 @@ from .forest_identity_lifecycle import Action
 from .forest_identity_executor_lab import execute,ORG
 from .forest_identity_execution_probe import stage_fixture
 from .forest_identity_login_lab import RestrictedSessionLab
+from .forest_identity_write_lab import qualify as qualify_restricted_write
 
 
 def run():
@@ -88,9 +89,9 @@ def run():
             require(c.execute(sa.text("SELECT count(*) FROM forest_identity_"+table)).scalar_one()==expected,"Unexpected identity ledger")
     # Leave a genuinely executed revoked account for the immediately following
     # disposable backup/restore step, not a hand-written receipt or active flag.
+    writer_report=qualify_restricted_write(engine,final_revoke,final_authority)
     with engine.begin() as c:
         identity(c)
-        require(execute(c,final_revoke)["next_epoch"]==3,"Final recovery revocation failed")
         require(c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=true WHERE request_id=:id RETURNING request_id"),
                           {"id":react[0]}).scalar_one()==react[0],"Proof revocation fixture failed")
         require(c.execute(sa.text("UPDATE forest_identity_authorities SET active=false WHERE id=:id RETURNING id"),
@@ -99,7 +100,7 @@ def run():
                 race_receipts=3,race_final_epoch=2,committed_receipts=4,final_epoch=3,final_active=False,synthetic=True,production_authorized=False,
                 disposable_volume_required=True,production_token_issued=False,
                 restricted_login_verified=True,restricted_login_denials=22,identity_lock_conflicts=2,
-                signed_session_checks=5)
+                signed_session_checks=5,**writer_report)
 
 
 if __name__=="__main__":print(json.dumps(run(),sort_keys=True))
