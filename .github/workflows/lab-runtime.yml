@@ -314,6 +314,27 @@ jobs:
           docker compose -f compose.lab.yml run --rm --no-deps migrate
           docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe --retain-disposable-recovery-fixture
           docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_consent_recovery_acceptance.sh
+      - name: Fresh disposable live forest identity administration browser acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          cleanup_forest_identity() {
+            rc=$?
+            docker stop -t 15 aranya-forest-identity-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-forest-identity-browser >/dev/null 2>&1 || true
+            return "$rc"
+          }
+          trap cleanup_forest_identity EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-forest-identity-browser api python -m app.forest_identity_browser_lab
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-forest-identity-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_live_browser.py
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 db api web

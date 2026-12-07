@@ -176,7 +176,7 @@ def remove(c):
     require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:a,:b)",dict(o=OWNER,a=CALLERS["REQUEST"],b=CALLERS["APPROVE"]))==0,"Sealed roles retained")
     require(scalar(c,"SELECT to_regclass(:t) IS NULL",{"t":ENVELOPES}),"Envelope table retained")
 
-def run():
+def run(*,on_qualified=None):
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     passwords={s:token_hex(32) for s in STAGES}
     readers={}
@@ -398,6 +398,8 @@ def run():
         race_totals={key:sum(v[key] for v in transitions) for key in
                      ("restricted_transaction_races","observed_executor_lock_waits","concurrent_capability_denials")}
         require(all(value==3 for value in race_totals.values()),"Incomplete restricted contention inventory")
+        if on_qualified is not None:
+            on_qualified(engine,readers,trust,reactivate,sign)
         return dict(actual_restricted_logins=2,denials=denials,request_recorded=3,approval_recorded=3,
                     one_use_envelopes=True,rollback_verified=True,revoked_authority_denied=True,
                     recording_activated_target=False,production_authorized=False,statutory_authority_verified=False,

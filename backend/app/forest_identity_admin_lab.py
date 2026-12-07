@@ -76,7 +76,7 @@ def check_status_http(app,r,token,status,*,state=None,epoch=None,active=None,his
     else:require("history" not in body,"Historical data leaked")
 
 
-def build_admin_app(admin,readers,trust,r):
+def build_admin_app(admin,readers,trust,r,*,status_only=False):
     # Local import avoids a module cycle when the probe runs with -m.
     from .forest_identity_sealed_login_lab import seal,ENVELOPES,WRAPPERS,CALLERS
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test",
@@ -165,15 +165,16 @@ def build_admin_app(admin,readers,trust,r):
         except (SQLAlchemyError,RuntimeError):raise denied(503,"Status unavailable") from None
         return JSONResponse(result,headers={"Cache-Control":"no-store"})
 
-    @app.post(BASE+"/{request_id}/request")
-    def request(request_id:str,organization:str,target:str,digest:str,
-                credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
-        return record("REQUEST",request_id,organization,target,digest,credentials)
-
-    @app.post(BASE+"/{request_id}/approve")
-    def approve(request_id:str,organization:str,target:str,digest:str,
-                credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
-        return record("APPROVE",request_id,organization,target,digest,credentials)
+    if not status_only:
+        @app.post(BASE+"/{request_id}/request")
+        def request(request_id:str,organization:str,target:str,digest:str,
+                    credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
+            return record("REQUEST",request_id,organization,target,digest,credentials)
+    
+        @app.post(BASE+"/{request_id}/approve")
+        def approve(request_id:str,organization:str,target:str,digest:str,
+                    credentials:HTTPAuthorizationCredentials|None=Depends(bearer)):
+            return record("APPROVE",request_id,organization,target,digest,credentials)
     return app
 
 def check_admin_http(app,r,stage,token,status,*,request_id=None,org=ORG,target=TARGET,digest=None,method="POST"):
