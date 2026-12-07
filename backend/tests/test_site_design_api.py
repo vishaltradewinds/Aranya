@@ -69,3 +69,79 @@ def test_role_scope_and_forgery(lab):
     assert c.post(BASE,json=forged).status_code==422
     with e.begin() as db:db.execute(text("UPDATE users SET role='FOREST_IT'"))
     assert c.post(BASE,json=inputs()).status_code==404
+
+
+PREP=BASE+'/preparedness'
+PREP_INPUT={'profile':'central-dry','budget_inr':2200000}
+
+def test_preparedness_fixture_and_digests(lab):
+    from app.design_snapshot import canonical
+    from hashlib import sha256
+    _,c,_=lab
+    r=c.post(PREP,json=PREP_INPUT)
+    assert r.status_code==200,r.text
+    v=r.json()
+    assert r.headers['cache-control']=='no-store'
+    assert v['contract']=='ARANYA-SYNTHETIC-PREPAREDNESS/1'
+    assert v['unit_id']=='beat' and v['source_basis']=='SERVER_OWNED_FICTIONAL_FIXTURE'
+    assert v['simulated'] is True and v['persisted'] is False
+    assert v['independently_verified'] is False and v['engineering_approval'] is False
+    assert v['procurement_authorized_inr']==0 and v['physical_activation_authorized'] is False
+    assert v['result']['status']=='OPTIMAL_WITHIN_MODEL'
+    assert v['result']['cost_inr']==2000000
+    assert v['result']['scenario_assessment']['worst_case_basis_points']==8000
+    assert all(v['result'][k] is False for k in ('authorises_dispatch','authorises_procurement','authorises_operations','authorises_conservation_claims'))
+    assert v['result']['planning_evidence_ref']==v['fixture_sha256']
+    assert v['result_sha256']==sha256(canonical({'input_sha256':v['input_sha256'],'result':v['result']}).encode('ascii')).hexdigest()
+    assert c.post(PREP,json=PREP_INPUT).json()==v
+    other=c.post(PREP,json={**PREP_INPUT,'budget_inr':1000000}).json()
+    assert other['fixture_sha256']==v['fixture_sha256']
+    assert other['input_sha256']!=v['input_sha256']
+    assert other['result']['status']=='INFEASIBLE'
+    assert 'selected' not in other['result']
+
+@pytest.mark.parametrize('table',['forest_dossier_grants','forest_context_grants','forest_units','users'])
+def test_preparedness_revocation(lab,table):
+    e,c,_=lab
+    assert c.post(PREP,json=PREP_INPUT).status_code==200
+    with e.begin() as db:db.execute(text('UPDATE '+table+' SET active=false'))
+    assert c.post(PREP,json=PREP_INPUT).status_code==404
+
+@pytest.mark.parametrize('payload',[
+    {'profile':'actual-reserve','budget_inr':1000000},
+    {'profile':'central-dry','budget_inr':True},
+    {'profile':'central-dry','budget_inr':'1000000'},
+    {'profile':'central-dry','budget_inr':3000001},
+    {'profile':'central-dry','budget_inr':-1},
+    {**PREP_INPUT,'candidates':[]},
+    {**PREP_INPUT,'evidence_ref':'forged'},
+    {**PREP_INPUT,'synthetic':False},
+    {**PREP_INPUT,'authorises_dispatch':True},
+])
+def test_preparedness_rejects_untrusted_graph_and_inputs(lab,payload):
+    _,c,_=lab
+    assert c.post(PREP,json=payload).status_code==422
+
+def test_preparedness_scope_and_capacity(lab):
+    from app.site_design_api import _PREPAREDNESS_SLOT
+    _,c,identity=lab
+    assert c.post(PREP.replace('/beat/','/other/'),json=PREP_INPUT).status_code==404
+    identity(org='other')
+    assert c.post(PREP,json=PREP_INPUT).status_code==404
+    identity(Role.FOREST_IT)
+    assert c.post(PREP,json=PREP_INPUT).status_code==403
+    identity()
+    assert _PREPAREDNESS_SLOT.acquire(blocking=False)
+    try:
+        assert c.post(PREP,json=PREP_INPUT).status_code==503
+    finally:
+        _PREPAREDNESS_SLOT.release()
+    assert c.post(PREP,json=PREP_INPUT).status_code==200
+
+def test_preparedness_disabled_without_simulation(lab):
+    e,_,_=lab
+    app=FastAPI()
+    app.include_router(make_site_design_router(e,simulation=False))
+    app.dependency_overrides[current_forest_principal]=lambda:Principal('user','org',Role.FOREST_FIELD)
+    with TestClient(app) as c:
+        assert c.post(PREP,json=PREP_INPUT).status_code==403
