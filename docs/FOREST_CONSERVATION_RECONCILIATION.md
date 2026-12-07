@@ -32,3 +32,41 @@ A separate local forest research demonstrator (commit 33da94eaeeb9049dc7599e381e
 6. Require authorized institutional integration and independent security/scientific validation before operational deployment.
 
 This document does not import code, merge either history, approve hardware, change repository visibility, create infrastructure or deploy anything.
+
+
+## CON-06A — Historical source recovery and preliminary capability crosswalk (7 December 2026)
+
+The original demonstrator was not accessible at its commit SHA in this GitHub repository (API returned no commit). It was recovered from the founder's existing file library instead. No source was imported into the application in this batch.
+
+| Recovered archive | SHA-256 |
+|---|---|
+| Aranya_MP_Batch23.bundle | 88facb35890a14845ee404151a675980aa8ff37eddd6fec6a8a2db988d2d5278 |
+| Aranya_MP_Batch23.zip | d8fa4d993db12aa17c70cac49b875c71fef8c6efda62a053c37068451613ae04 |
+| Aranya_Batch26_Wildfire_Planner.bundle | 8ffdd5011cda47464644ba6fe617e4071692c3d1c4065d52264c79989739a62f |
+
+Both bundles cloned successfully in isolated temporary repositories; Batch 26 git fsck --full succeeded. Batch 23 commit 33da94eaeeb9049dc7599e381eadff82ac104d25 is an ancestor of Batch 26 b80ec3fd4a2aa2e12cbb6f483d33cbcb40c0c381. Batch 26 contains 125 tracked paths; its delta from Batch 23 is 10 paths (1,879 insertions, 4 deletions). Use Batch 26 as the historical recovery baseline, preserving both archives and all earlier lineage. The ZIP checksum establishes archive identity only; this batch did not assert ZIP-to-tree equivalence.
+
+Fresh isolated local execution at Batch 26: python -m unittest discover -q (338 passed); node --test test_queue.cjs (11 passed). All six installed Python dependency versions matched requirements.txt (Shapely 2.1.2, FastAPI 0.128.2, Uvicorn 0.48.0, Pydantic 2.13.5, HTTPX 0.28.1, cryptography 46.0.4). These are synthetic demonstrator tests only; not acceptance of the integrated application, real data, field readiness or statutory authority.
+
+Preliminary crosswalk against PR #2 pinned at 74ff055d7ef3ede5f9cfc461b925d83691d1860f. File inventory and selected source bodies reviewed; a missing filename is not proof that equivalent functionality is absent.
+
+| Historical source | Existing integrated target or overlap | Disposition |
+|---|---|---|
+| combinatorial.py, conservation.py, wildfire_planner.py, associated tests | backend/app/site_design_api.py, hierarchy_bom.py; frontend/app/forest/planning.tsx | Candidate functional gap: bounded conservation-constrained portfolio selection, declared outage dependency closure, weighted simultaneous readiness matching and lexicographic optimization not demonstrated by inspected site-sizing implementation. Inspect all relevant services before porting pure kernels; no second planning engine. |
+| sizing.py | hierarchy_bom.py, site_design_api.py, test_site_design.py | Reuse existing ASU sizing; reconcile formula/unknown-input cases and tests rather than duplicate. |
+| spatial_assets.py, ingest.py | spatial_workspace.py, spatial_assessment.py, fsi_adapter.py, fsi_register.py | Existing scoped synthetic GIS and FSI foundation; historical geographic ingest and classification need source/CRS and permission comparison. |
+| fusion.py, scientific.py, integrated.py | evidence_evaluation.py, sensor_measurement.py, specialist_triage.py, spatial_assessment.py | Preserve deterministic evidence safety contract; compare scientific algorithm assumptions and uncertainty; no operational fire inference. |
+| device_telemetry.py, twin.py | virtual_signed_intake.py, device_provisioning.py, measurement_monitor.py, device_health.py, asset_lifecycle.py | Reuse current signed receipts and scope authority; map replay, revocation, freshness and fault tests. |
+| department.py, workflows.py | forest_rbac.py, auth.py, wildfire_observation.py, wildfire_review.py, wildfire_incident.py, wildfire_response.py, wildfire_closure.py, wildfire_recovery.py | Reuse canonical identity, migration and incident lifecycle. Compare report review, field workflow and CAMPA coverage; do not import SQLite departmental identity or duplicate APIs. |
+| readiness.py | statutory_policy.py, deployment_dossier.py, dossier_review.py, specialist_qualification.py | Crosswalk evidence categories and explicit approval boundaries; no duplicated approval service. |
+| web/queue.js, test_queue.cjs, web/app.js | edge_outbox.py; existing Next.js forest workspace | Device edge outbox is not equivalent to stakeholder offline capture/replay; map browser queue semantics against existing PWA code before implementation. |
+| ecosystem.py, ecosystem_qualification.md, soil/carbon research | Canonical architecture's cross-domain governed evidence interface | Research candidate only; validate methods, licensing, data authority and integration with applicable assurance platform; do not create a parallel credit or MRV authority. |
+| National planning research, vendor registers, synthetic datasets, prior reports | Existing ASU/FSI/research and pilot documents | Preserve source provenance; inspect secrets, licensing, sensitive locations, data validity and supersession before selective incorporation. |
+
+### Next gate CON-06B
+1. Complete source-level coverage crosswalk of all 125 paths, including research, fixtures, test cases and legacy migrations; screen for secrets, personal data, sensitive ecological locations and licensing.
+2. Prioritize conservation-constrained portfolio and robust preparedness kernels: existing sizing is not a substitute for multi-scenario optimization. Preserve bounded exhaustive reference (14 candidates, 12 zones, six scenarios, 24 resource slots), hard conservation constraints, dependency closure, critical demand, infeasibility and deterministic tie breaks. References supplied to the kernel do not establish independent verification.
+3. Use existing backend/app namespace, current forest scope/RBAC, synthetic-only API contracts and evidence receipts; no historical SQLite authentication or duplicate application. No live dispatch, procurement, physical actuation or measured conservation claims.
+4. Port regression vectors and prove parity in current application, then native PostgreSQL/PostGIS and browser acceptance as applicable. Current artifact-security HOLD and SHAKTI PD-01 non-conformance remain in force.
+
+Status: historical source recovery and fresh local regression complete; full functional equivalence and integrated source preservation OPEN. No source code import, merge, deployment, procurement, new branch or production data access in CON-06A.
