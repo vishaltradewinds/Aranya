@@ -13,6 +13,7 @@ from .db_security_probe import identity,require
 from .forest_identity_lifecycle import Action
 from .forest_identity_executor_lab import execute,ORG
 from .forest_identity_execution_probe import stage_fixture
+from .forest_identity_login_lab import RestrictedSessionLab
 
 
 def run():
@@ -72,8 +73,15 @@ def run():
             require(tuple(current)==(epoch,active,keys[0]),"Unexpected committed identity state")
             receipts=c.execute(sa.text("SELECT request_id FROM forest_identity_receipts WHERE request_id IN (:first,:second)"),{"first":keys[0],"second":keys[1]}).scalars().all()
             require(receipts==[keys[0]],"Expected exactly one competing receipt")
-    race(revoke,1,False)
-    race(react,2,True)
+    with RestrictedSessionLab(engine) as sessions:
+        old_token=sessions.token(0)
+        sessions.qualify_initial(old_token)
+        race(revoke,1,False)
+        sessions.check(old_token,None)
+        sessions.check(sessions.token(1),None)
+        race(react,2,True)
+        sessions.check(old_token,None)
+        sessions.check(sessions.token(2),2)
     with engine.connect() as c:
         identity(c)
         for table,expected in (("receipts",3),("epochs",1),("bindings",1)):
@@ -89,7 +97,9 @@ def run():
                           {"id":final_authority}).scalar_one()==final_authority,"Delegation revocation fixture failed")
     return dict(independent_transaction_races=2,observed_lock_waits=2,stale_epoch_denials=2,
                 race_receipts=3,race_final_epoch=2,committed_receipts=4,final_epoch=3,final_active=False,synthetic=True,production_authorized=False,
-                disposable_volume_required=True,token_issued=False)
+                disposable_volume_required=True,production_token_issued=False,
+                restricted_login_verified=True,restricted_login_denials=22,identity_lock_conflicts=2,
+                signed_session_checks=5)
 
 
 if __name__=="__main__":print(json.dumps(run(),sort_keys=True))
