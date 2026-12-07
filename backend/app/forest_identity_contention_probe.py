@@ -28,6 +28,7 @@ def run():
         require(execute(c,enroll)["next_epoch"]==0,"Enrollment failed")
         revoke=[stage(Action.REVOKE,0,"race-revoke-"+str(i))[0] for i in range(2)]
         react=[stage(Action.REACTIVATE,1,"race-react-"+str(i))[0] for i in range(2)]
+        final_revoke,final_authority=stage(Action.REVOKE,2,"recovery-revoke")
 
     def race(keys,epoch,active):
         pid_queue=Queue()
@@ -77,8 +78,17 @@ def run():
         identity(c)
         for table,expected in (("receipts",3),("epochs",1),("bindings",1)):
             require(c.execute(sa.text("SELECT count(*) FROM forest_identity_"+table)).scalar_one()==expected,"Unexpected identity ledger")
+    # Leave a genuinely executed revoked account for the immediately following
+    # disposable backup/restore step, not a hand-written receipt or active flag.
+    with engine.begin() as c:
+        identity(c)
+        require(execute(c,final_revoke)["next_epoch"]==3,"Final recovery revocation failed")
+        require(c.execute(sa.text("UPDATE forest_identity_proofs SET revoked=true WHERE request_id=:id RETURNING request_id"),
+                          {"id":react[0]}).scalar_one()==react[0],"Proof revocation fixture failed")
+        require(c.execute(sa.text("UPDATE forest_identity_authorities SET active=false WHERE id=:id RETURNING id"),
+                          {"id":final_authority}).scalar_one()==final_authority,"Delegation revocation fixture failed")
     return dict(independent_transaction_races=2,observed_lock_waits=2,stale_epoch_denials=2,
-                committed_receipts=3,final_epoch=2,synthetic=True,production_authorized=False,
+                race_receipts=3,race_final_epoch=2,committed_receipts=4,final_epoch=3,final_active=False,synthetic=True,production_authorized=False,
                 disposable_volume_required=True,token_issued=False)
 
 
