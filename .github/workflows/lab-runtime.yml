@@ -290,6 +290,13 @@ jobs:
           docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_contention_probe
       - name: Populated forest identity recovery and immutability acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_recovery_acceptance.sh
+      - name: Fresh disposable authenticated provenance recovery
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe --retain-disposable-recovery-fixture
+          docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_consent_recovery_acceptance.sh
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 api web

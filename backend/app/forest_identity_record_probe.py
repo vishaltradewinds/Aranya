@@ -3,7 +3,7 @@
 Explicit unbound synthetic roots are used solely to stage enrolled HQ accounts
 through the existing executor. They never get signed managed sessions.
 """
-import json,time
+import json,time,sys
 from dataclasses import replace
 from hashlib import sha256
 import jwt
@@ -19,20 +19,24 @@ from .forest_identity_execution_probe import stage_fixture
 from .forest_identity_record_lab import ORG,A,B,TARGET,HQ,FIELD,fi,now,create_request,approve_request
 from .managed_identity_token import trust_snapshot,AUDIENCES
 
-def run():
+def run(*,retain_fixture=False):
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     with engine.connect() as c:
         tx=c.begin()
         try:
-            identity(c);stage_fixture(c);install_consent(c)
+            identity(c)
+            if retain_fixture:
+                require(c.execute(sa.text("SELECT count(*) FROM organizations")).scalar_one()==0
+                    and c.execute(sa.text("SELECT count(*) FROM users")).scalar_one()==0,"Fresh disposable database required")
+            stage_fixture(c);install_consent(c)
             at=now(c)
             roots=("synthetic-fi-root-a","synthetic-fi-root-b")
             for root in roots:
                 c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
                           dict(u=root,o=ORG,r=HQ.value))
             def add(name,**v):c.execute(fi(name).insert().values(**v))
-            def delegation(id,actor,role,function):
-                add("authorities",id=id,actor_id=actor,organization_id=ORG,action="ENROLL",
+            def delegation(id,actor,role,function,action=Action.ENROLL):
+                add("authorities",id=id,actor_id=actor,organization_id=ORG,action=action.value,
                     target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
                     valid_from=at-60,valid_until=at+600,active=True)
             for suffix,user in (("a",A),("b",B)):
@@ -160,13 +164,41 @@ def run():
             require(count("receipts")==3 and count("epochs")==3 and consent_count()==2,"Confirmed enrollment ledger mismatch")
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is True,"Confirmed enrollment did not activate target")
             execution_deny(run_confirmed)
+            if retain_fixture:
+                # Generate a second fully authenticated transition from the
+                # actual canonical enrollment, not fabricated consent rows.
+                rrid="synthetic-fi-auth-revoke"
+                rda,rdb=rrid+"-a",rrid+"-b"
+                delegation(rda,A,FIELD,"REQUEST",Action.REVOKE)
+                delegation(rdb,B,FIELD,"APPROVE",Action.REVOKE)
+                rr=Request(rrid,ORG,TARGET,FIELD,A,rda,Action.REVOKE,0,r.binding_sha256,now(c),at+300)
+                ta,tb=sign(A),sign(B)
+                require(create_request(c,rr,rr.digest(),ta,trust)["request_digest"]==rr.digest(),"Recovery request failed")
+                require(approve_request(c,rrid,rr.digest(),rdb,tb,trust)["request_digest"]==rr.digest(),"Recovery approval failed")
+                require(execute_confirmed(c,rrid,rr.digest(),ta,tb,trust)["next_epoch"]==1,"Confirmed recovery revoke failed")
+                # Evidence may be revoked after valid historical recording.
+                c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+                c.execute(fi("authorities").update().where(fi("authorities").c.id==rdb).values(active=False))
+                require(count("receipts")==4 and consent_count()==4,"Unexpected populated provenance")
+                require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recovery target still active")
             report=dict(enrolled_fixture_hq_accounts=2,explicit_unbound_roots=2,authenticated_requests=1,
                         independent_approvals=1,recording_denials=denials,target_activation=False,
                         consent_records=2,immutable_consent_denials=3,missing_storage_atomic_denial=True,
                         confirmed_enrollment=1,confirmed_execution_denials=execution_denials,
                         missing_execution_provenance_denied=True,confirmed_execution_rollback_only=True,
                         rollback_only=True,production_authorized=False,statutory_authority_verified=False)
-        finally:tx.rollback()
+            if retain_fixture:
+                tx.commit()
+                report.update(rollback_only=False,confirmed_execution_rollback_only=False,
+                    consent_records=4,authenticated_requests=2,independent_approvals=2,
+                    confirmed_revocation=1,retained_disposable_fixture=True)
+        finally:
+            if tx.is_active:tx.rollback()
+    if retain_fixture:
+        with engine.connect() as c:
+            identity(c)
+            require(c.execute(sa.text("SELECT count(*) FROM "+CONSENT)).scalar_one()==4,"Committed provenance missing")
+        return report
     with engine.connect() as c:
         identity(c)
         require(c.execute(sa.text("SELECT count(*) FROM organizations WHERE id=:o"),{"o":ORG}).scalar_one()==0,"Fixture escaped rollback")
@@ -174,4 +206,6 @@ def run():
         require(c.execute(sa.text("SELECT count(*) FROM "+CONSENT)).scalar_one()==0,"Consent records escaped rollback")
     return report
 
-if __name__=="__main__":print(json.dumps(run(),sort_keys=True))
+if __name__=="__main__":
+    require(sys.argv[1:] in ([],["--retain-disposable-recovery-fixture"]),"Unexpected arguments")
+    print(json.dumps(run(retain_fixture=bool(sys.argv[1:])),sort_keys=True))
