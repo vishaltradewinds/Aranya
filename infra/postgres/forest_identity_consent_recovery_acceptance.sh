@@ -18,6 +18,7 @@ query() { psql -X -qAt -v ON_ERROR_STOP=1 -U "$SRC" -d "$1" -c "$2"; }
 [ "$(query "$SRC" 'SELECT count(*) FROM public.forest_identity_receipts')" = 4 ] || { printf '%s\n' 'Consent recovery failed: acceptance check 9 (script line 18)' >&2; exit 1; }
 [ "$(query "$SRC" "SELECT NOT u.active AND e.epoch=1 FROM public.users u JOIN public.forest_identity_epochs e ON e.user_id=u.id WHERE u.id='synthetic-fi-target'")" = t ] || { printf '%s\n' 'Consent recovery failed: acceptance check 10 (script line 19)' >&2; exit 1; }
 work=$(mktemp -d)
+archive="$work/consent.dump"
 created=0
 cleanup() {
     failed=0
@@ -35,11 +36,11 @@ manifest() {
     done
 }
 manifest "$SRC" > "$work/source.before"
-pg_dump -U "$SRC" -d "$SRC" --format=custom --no-owner --no-privileges --file="$work/consent.dump"
-[ -s "$work/consent.dump" ] || { printf '%s\n' 'Consent recovery failed: acceptance check 11 (script line 39)' >&2; exit 1; }
+pg_dump -U "$SRC" -d "$SRC" --format=custom --no-owner --no-privileges --file="$archive"
+[ -s "$archive" ] || { printf '%s\n' 'Consent recovery failed: acceptance check 11 (script line 39)' >&2; exit 1; }
 createdb -U "$SRC" -T template0 "$DST"
 created=1
-pg_restore -U "$SRC" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$work/consent.dump"
+pg_restore -U "$SRC" -d "$DST" --exit-on-error --single-transaction --no-owner --no-privileges "$archive"
 manifest "$DST" > "$work/restored.before"
 cmp -s "$work/source.before" "$work/restored.before" || { printf "%s\n" "Consent recovery failed: source/restored manifests differ" >&2; exit 1; }
 
@@ -64,7 +65,7 @@ BEGIN
     'UPDATE public.forest_identity_consents SET actor_epoch=actor_epoch',
     'DELETE FROM public.forest_identity_consents',
     'TRUNCATE public.forest_identity_consents',
-    'INSERT INTO public.forest_identity_consents SELECT * FROM public.forest_identity_consents WHERE stage=''APPROVE'' LIMIT 1']
+    'INSERT INTO public.forest_identity_consents SELECT * FROM public.forest_identity_consents WHERE stage=''APPROVE'' AND request_id=''synthetic-fi-auth-revoke''']
   LOOP
     BEGIN
       EXECUTE cmd;
