@@ -70,3 +70,26 @@ Preliminary crosswalk against PR #2 pinned at 74ff055d7ef3ede5f9cfc461b925d83691
 4. Port regression vectors and prove parity in current application, then native PostgreSQL/PostGIS and browser acceptance as applicable. Current artifact-security HOLD and SHAKTI PD-01 non-conformance remain in force.
 
 Status: historical source recovery and fresh local regression complete; full functional equivalence and integrated source preservation OPEN. No source code import, merge, deployment, procurement, new branch or production data access in CON-06A.
+
+
+## CON-06B — Preparedness pure-kernel port (7 December 2026)
+
+Historical source: Batch 26 b80ec3fd4a2aa2e12cbb6f483d33cbcb40c0c381. Integrated target parent: 2cc229d942eae4faca56667f57cf7f31a79841f2. Seven source/test files transferred as exact Git blobs verified against the independently tested local port. No new dependencies, API, migration, data store, authentication system, external model or service.
+
+| File | Git blob SHA |
+|---|---|
+| `backend/app/preparedness_combinatorial.py` | `ff7e99a5dd928149b7c79bf77e4930b931c0104e` |
+| `backend/app/preparedness_conservation.py` | `b208eea6caef234746a5c8aaaa09477039282068` |
+| `backend/app/preparedness_wildfire_planner.py` | `55334bd31cd2ba0830989df4ac7842abab259d50` |
+| `backend/tests/test_preparedness_boundaries.py` | `d30f121c2a25d9f735f9298ebd0bed57b45704ff` |
+| `backend/tests/test_preparedness_combinatorial.py` | `07763b62ec3826cc8421f9f63f841f18bf67e3aa` |
+| `backend/tests/test_preparedness_conservation.py` | `c9c527c2e52bdb502747c20a53f91a2a06da63e5` |
+| `backend/tests/test_preparedness_wildfire_planner.py` | `7697fc25c3990692481ec643b7ebd14308bfb7f4` |
+
+Adaptations: package-relative imports; synthetic-only checks in base solver and preparedness planner; bounded habitat graph at planner boundary. Historical 53 pure tests retained; four additional tests cover false/nonboolean synthetic inputs, base-solver rejection, habitat size and infeasible authority flags. Legacy SQLite/API tests excluded. Fresh local discovery 57/57 passed, and patch applied to a clean temporary worktree with 57/57 passed again (one trailing blank-line whitespace warning). Run from backend: `python -m unittest discover -s tests -p 'test_preparedness*.py' -q`.
+
+Source package and patch are archived as `ARANYA_CON06B_preparedness_candidate.zip` (SHA-256 ac3616768aa1902d5418f4480be4a473125464ad5bbdfa96708ecb5b3f78eca8). All 125 historical paths inventoried; non-ported paths remain in the recovered bundle pending detailed disposition.
+
+This is a pure internal reference engine only. It does not expose a route or grant dispatch, procurement, operational or conservation authority. Declared scenario failure groups, coverage, resource readiness, ecological evidence and reviewed flags are fixture inputs, not independently verified facts. Exact search is bounded, not a national-scale optimizer; CPU deadline, authenticated scoped request/evidence boundary, licensing review, scientific validation, production security and native acceptance are open. Do not use real data or enable a production path. Full historical equivalence is not established. Existing ASU site sizing and all current migration/identity contracts remain unchanged.
+
+Next CON-06C: validate exact-head CI; design strict synthetic scoped service contract with existing forest authorization and server-owned evidence/provenance, measured computation bounds and independent verification; compare existing planning UI; add browser and adversarial acceptance before any integration claim. Production HOLD and PD-01 non-conformance retained. No merge/deployment/field activation or expenditure.
