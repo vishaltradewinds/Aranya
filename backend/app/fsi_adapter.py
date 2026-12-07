@@ -105,3 +105,38 @@ def compare_fixture(raw, snapshot, *, radius, window_seconds):
             'radius_local_grid_units':radius,'window_seconds':window_seconds,'simulated':True,
             'official_source_verified':False,'position_at_event_verified':False,'confidence':None,
             'operational_incident':False,'physical_activation_authorized':False,'feedback_sent':False}
+
+
+def fixture_location_review(raw, bounds):
+    """Review one canonical fixture inside the existing authorized unit envelope.
+
+    Equal sensor, UTC instant and abstract grid position may be repeated or
+    distinct detections. Missing platform/product lineage prevents safe
+    deduplication; preserve all source alert IDs. Not an official CRS or feed.
+    """
+    from .spatial_workspace import valid_bounds, contains
+    batch=parse_fixture(raw)
+    if not valid_bounds(bounds):
+        raise ValueError('Invalid synthetic unit envelope')
+    groups={}
+    boundary=[]; interior=[]
+    for alert in batch.alerts:
+        point={'x':alert.x,'y':alert.y}
+        if not contains(bounds,point):
+            raise ValueError('Fixture outside current envelope')
+        on_edge=(alert.x in (bounds['xmin'],bounds['xmax']) or
+                 alert.y in (bounds['ymin'],bounds['ymax']))
+        (boundary if on_edge else interior).append(alert.alert_id)
+        key=(alert.sensor,alert.detected_at.isoformat(),alert.x,alert.y)
+        groups.setdefault(key,[]).append(alert.alert_id)
+    coincident=[sorted(ids) for _,ids in sorted(groups.items()) if len(ids)>1]
+    return {'contract':'ARANYA-SYNTHETIC-FIXTURE-LOCATION-REVIEW/1',
+            'fixture_sha256':batch.sha256,'grid':GRID,'alert_count':len(batch.alerts),
+            'interior_alert_ids':sorted(interior),'boundary_alert_ids':sorted(boundary),
+            'coincident_alert_id_groups':coincident,
+            'coincident_group_count':len(coincident),
+            'source_records_removed':0,'deduplication_authorized':False,
+            'jurisdiction_verified':False,'geographic_location_verified':False,
+            'position_at_event_verified':False,'official_source_verified':False,
+            'operational_incident':False,'physical_activation_authorized':False,
+            'simulated':True}

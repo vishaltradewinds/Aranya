@@ -55,3 +55,39 @@ def test_no_match_not_safe():
 @pytest.mark.parametrize('radius,window',[(-1,60),(True,60),(1,-1),(1,86401)])
 def test_limits(radius,window):
     with pytest.raises(ValueError):compare_fixture(fixture(row()),snapshot(),radius=radius,window_seconds=window)
+
+
+def test_location_review_preserves_coincident_records():
+    from app.fsi_adapter import fixture_location_review
+    raw=fixture(row('SYN-a',time='2026-01-01T00:00:00Z'),
+                row('SYN-b',time='2026-01-01T05:30:00+05:30'),
+                row('SYN-c',sensor='MODIS'),
+                row('SYN-edge',x='0',y='100'))
+    bounds=dict(xmin=0,ymin=0,xmax=100,ymax=100)
+    report=fixture_location_review(raw,bounds)
+    assert report['fixture_sha256']==sha256(raw).hexdigest()
+    assert report['alert_count']==4 and report['source_records_removed']==0
+    assert report['coincident_alert_id_groups']==[['SYN-a','SYN-b']]
+    assert report['coincident_group_count']==1
+    assert report['boundary_alert_ids']==['SYN-edge']
+    assert report['interior_alert_ids']==['SYN-a','SYN-b','SYN-c']
+    assert all(report[k] is False for k in ('deduplication_authorized','jurisdiction_verified',
+        'geographic_location_verified','position_at_event_verified','official_source_verified',
+        'operational_incident','physical_activation_authorized'))
+
+@pytest.mark.parametrize('bounds',[
+    dict(xmin=0,ymin=0,xmax=24,ymax=100),
+    dict(xmin=0,ymin=0,xmax=0,ymax=100),
+    dict(xmin=False,ymin=0,xmax=100,ymax=100),
+])
+def test_location_review_rejects_outside_or_invalid_envelope(bounds):
+    from app.fsi_adapter import fixture_location_review
+    with pytest.raises(ValueError):
+        fixture_location_review(fixture(row()),bounds)
+
+def test_location_review_distinguishes_time_sensor_and_position():
+    from app.fsi_adapter import fixture_location_review
+    raw=fixture(row('SYN-a'),row('SYN-b',time='2026-01-01T00:00:01Z'),
+                row('SYN-c',sensor='MODIS'),row('SYN-d',x='26'))
+    report=fixture_location_review(raw,dict(xmin=0,ymin=0,xmax=100,ymax=100))
+    assert report['coincident_group_count']==0 and report['alert_count']==4

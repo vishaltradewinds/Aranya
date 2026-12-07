@@ -15,7 +15,7 @@ from .virtual_signed_intake import SetSignedPayload
 from .evidence_evaluation import evaluate
 from .specialist_triage import triage
 from .sensor_measurement import scientific_input_inventory, temporal_review_context
-from .fsi_adapter import compare_fixture
+from .fsi_adapter import compare_fixture, fixture_location_review
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
 
 LIMIT = 100
@@ -148,6 +148,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
         if raw is not None:
             try:
                 result['satellite_comparison']=compare_fixture(raw,result,radius=radius,window_seconds=window_seconds)
+                result['satellite_comparison']['location_review']=fixture_location_review(raw,bounds)
             except (ValueError,TypeError,KeyError,OverflowError):
                 raise HTTPException(409,'Satellite comparison integrity failure') from None
         return result

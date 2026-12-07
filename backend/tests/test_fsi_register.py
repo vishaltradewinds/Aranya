@@ -87,3 +87,20 @@ def test_current_authority_rechecked(register):
     with e.begin() as db:db.execute(text("UPDATE forest_review_grants SET active=false WHERE user_id='reviewer'"))
     assert assess(c,h,checksum).status_code==404
     assert upload(c,h,raw).status_code==404
+
+
+def test_location_review_from_canonical_stored_source(register):
+    e,c,h,_=register
+    raw=fixture(row('SYN-a'),row('SYN-b',time='2026-01-01T05:30:00+05:30'),row('SYN-edge',x='0'))
+    checksum=sha256(raw).hexdigest()
+    assert upload(c,h,raw).status_code==201
+    r=assess(c,h,checksum)
+    assert r.status_code==200,r.text
+    report=r.json()['satellite_comparison']['location_review']
+    assert report['fixture_sha256']==checksum and report['coincident_alert_id_groups']==[['SYN-a','SYN-b']]
+    assert report['boundary_alert_ids']==['SYN-edge'] and report['source_records_removed']==0
+    with e.connect() as db:
+        assert db.execute(text('SELECT source_bytes FROM forest_satellite_fixtures')).scalar_one()==raw
+    with e.begin() as db:
+        db.execute(text('UPDATE forest_fsi_grants SET can_read=false'))
+    assert assess(c,h,checksum).status_code==404
