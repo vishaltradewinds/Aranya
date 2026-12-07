@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from .db import engine,RUNTIME
 from .db_security_probe import identity,require,expect_sqlstate
 from .forest_identity_consent_candidate import install as install_consent,TABLE as CONSENT
+from .forest_identity_confirmed_execution_lab import execute_confirmed
 from .forest_identity_lifecycle import Request,Action
 from .forest_identity_executor_lab import execute
 from .forest_identity_execution_probe import stage_fixture
@@ -77,7 +78,8 @@ def run():
             deny(lambda:create_request(c,r,digest,sign(A,1),trust))
             deny(lambda:create_request(c,r,"f"*64,sign(A),trust))
             deny(lambda:create_request(c,replace(r,target_id=A),digest,sign(A),trust))
-            require(create_request(c,r,digest,sign(A),trust)["request_digest"]==digest,"Authenticated request failed")
+            token_a=sign(A)
+            require(create_request(c,r,digest,token_a,trust)["request_digest"]==digest,"Authenticated request failed")
             deny(lambda:create_request(c,r,digest,sign(A),trust))
             deny(lambda:approve_request(c,rid,digest,db,sign(A),trust))
             deny(lambda:approve_request(c,rid,"f"*64,db,sign(B),trust))
@@ -87,7 +89,8 @@ def run():
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=False))
-            require(approve_request(c,rid,digest,db,sign(B),trust)["request_digest"]==digest,"Independent approval failed")
+            token_b=sign(B)
+            require(approve_request(c,rid,digest,db,token_b,trust)["request_digest"]==digest,"Independent approval failed")
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             require(count("requests")==3 and count("approvals")==3 and count("receipts")==2,"Unexpected recording ledger")
             rows=c.execute(sa.text("SELECT stage,actor_id,actor_epoch,actor_receipt_id,request_digest FROM "+CONSENT+" ORDER BY stage")).all()
@@ -111,9 +114,57 @@ def run():
             finally:sp.rollback()
             require(consent_count()==2,"Candidate provenance not restored")
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recording activated target")
+            # Explicit proof belongs to the independent provider fixture, not
+            # either administrator. Execution may not synthesize this evidence.
+            add("proofs",request_id=rid,user_id=TARGET,binding_sha256=r.binding_sha256,
+                provider_evidence_sha256="d"*64,action="ENROLL",verified_at=at-1,valid_until=at+300,revoked=False)
+            execution_denials=0
+            def run_confirmed(a_token=token_a,b_token=token_b,digest_value=digest):
+                return execute_confirmed(c,rid,digest_value,a_token,b_token,trust)
+            def execution_deny(fn):
+                nonlocal execution_denials
+                before=(count("requests"),count("approvals"),count("receipts"),consent_count())
+                try:fn()
+                except (ValueError,jwt.InvalidTokenError):pass
+                else:raise RuntimeError("Unexpected confirmed execution")
+                require(before==(count("requests"),count("approvals"),count("receipts"),consent_count()),"Denied execution changed ledger")
+                execution_denials+=1
+            execution_deny(lambda:run_confirmed(digest_value="f"*64))
+            execution_deny(lambda:run_confirmed(token_b,token_a))
+            # Generate a different, otherwise valid token for the same actor.
+            t=int(time.time())
+            renewed=jwt.encode(dict(sub=A,org=ORG,role=HQ.value,domain="forest",epoch=0,iat=t,exp=t+119,
+               iss=issuer,aud=AUDIENCES["forest"]),key,algorithm="EdDSA",headers={"kid":"fixture"})
+            require(renewed!=token_a,"Fixture credential collision")
+            execution_deny(lambda:run_confirmed(renewed,token_b))
+            for table,where,column,wrong,original in (
+                ("authorities",fi("authorities").c.id==db,"active",False,True),
+                ("authorities",fi("authorities").c.id==db,"delegation_evidence_sha256","e"*64,"a"*64),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-a","revoked",True,False),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b","provider_evidence_sha256","e"*64,"c"*64),
+                ("proofs",fi("proofs").c.request_id==rid,"revoked",True,False)):
+                c.execute(fi(table).update().where(where).values({column:wrong}))
+                execution_deny(run_confirmed)
+                c.execute(fi(table).update().where(where).values({column:original}))
+            sp=c.begin_nested()
+            try:
+                c.exec_driver_sql("DROP TABLE "+CONSENT)
+                try:run_confirmed()
+                except DBAPIError:pass
+                else:raise RuntimeError("Execution bypassed missing provenance")
+                require(count("receipts")==2,"Unaudited receipt survived")
+            finally:sp.rollback()
+            require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Rejected execution activated target")
+            result=run_confirmed()
+            require(result["next_epoch"]==0 and result["recorded_authorization_verified"] is True,"Confirmed enrollment failed")
+            require(count("receipts")==3 and count("epochs")==3 and consent_count()==2,"Confirmed enrollment ledger mismatch")
+            require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is True,"Confirmed enrollment did not activate target")
+            execution_deny(run_confirmed)
             report=dict(enrolled_fixture_hq_accounts=2,explicit_unbound_roots=2,authenticated_requests=1,
                         independent_approvals=1,recording_denials=denials,target_activation=False,
                         consent_records=2,immutable_consent_denials=3,missing_storage_atomic_denial=True,
+                        confirmed_enrollment=1,confirmed_execution_denials=execution_denials,
+                        missing_execution_provenance_denied=True,confirmed_execution_rollback_only=True,
                         rollback_only=True,production_authorized=False,statutory_authority_verified=False)
         finally:tx.rollback()
     with engine.connect() as c:
