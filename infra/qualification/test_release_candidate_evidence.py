@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from release_candidate_evidence import verify
+from retain_qualified_images import verified_custody_evidence
 
 class CandidateEvidence(unittest.TestCase):
     def setUp(self):
@@ -226,3 +227,46 @@ class CandidateEvidence(unittest.TestCase):
         self.assertTrue(receipt["same_archive_scan_and_sbom"])
         with archive.open("ab") as stream:stream.write(b"tamper")
         with self.assertRaises(ValueError):create_receipt(*args)
+
+
+    def custody_fixture(self):
+        provenance=dict(checkout=self.commit,pr_head=self.commit,event="workflow_dispatch",
+            run_id="123",run_attempt="1",lab_only=True,platform="linux/amd64",
+            frontend_credential_lab=True,frontend_api_url="http://127.0.0.1:8000",
+            byte_reproducibility_claimed=False,production_authorized=False)
+        self.put("checkout-provenance.json",json.dumps(provenance))
+        manifest=self.check()
+        self.put("candidate-manifest.json",json.dumps(manifest))
+        return manifest
+
+    def test_custody_recomputes_full_manifest(self):
+        expected=self.custody_fixture()
+        actual,_=verified_custody_evidence(self.root,"123","1",self.commit)
+        self.assertEqual(actual,expected)
+        self.put("SHA256SUMS","synthetic summary not part of candidate manifest")
+        self.assertEqual(verified_custody_evidence(self.root,"123","1",self.commit)[0],expected)
+
+    def test_custody_rejects_evidence_substitution(self):
+        self.custody_fixture()
+        self.put("native-evidence.json","substituted fixture")
+        with self.assertRaises(ValueError):
+            verified_custody_evidence(self.root,"123","1",self.commit)
+
+    def test_custody_rejects_unlisted_evidence(self):
+        self.custody_fixture()
+        self.put("unlisted.txt","unexpected evidence")
+        with self.assertRaises(ValueError):
+            verified_custody_evidence(self.root,"123","1",self.commit)
+
+    def test_custody_rejects_other_run_attempt_or_commit(self):
+        self.custody_fixture()
+        for run,attempt,commit in (("124","1",self.commit),("123","2",self.commit),("123","1","f"*40)):
+            with self.subTest(run=run,attempt=attempt,commit=commit),self.assertRaises(ValueError):
+                verified_custody_evidence(self.root,run,attempt,commit)
+
+    def test_custody_rejects_unsafe_manifest(self):
+        manifest=self.custody_fixture()
+        manifest["release_authorized"]=True
+        self.put("candidate-manifest.json",json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            verified_custody_evidence(self.root,"123","1",self.commit)

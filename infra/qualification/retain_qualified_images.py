@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+from release_candidate_evidence import verify as verify_candidate
 
 ID = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -61,23 +62,35 @@ def verify_archive(path, image, tag, user):
         return {"image_id":image,"tag":tag,"platform":"linux/amd64","user":user,
                 "layer_count":len(layers),"layer_diff_ids_verified":True,"archive_bytes":path.stat().st_size,"archive_sha256":digest(path)}
 
+def verified_custody_evidence(root, run_id, run_attempt, checkout_commit):
+    """Recompute the entire candidate manifest; never trust a copied summary."""
+    root=Path(root)
+    source=root/"candidate-manifest.json"
+    require(source.is_file() and not source.is_symlink(),"Missing candidate manifest")
+    manifest=json.loads(source.read_text())
+    require(manifest.get("source_commit")==checkout_commit,"Checked-out source mismatch")
+    # Reject substitutions, missing or additional evidence, and unsafe qualification flags.
+    computed=verify_candidate(root,checkout_commit,manifest["api_image_id"],manifest["web_image_id"])
+    require(manifest==computed,"Candidate evidence no longer reproduces manifest")
+    checkout=json.loads((root/"checkout-provenance.json").read_text())
+    require(checkout.get("checkout")==checkout_commit and checkout.get("pr_head")==checkout_commit
+            and checkout.get("event")=="workflow_dispatch" and checkout.get("run_id")==run_id
+            and checkout.get("run_attempt")==run_attempt and checkout.get("lab_only") is True
+            and checkout.get("platform")=="linux/amd64" and checkout.get("frontend_credential_lab") is True
+            and checkout.get("frontend_api_url")=="http://127.0.0.1:8000"
+            and checkout.get("byte_reproducibility_claimed") is False
+            and checkout.get("production_authorized") is False,"Unexpected checkout provenance")
+    return manifest,checkout
+
 def main(root, output):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch",
             "Explicit hosted dispatch required")
     root,output=Path(root),Path(output)
     require(output.is_dir() and not any(output.iterdir()),"Expected empty output")
     source=root/"candidate-manifest.json"
-    manifest=json.loads(source.read_text())
-    require(manifest.get("schema")=="aranya.runtime-candidate-evidence.v1"
-            and manifest.get("qualification_scope")=="synthetic_targeted_and_paired"
-            and all(manifest.get(k) is False for k in ("production_authorized","release_authorized","default_runtime_security_gate_replaced")),
-            "Unexpected candidate manifest")
-    for name,expected in manifest["artifact_evidence_sha256"].items():
-        target=root/name
-        require(target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(root.resolve()),"Unsafe evidence path")
-        require(digest(target)==expected,"Evidence changed: "+name)
-    checkout=json.loads((root/"checkout-provenance.json").read_text())
-    require(checkout["checkout"]==manifest["source_commit"] and checkout["lab_only"] is True,"Provenance mismatch")
+    checkout_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    manifest,checkout=verified_custody_evidence(root,os.environ["GITHUB_RUN_ID"],
+                                                os.environ["GITHUB_RUN_ATTEMPT"],checkout_commit)
     rows=[]
     for name,tag,user,key in (
             ("api","aranya-api-wolfi-diagnostic:latest","10001:10001","api_image_id"),
