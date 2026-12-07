@@ -161,3 +161,21 @@ def test_history_bounded(db):
     body=history(c).json()
     assert len(body['items'])==100 and body['has_more'] is True
     assert len({row['id'] for row in body['items']})==100
+
+
+def test_draft_scope_bound_to_authenticated_history(db):
+    from hashlib import sha256
+    import json
+    c=client(db)
+    first=history(c).json()
+    scope=first['draft_scope_sha256']
+    expected={'contract':'ARANYA-OBSERVATION-DRAFT-SCOPE/1','organization_id':'a',
+              'unit_id':'beat','actor_id':'u','role':'FOREST_FIELD'}
+    assert scope==sha256(json.dumps(expected,sort_keys=True,separators=(',',':'),
+                                    ensure_ascii=True).encode('ascii')).hexdigest()
+    assert history(c).json()['draft_scope_sha256']==scope
+    assert history(c,user='w',org='b').json()['draft_scope_sha256']!=scope
+    assert count(db)==0
+    with db.begin() as conn:
+        conn.execute(text("UPDATE forest_observation_grants SET active=false WHERE user_id='u'"))
+    assert history(c).status_code==404

@@ -71,7 +71,11 @@ def make_observation_router(engine, *, simulation: bool):
                   AND simulated=true AND substr(client_event_id,1,7) <> 'signed:'
                 ORDER BY received_at DESC,id DESC LIMIT 101
             """), params).mappings().all()
-        return dict(unit_id=unit_id, items=[dict(r) for r in rows[:100]],
+        scope_digest = sha256(json.dumps(
+            {'contract':'ARANYA-OBSERVATION-DRAFT-SCOPE/1','organization_id':params['org'],
+             'unit_id':params['unit'],'actor_id':params['actor'],'role':params['role']},
+            sort_keys=True,separators=(',',':'),ensure_ascii=True).encode('ascii')).hexdigest()
+        return dict(unit_id=unit_id, draft_scope_sha256=scope_digest, items=[dict(r) for r in rows[:100]],
                     has_more=len(rows)>100, simulated=True, operational_incident=False)
 
     @router.post("/units/{unit_id}/observations", status_code=201)

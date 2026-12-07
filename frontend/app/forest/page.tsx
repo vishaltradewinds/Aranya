@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import {encryptDrafts,decryptDrafts,mergeDrafts,MAX_BACKUP_BYTES,type PendingObservation} from "./draft-backup"
 import styles from "./workspace.module.css"
 import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
 import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
@@ -18,9 +19,9 @@ type Dossier = { id: string; digest: string; payload: unknown; review_requested?
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
 type ReviewedCandidate = {observation_id:string;kind:string;observed_at:string;reviewed_at:string;source_digest:string;reason:string;status:string}
 type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_incident:boolean;response_authorized:boolean}
-type PendingObservation = {client_event_id:string;kind:string;observed_at:string;note:string;simulated:true}
+
 type ManualObservation = Observation & { client_event_id: string; received_at: string }
-type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean}
+type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean;draft_scope_sha256:string}
 type Session = { token: string; unit: string; mode: Mode }
 const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candidate",INCIDENT_OPENED:"Incident opened",RESPONSE_ASSIGNED:"Response assigned",EXECUTION_DECLARED:"Execution declared",EXECUTION_INCOMPLETE:"Execution incomplete — closure blocked",CLOSED:"Independently closed",RECOVERY_ASSESSMENT_DECLARED:"Recovery assessment declared"}
 const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
@@ -167,6 +168,9 @@ export default function ForestWorkspace() {
   const [eventTime,setEventTime]=useState("")
   const [eventNote,setEventNote]=useState("")
   const [pendingManual,setPendingManual]=useState<PendingObservation[]>([])
+  const [backupPass,setBackupPass]=useState("")
+  const [backupFile,setBackupFile]=useState<File|null>(null)
+  const [backupInputVersion,setBackupInputVersion]=useState(0)
   const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
   const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
   const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
@@ -222,7 +226,7 @@ export default function ForestWorkspace() {
     if (s.mode === "field") {
       try {
         const h=await call<ManualHistory>(s,wildPath(s)+"/observations")
-        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||
+        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||typeof h.draft_scope_sha256!=="string"||! /^[0-9a-f]{64}$/.test(h.draft_scope_sha256)||
           typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
           !h.items.every(r=>typeof r.id==="string"&&typeof r.client_event_id==="string"&&
             ["SMOKE","FLAME","HEAT","OTHER"].includes(r.kind)&&typeof r.note==="string"&&
@@ -251,7 +255,7 @@ export default function ForestWorkspace() {
     }
   }
   async function connect() {
-    setPendingManual([]); setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
+    setPendingManual([]); setBackupPass(""); setBackupFile(null); setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
     const s: Session = { token: token.trim(), unit: unit.trim(), mode }
     try {
       const c = await call<Context>(s, forestPath(s) + "/context")
@@ -340,6 +344,31 @@ export default function ForestWorkspace() {
     }catch(e){setErrors([e instanceof Error?e.message:"Submission failed; retain reference and exact content for retry."])}
     finally{setBusy(false)}
   }
+  function draftScope(h:ManualHistory,s:Session){
+    if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||
+      typeof h.draft_scope_sha256!=="string"||!/^[0-9a-f]{64}$/.test(h.draft_scope_sha256))throw new Error("Draft scope unavailable")
+    return JSON.stringify([window.location.origin,new URL(api).origin,h.draft_scope_sha256])
+  }
+  async function backupManual(restore:boolean){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setBusy(true);setErrors([]);setNotice("")
+    try{
+      if(restore){
+        if(!backupFile||backupFile.size>MAX_BACKUP_BYTES)throw new Error("Choose a bounded encrypted backup file")
+        // A fresh server response is mandatory before any draft is restored.
+        const h=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        if(draftScope(h,session)!==draftScope(manualHistory,session))throw new Error("Draft scope changed")
+        const rows=await decryptDrafts(draftScope(h,session),await backupFile.text(),backupPass)
+        setPendingManual(mergeDrafts(pendingManual,rows))
+        setNotice("Encrypted drafts restored in this session. Review and retry individually; no automatic submission.")
+      }else{
+        const encrypted=await encryptDrafts(draftScope(manualHistory,session),pendingManual,backupPass)
+        downloadExport("aranya-synthetic-drafts.json",encrypted,"application/json")
+        setNotice("Encrypted backup prepared. Save the file and keep its separate passphrase; older copies may contain acknowledged drafts.")
+      }
+    }catch(e){setErrors([e instanceof Error?e.message:"Encrypted backup unavailable"])}
+    finally{setBackupPass("");setBackupFile(null);setBackupInputVersion(v=>v+1);setBusy(false)}
+  }
   async function retryManual(draft:PendingObservation){
     if(!session||busy||session.mode!=="field"||!pendingManual.includes(draft))return
     setBusy(true);setNotice("");setErrors([])
@@ -377,7 +406,7 @@ export default function ForestWorkspace() {
   }
   function disconnect() {
     if(pendingManual.length&&!window.confirm("Discard all unsent session drafts and disconnect?"))return
-    setPendingManual([])
+    setPendingManual([]); setBackupPass(""); setBackupFile(null)
     setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
@@ -465,9 +494,17 @@ export default function ForestWorkspace() {
             {manualHistory.items.map(r=><article className={styles.record} key={r.id}><strong>{r.kind} — {r.client_event_id}</strong><p>Observed: {r.observed_at}</p><p>Received: {r.received_at}</p><p>{r.note}</p><p>Receipt digest: <code>{r.payload_sha256.slice(0,12)}…</code></p></article>)}
           </>:<p>Manual receipt history unavailable. No zero-count assumption; submission disabled.</p>}
           {session.mode==="field"&&<section aria-label="Session-only observation queue" className={styles.record}>
-            <h3>Session-only observation queue</h3><p>Drafts remain in memory while this page stays open. Reload, closing the page or disconnect discards them. No background sync, durable offline storage, or live incident reporting.</p>
+            <h3>Session-only observation queue</h3><p>Drafts remain in memory while this page stays open. Save an explicit encrypted backup before reload or disconnect. No automatic synchronization, offline login or live incident reporting.</p>
             <p>{pendingManual.length} of 20 draft slots used.</p>
             {pendingManual.map(d=><article key={d.client_event_id}><strong>{d.kind} — {d.client_event_id}</strong><p>{d.observed_at}</p><p>{d.note}</p><button type="button" disabled={busy} onClick={()=>void retryManual(d)}>Retry exact draft</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm("Discard this unacknowledged synthetic draft?"))setPendingManual(old=>old.filter(x=>x!==d))}}>Discard draft</button></article>)}
+            {manualHistory&&<div className={styles.record}>
+              <h4>Encrypted synthetic draft backup</h4>
+              <p>Choose a separate strong passphrase, not your access token or account password. The file can survive reload; restore requires fresh online authorization for the same scope and origin. Delete stale copies manually. Lost passphrases cannot be recovered.</p>
+              <label>Backup passphrase<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={backupPass} onChange={e=>setBackupPass(e.target.value)} disabled={busy}/></label>
+              <button type="button" disabled={busy||!pendingManual.length||backupPass.length<12} onClick={()=>void backupManual(false)}>Save encrypted drafts</button>
+              <label>Encrypted draft file<input key={backupInputVersion} type="file" accept=".json,application/json" disabled={busy} onChange={e=>setBackupFile(e.target.files?.[0]??null)}/></label>
+              <button type="button" disabled={busy||!backupFile||backupPass.length<12} onClick={()=>void backupManual(true)}>Restore encrypted drafts</button>
+            </div>}
           </section>}
           <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
       </section>
