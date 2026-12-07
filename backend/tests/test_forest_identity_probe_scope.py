@@ -46,3 +46,40 @@ def test_sealed_body_avoids_driver_placeholder_and_raw_caller(stage):
     assert f"session_user IS DISTINCT FROM '{m.CALLERS[stage]}'" in sql
     assert "DELETE FROM public.aranya_fixture_fi_record_envelopes" in sql
     assert "RETURN "+m.FUNCTIONS[stage]+"(r,v)" in sql
+
+
+@pytest.mark.parametrize("stage",["REQUEST","APPROVE"])
+def test_consent_record_returns_persisted_receipt(monkeypatch,stage):
+    from types import SimpleNamespace
+    from app import forest_identity_restricted_record_lab as restricted
+    m=forest_identity_consent_candidate
+    request=SimpleNamespace(request_id="synthetic-fi-auth-enroll")
+    session=SimpleNamespace(identity_epoch=0)
+    row={"request_digest":"a"*64}
+    values={"request_id":request.request_id,"actor_epoch":0,
+            "actor_receipt_id":"synthetic-fi-hq-enroll-"+("a" if stage=="REQUEST" else "b")}
+    calls=[]
+    monkeypatch.setattr(m,"consent_values",lambda *args:values)
+    def persist(c,s,r,v):
+        calls.append((c,s,r,v))
+        return v["request_id"]
+    monkeypatch.setattr(restricted,"persist",persist)
+    connection=object()
+    result=m.record(connection,request,stage,session,"fixture",None,"authority",1,row)
+    assert calls==[(connection,stage,row,values)]
+    assert result["actor_receipt_id"]==values["actor_receipt_id"]
+    assert result["actor_epoch"]==values["actor_epoch"]
+    assert result["authenticated_recording_observed"] is True
+    assert result["production_authorized"] is False
+
+
+def test_consent_record_rejects_wrong_persistence_receipt(monkeypatch):
+    from types import SimpleNamespace
+    from app import forest_identity_restricted_record_lab as restricted
+    m=forest_identity_consent_candidate
+    request=SimpleNamespace(request_id="expected")
+    monkeypatch.setattr(m,"consent_values",lambda *args:{"request_id":"expected"})
+    monkeypatch.setattr(restricted,"persist",lambda *args:"other")
+    with pytest.raises(ValueError):
+        m.record(object(),request,"REQUEST",SimpleNamespace(identity_epoch=0),
+                 "fixture",None,"authority",1,{})

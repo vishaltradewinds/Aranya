@@ -46,5 +46,5 @@ def record(c,r,stage,session,token,trust,authority_id,at,record_row):
     from .forest_identity_restricted_record_lab import persist
     values=consent_values(c,r,stage,session,token,trust,authority_id,at)
     require(persist(c,stage,record_row,values)==r.request_id)
-    return dict(stage=stage,actor_epoch=session.identity_epoch,actor_receipt_id=row["last_request_id"],
+    return dict(stage=stage,actor_epoch=values["actor_epoch"],actor_receipt_id=values["actor_receipt_id"],
                 authenticated_recording_observed=True,request_signature_verified=False,production_authorized=False)
