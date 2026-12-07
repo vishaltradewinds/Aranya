@@ -17,6 +17,7 @@ type Dossier = { id: string; digest: string; payload: unknown; review_requested?
 type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
 type ReviewedCandidate = {observation_id:string;kind:string;observed_at:string;reviewed_at:string;source_digest:string;reason:string;status:string}
 type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_incident:boolean;response_authorized:boolean}
+type PendingObservation = {client_event_id:string;kind:string;observed_at:string;note:string;simulated:true}
 type ManualObservation = Observation & { client_event_id: string; received_at: string }
 type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean}
 type Session = { token: string; unit: string; mode: Mode }
@@ -164,6 +165,7 @@ export default function ForestWorkspace() {
   const [eventKind,setEventKind]=useState("SMOKE")
   const [eventTime,setEventTime]=useState("")
   const [eventNote,setEventNote]=useState("")
+  const [pendingManual,setPendingManual]=useState<PendingObservation[]>([])
   const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
   const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
   const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
@@ -248,7 +250,7 @@ export default function ForestWorkspace() {
     }
   }
   async function connect() {
-    setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
+    setPendingManual([]); setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
     const s: Session = { token: token.trim(), unit: unit.trim(), mode }
     try {
       const c = await call<Context>(s, forestPath(s) + "/context")
@@ -291,25 +293,61 @@ export default function ForestWorkspace() {
     }catch(e){setErrors([e instanceof Error?e.message:"Lifecycle action failed"]);await refresh(session);setErrors(e0=>[...e0,e instanceof Error?e.message:"Lifecycle action failed"])}
     finally{setBusy(false)}
   }
+  function manualDraft():PendingObservation{
+    if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(eventRef)||eventRef.startsWith("signed:")||
+      !["SMOKE","FLAME","HEAT","OTHER"].includes(eventKind)||eventNote.length>1000||
+      eventTime.length>40||!/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(eventTime)||!Number.isFinite(Date.parse(eventTime)))
+      throw new Error("Enter a unique manual reference and a timestamp including timezone.")
+    return {client_event_id:eventRef,kind:eventKind,observed_at:eventTime,note:eventNote,simulated:true}
+  }
+  function clearManual(){setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")}
+  async function sendManual(s:Session,draft:PendingObservation){
+    const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(s,wildPath(s)+"/observations",draft)
+    if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
+      receipt.client_event_id!==draft.client_event_id||receipt.kind!==draft.kind||
+      Date.parse(receipt.observed_at)!==Date.parse(draft.observed_at)||typeof receipt.id!=="string"||!receipt.id||
+      typeof receipt.payload_sha256!=="string"||! /^[0-9a-f]{64}$/.test(receipt.payload_sha256))
+      throw new Error("Unexpected observation receipt; keep reference and verify history.")
+  }
+  function queueManual(){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setErrors([]);setNotice("")
+    try{
+      const draft=manualDraft()
+      if(pendingManual.some(x=>x.client_event_id===draft.client_event_id)){
+        const old=pendingManual.find(x=>x.client_event_id===draft.client_event_id)!
+        if(JSON.stringify(old)!==JSON.stringify(draft))throw new Error("Queued reference conflicts with different content.")
+      }else{
+        if(pendingManual.length>=20)throw new Error("Session queue full; synchronize or explicitly discard a draft.")
+        setPendingManual(old=>[...old,draft])
+      }
+      clearManual()
+      setNotice("Synthetic draft held in this open session only; not submitted or verified.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Draft not queued"])}
+  }
   async function submitManual(){
     if(!session||busy||session.mode!=="field"||!manualHistory)return
     setBusy(true);setNotice("");setErrors([])
     try{
-      if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(eventRef)||eventRef.startsWith("signed:")||
-        !/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(eventTime)||!Number.isFinite(Date.parse(eventTime)))
-        throw new Error("Enter a unique manual reference and a timestamp including timezone.")
-      const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(session,wildPath(session)+"/observations",{
-        client_event_id:eventRef,kind:eventKind,observed_at:eventTime,note:eventNote,simulated:true
-      })
-      if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
-        receipt.client_event_id!==eventRef||receipt.kind!==eventKind||
-        Date.parse(receipt.observed_at)!==Date.parse(eventTime)||typeof receipt.id!=="string"||
-        typeof receipt.payload_sha256!=="string"||! /^[0-9a-f]{64}$/.test(receipt.payload_sha256))
-        throw new Error("Unexpected observation receipt; keep reference and verify history.")
-      setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")
+      const draft=manualDraft()
+      if(pendingManual.some(x=>x.client_event_id===draft.client_event_id))
+        throw new Error("Reference is queued; use the queue retry to preserve exact content.")
+      await sendManual(session,draft)
+      clearManual()
       await refresh(session)
       setNotice("Synthetic observation receipt recorded; not a confirmed fire or operational incident.")
     }catch(e){setErrors([e instanceof Error?e.message:"Submission failed; retain reference and exact content for retry."])}
+    finally{setBusy(false)}
+  }
+  async function retryManual(draft:PendingObservation){
+    if(!session||busy||session.mode!=="field"||!pendingManual.includes(draft))return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      await sendManual(session,draft)
+      setPendingManual(old=>old.filter(x=>x!==draft))
+      await refresh(session)
+      setNotice("Queued synthetic observation acknowledged; not an operational incident.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Retry unavailable; draft retained."])}
     finally{setBusy(false)}
   }
   async function exportDesign(d:Dossier,format:"json"|"csv"|"lifecycle"){
@@ -337,6 +375,8 @@ export default function ForestWorkspace() {
     finally{setBusy(false)}
   }
   function disconnect() {
+    if(pendingManual.length&&!window.confirm("Discard all unsent session drafts and disconnect?"))return
+    setPendingManual([])
     setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
     // Replace the entire document and JS session; no scoped React subtree,
     // outstanding child request or history entry is used to reconnect.
@@ -416,11 +456,17 @@ export default function ForestWorkspace() {
               <label htmlFor="manual-observation-note">Synthetic observation note<textarea id="manual-observation-note" maxLength={1000} value={eventNote} onChange={e=>setEventNote(e.target.value)} disabled={busy}/></label>
               <p>For retry after a lost response, reuse the exact reference, timestamp, signal and note.</p>
               <button disabled={busy}>Record synthetic observation</button>
+              <button type="button" disabled={busy} onClick={queueManual}>Hold synthetic draft in session</button>
             </form>
             <h3>My manual receipts</h3>
             <p>{manualHistory.items.length}{manualHistory.has_more?"+":""} recent records shown; receipt does not mean independent review or incident confirmation.</p>
             {manualHistory.items.map(r=><article className={styles.record} key={r.id}><strong>{r.kind} — {r.client_event_id}</strong><p>Observed: {r.observed_at}</p><p>Received: {r.received_at}</p><p>{r.note}</p><p>Receipt digest: <code>{r.payload_sha256.slice(0,12)}…</code></p></article>)}
           </>:<p>Manual receipt history unavailable. No zero-count assumption; submission disabled.</p>}
+          {session.mode==="field"&&<section aria-label="Session-only observation queue" className={styles.record}>
+            <h3>Session-only observation queue</h3><p>Drafts remain in memory while this page stays open. Reload, closing the page or disconnect discards them. No background sync, durable offline storage, or live incident reporting.</p>
+            <p>{pendingManual.length} of 20 draft slots used.</p>
+            {pendingManual.map(d=><article key={d.client_event_id}><strong>{d.kind} — {d.client_event_id}</strong><p>{d.observed_at}</p><p>{d.note}</p><button type="button" disabled={busy} onClick={()=>void retryManual(d)}>Retry exact draft</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm("Discard this unacknowledged synthetic draft?"))setPendingManual(old=>old.filter(x=>x!==d))}}>Discard draft</button></article>)}
+          </section>}
           <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
       </section>
       {session.mode==="review"&&<section className={styles.panel} data-reviewed-candidates="true"><h2>My reviewed synthetic candidates</h2>
