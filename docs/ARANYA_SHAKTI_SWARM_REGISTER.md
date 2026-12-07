@@ -1,6 +1,6 @@
 # ARANYA — SHAKTI PD-01 capability register and conformance gap
 
-Register version 1; 4 December 2026. Scope: synthetic wildfire advisory only. This is a project-specific engineering assessment, not a new standard or production approval. Governing reference: [PD-01 draft branch, immutable revision](https://github.com/vishaltradewinds/Aranya/blob/48290d0236b773df4328921e857e4c226b96cc4b/docs/SHAKTI_AGENTIC_AI_SWARM_DIRECTIVE.md). PR #1 remains a separate open governance dependency; this register does not merge or supersede it.
+Register version 1; 4 December 2026. Scope: synthetic wildfire advisory only. This is a project-specific engineering assessment, not a new standard or production approval. Governing references: [PD-01](SHAKTI_AGENTIC_AI_SWARM_DIRECTIVE.md) and [Universal Governance and Lifecycle](SHAKTI_UNIVERSAL_GOVERNANCE_AND_LIFECYCLE.md), reconciled into this development candidate on 7 December 2026 from [PR #1, immutable source](https://github.com/vishaltradewinds/Aranya/tree/48290d0236b773df4328921e857e4c226b96cc4b/docs). PR #1 remains open and its history is preserved; inclusion of the documents is not a merge, approval, or evidence of operational conformance. The capability assessments below remain historical until requalified against current implementation.
 
 ## Functional capability register
 
