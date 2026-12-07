@@ -14,7 +14,7 @@ from .device_provisioning import digest
 from .virtual_signed_intake import SetSignedPayload
 from .evidence_evaluation import evaluate
 from .specialist_triage import triage
-from .sensor_measurement import scientific_input_inventory
+from .sensor_measurement import scientific_input_inventory, temporal_review_context
 from .fsi_adapter import compare_fixture
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
 
@@ -133,6 +133,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
             specialist=triage(evidence, advisory, simulation=True)
             scientific_inputs=scientific_input_inventory(evidence)
             scientific_inputs['source_manifest_sha256']=advisory['source_manifest_sha256']
+            scientific_inputs['temporal_review']=temporal_review_context(evidence)
         except (ValueError,TypeError,KeyError):
             raise HTTPException(409,'Advisory consistency failure') from None
         signals=[x['observation'] for x in evidence if x['observation'] is not None]

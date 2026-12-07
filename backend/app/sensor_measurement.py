@@ -1,5 +1,7 @@
 """Synthetic numerical measurement schema; not calibration or detector validation."""
 from typing import Literal
+from datetime import datetime, timezone
+from itertools import combinations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Canonical fixture units and conservative format bounds, not OEM specifications.
@@ -77,3 +79,75 @@ def scientific_input_inventory(evidence):
         'physical_activation_authorized': False,
         'simulated': True,
     }
+
+
+# Fixed illustrative review interval inherited from historical synthetic fusion.
+# This is NOT a detection threshold, measured independence or a spatial match.
+TEMPORAL_REVIEW_WINDOW_SECONDS = 300
+TEMPORAL_REVIEW_PAIR_LIMIT = 100
+
+def temporal_review_context(evidence):
+    """Describe close-in-time, different-role synthetic signal receipts.
+
+    Caller must supply canonical scoped evidence assembled and verified by the
+    assessment service. Current credentials and human review state are filters,
+    not proof of sensor health, independent acquisition or position at event.
+    All counts are exact within the bounded input; pair details are capped.
+    """
+    if not isinstance(evidence,list) or len(evidence)>100:
+        raise ValueError('Temporal review evidence limit exceeded')
+    eligible=[]; seen=set(); observations=set()
+    excluded={'no_signal':0,'inactive_credential':0,'dismissed':0}
+    for row in evidence:
+        if not isinstance(row,dict):
+            raise ValueError('Invalid temporal review row')
+        key=row['key_id']; seq=row['sequence']; role=row['device']
+        if (not isinstance(key,str) or not key or len(key)>100 or
+                type(seq) is not int or not 1<=seq<=10000 or
+                role not in ('camera-01','gas-01','weather-01') or
+                type(row['credential_active']) is not bool or (key,seq) in seen):
+            raise ValueError('Invalid temporal review identity')
+        seen.add((key,seq))
+        stamp=row['observed_at']
+        if not isinstance(stamp,str) or len(stamp)>64:
+            raise ValueError('Invalid temporal review timestamp')
+        at=datetime.fromisoformat(stamp)
+        if at.utcoffset() is None:
+            raise ValueError('Timezone required')
+        at=at.astimezone(timezone.utc)
+        obs=row['observation']
+        if obs is None:
+            excluded['no_signal']+=1
+            continue
+        if not isinstance(obs,dict) or obs.get('review_status') not in (
+                'PENDING_INDEPENDENT_REVIEW','SIMULATED_FIRE_SUPPORTED','DISMISSED'):
+            raise ValueError('Invalid temporal review observation')
+        oid=obs.get('observation_id')
+        if (not isinstance(oid,str) or not oid or len(oid)>100 or oid in observations or
+                obs.get('kind') not in ('SMOKE','FLAME','HEAT','OTHER')):
+            raise ValueError('Invalid or duplicate observation')
+        observations.add(oid)
+        if not row['credential_active']:
+            excluded['inactive_credential']+=1
+        elif obs['review_status']=='DISMISSED':
+            excluded['dismissed']+=1
+        else:
+            eligible.append((key,seq,role,at,oid))
+    eligible.sort(key=lambda x:(x[0],x[1]))
+    total=0; pairs=[]
+    for a,b in combinations(eligible,2):
+        delta=abs((a[3]-b[3]).total_seconds())
+        if a[0]==b[0] or a[2]==b[2] or delta>TEMPORAL_REVIEW_WINDOW_SECONDS:
+            continue
+        total+=1
+        if len(pairs)<TEMPORAL_REVIEW_PAIR_LIMIT:
+            pairs.append({'observation_ids':[a[4],b[4]],'device_roles':[a[2],b[2]],
+                          'separation_seconds':delta})
+    return {'contract':'ARANYA-SYNTHETIC-TEMPORAL-REVIEW/1',
+            'window_seconds':TEMPORAL_REVIEW_WINDOW_SECONDS,
+            'eligible_observation_count':len(eligible),'excluded_counts':excluded,
+            'pair_count':total,'pairs':pairs,'pair_details_truncated':total>len(pairs),
+            'acquisition_independence_verified':False,'position_at_event_verified':False,
+            'scientific_validation_verified':False,'danger_score':None,
+            'operational_incident':False,'physical_activation_authorized':False,
+            'simulated':True}

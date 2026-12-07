@@ -135,3 +135,64 @@ def test_scientific_input_inventory_quality_and_binding():
                     [row]*101):
         with pytest.raises(ValueError):
             scientific_input_inventory(invalid)
+
+
+def temporal_row(key,sequence,device,stamp='2026-01-01T00:00:00+00:00',active=True,
+                 review='PENDING_INDEPENDENT_REVIEW',signal=True):
+    return dict(key_id=key,sequence=sequence,device=device,observed_at=stamp,
+                credential_active=active,measurements=[],
+                observation=dict(observation_id=key+'-'+str(sequence),kind='SMOKE',
+                                 review_status=review) if signal else None)
+
+def test_temporal_review_pairs_are_context_only():
+    from app.sensor_measurement import temporal_review_context
+    rows=[temporal_row('a',1,'camera-01'),
+          temporal_row('b',1,'gas-01','2026-01-01T05:35:00+05:30'),
+          temporal_row('c',1,'camera-01','2026-01-01T00:00:00Z'),
+          temporal_row('d',1,'weather-01','2026-01-01T00:05:01Z'),
+          temporal_row('e',1,'gas-01',active=False),
+          temporal_row('f',1,'gas-01',review='DISMISSED'),
+          temporal_row('g',1,'weather-01',signal=False)]
+    x=temporal_review_context(rows)
+    assert x==temporal_review_context(list(reversed(rows)))
+    assert x['eligible_observation_count']==4
+    assert x['excluded_counts']=={'no_signal':1,'inactive_credential':1,'dismissed':1}
+    assert x['pair_count']==3
+    assert {tuple(p['observation_ids']) for p in x['pairs']}=={('a-1','b-1'),('b-1','c-1'),('b-1','d-1')}
+    assert x['danger_score'] is None
+    assert all(x[k] is False for k in ('acquisition_independence_verified','position_at_event_verified',
+        'scientific_validation_verified','operational_incident','physical_activation_authorized'))
+
+@pytest.mark.parametrize('mutation',['duplicate','timezone','role','review','bool','oversize','observation-duplicate'])
+def test_temporal_review_rejects_invalid_evidence(mutation):
+    from app.sensor_measurement import temporal_review_context
+    row=temporal_row('a',1,'camera-01')
+    other=temporal_row('b',1,'gas-01')
+    rows=[row,other]
+    if mutation=='duplicate': rows=[row,row]
+    elif mutation=='timezone': other['observed_at']='2026-01-01T00:00:00'
+    elif mutation=='role': other['device']='unknown'
+    elif mutation=='review': other['observation']['review_status']='CONFIRMED'
+    elif mutation=='bool': other['credential_active']=1
+    elif mutation=='oversize': rows=[row]*101
+    elif mutation=='observation-duplicate': other['observation']['observation_id']=row['observation']['observation_id']
+    with pytest.raises(ValueError): temporal_review_context(rows)
+
+def test_temporal_review_bounded_details_and_empty():
+    from app.sensor_measurement import temporal_review_context
+    rows=[temporal_row('a',i,'camera-01') for i in range(1,51)]
+    rows.extend(temporal_row('b',i,'gas-01') for i in range(1,51))
+    x=temporal_review_context(rows)
+    assert x['pair_count']==2500 and len(x['pairs'])==100 and x['pair_details_truncated']
+    x=temporal_review_context([])
+    assert x['pair_count']==0 and x['pairs']==[] and not x['pair_details_truncated']
+
+def test_temporal_review_uses_existing_scoped_projection(lab):
+    from app.sensor_measurement import temporal_review_context
+    _,c,h,_=lab
+    response=get(c,h)
+    assert response.status_code==200
+    x=response.json()
+    assert x['scientific_inputs']['temporal_review']==temporal_review_context(x['evidence'])
+    assert x['scientific_inputs']['method_status']=='HOLD_NO_APPROVED_METHOD'
+    assert get(c,h,run='absent').json()['scientific_inputs']['temporal_review']['pair_count']==0
