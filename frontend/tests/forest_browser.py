@@ -70,11 +70,12 @@ def disconnected(page):
           manual: el.textContent.includes('browser-manual-acceptance'),
           incidentLifecycle: el.querySelectorAll('[data-incident-lifecycle]').length,
           planning: el.querySelectorAll('[aria-label="ASU engineering planning"]').length,
+          preparedness: el.querySelectorAll('[aria-label="Synthetic wildfire preparedness planning"]').length,
           disconnect: el.querySelectorAll('[data-session-disconnect]').length,
           credentialEmpty: el.querySelector('#forest-lab-token')?.value===''
         })""")
         print('Disconnect cleanup counts: '+json.dumps(counts),flush=True)
-        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'incidentLifecycle':0,'planning':0,'disconnect':0,'credentialEmpty':True}:
+        if counts!={'context':0,'device':False,'equipment':0,'gateway':0,'specialist':0,'readiness':0,'dossiers':0,'candidate':0,'manual':False,'incidentLifecycle':0,'planning':0,'preparedness':0,'disconnect':0,'credentialEmpty':True}:
             raise RuntimeError('Scoped content retained')
     except Exception:
         print('Disconnect acceptance failed at: '+stage,flush=True)
@@ -92,6 +93,80 @@ def assert_no_token_storage(page, tokens):
       return values.some(value => tokens.some(token => value.includes(token)));
     }""",list(tokens.values()))
     if found: raise RuntimeError('Credential persisted in browser storage')
+
+
+
+def set_preparedness_grant(active):
+    # Only the existing disposable fixture; compare expected state before mutation.
+    script = """
+from sqlalchemy import text
+from app.db import RUNTIME,engine
+from app.lab_demo import ORG,require
+import sys
+require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=='test','Isolated lab required')
+active=sys.argv[1]=='true'
+with engine.begin() as c:
+    require(tuple(c.execute(text('SELECT current_database(),current_user')).one())==('aranya_lab','aranya_lab'),'Wrong database')
+    result=c.execute(text('UPDATE forest_dossier_grants SET active=:active WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor AND active=:previous'),
+        dict(active=active,org=ORG,unit='synthetic-beat',actor='field',previous=not active))
+    require(result.rowcount==1,'Unexpected fixture grant state')
+"""
+    subprocess.run(['docker','compose','-f','compose.lab.yml','exec','-T','api','python','-c',script,'true' if active else 'false'],
+                   capture_output=True,text=True,check=True,timeout=30)
+
+
+def preparedness_browser(page,tokens):
+    panel=page.get_by_role('region',name='Synthetic wildfire preparedness planning')
+    endpoint=BASE+'/site-design/preparedness'
+    button=panel.get_by_role('button',name='Evaluate synthetic preparedness',exact=True)
+    budget=panel.get_by_label('Fictional budget (INR)')
+    expect(panel).to_be_visible()
+    budget.fill('2200000')
+    with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith(endpoint)) as pending:
+        button.click()
+    response=pending.value
+    if response.status!=200: raise RuntimeError('Preparedness preview failed')
+    body=response.json()
+    result=body['result']
+    if (body['unit_id']!=UNIT or body['persisted'] is not False or body['independently_verified'] is not False
+            or body['engineering_approval'] is not False or body['procurement_authorized_inr']!=0
+            or body['physical_activation_authorized'] is not False or result['cost_inr']!=2000000
+            or result['scenario_assessment']['worst_case_basis_points']!=8000
+            or any(result[k] is not False for k in ('authorises_dispatch','authorises_operations','authorises_procurement','authorises_conservation_claims'))):
+        raise RuntimeError('Unexpected preparedness authority or result')
+    expect(panel.get_by_role('heading',name='Optimal within fictional model')).to_be_visible()
+    expect(panel.get_by_text('Worst-case weighted readiness: 80.00%',exact=True)).to_be_visible()
+    expect(panel.get_by_text('Non-persistent preview. Procurement authorized: INR 0. Physical activation and dispatch prohibited.',exact=True)).to_be_visible()
+    if len(result['scenario_assessment']['scenarios'])!=3:
+        raise RuntimeError('Unexpected fixture scenarios')
+    panel.get_by_text('Reproducibility references (not signed or independently verified)',exact=True).click()
+    expect(panel.get_by_text('Result: '+body['result_sha256'],exact=True)).to_be_visible()
+    budget.fill('1000000')
+    expect(panel.get_by_role('heading',name='Optimal within fictional model')).to_have_count(0)
+    button.click()
+    expect(panel.get_by_role('heading',name='No feasible portfolio within model')).to_be_visible()
+    expect(panel.get_by_text('Selected fictional assets:',exact=False)).to_have_count(0)
+    headers={'Authorization':'Bearer '+tokens['field']}
+    payload={'profile':'central-dry','budget_inr':2200000}
+    forged=page.request.post(API+endpoint,headers=headers,data={**payload,'authorises_dispatch':True})
+    wrong=page.request.post(API+endpoint.replace('/'+UNIT+'/','/unassigned-beat/'),headers=headers,data=payload)
+    if forged.status!=422 or wrong.status!=404:
+        raise RuntimeError('Preparedness forged request or jurisdiction accepted')
+    # Current grant changes must be enforced even while the panel remains mounted.
+    set_preparedness_grant(False)
+    try:
+        budget.fill('2200000')
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith(endpoint)) as pending:
+            button.click()
+        if pending.value.status!=404: raise RuntimeError('Revoked grant accepted')
+        expect(panel.get_by_role('alert')).to_have_text('Request denied or unavailable (HTTP 404)')
+        expect(panel.get_by_role('heading',name='Optimal within fictional model')).to_have_count(0)
+    finally:
+        set_preparedness_grant(True)
+    button.click()
+    expect(panel.get_by_role('heading',name='Optimal within fictional model')).to_be_visible()
+    assert_no_token_storage(page,tokens)
+    print('Preparedness native browser: reference, infeasible, forged request, scope, revocation, restored grant passed',flush=True)
 
 
 def run(page, tokens):
@@ -326,6 +401,8 @@ def run(page, tokens):
         expect(page.get_by_text('Credential: inactive.',exact=False)).to_be_visible()
         expect(page.get_by_text('air temperature',exact=True)).to_be_visible()
         assert_no_token_storage(page,tokens)
+        step = 'preparedness native browser acceptance'
+        preparedness_browser(page,tokens)
         step = 'engineering planning draft and export'
         panel=page.get_by_role('region',name='ASU engineering planning')
         panel.get_by_label('Virtual design reference').fill('VIRTUAL-BROWSER-DESIGN')
@@ -440,6 +517,7 @@ def run(page, tokens):
         page.reload(wait_until='networkidle')
         expect(page.get_by_label('Lab access token')).to_have_value('')
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
+        expect(page.get_by_role('region',name='Synthetic wildfire preparedness planning')).to_have_count(0)
         assert_no_token_storage(page,tokens)
     except Exception:
         # Deliberately omit raw browser exceptions, which may expose token inputs.
