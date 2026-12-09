@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from release_candidate_evidence import verify
-from retain_qualified_images import verified_custody_evidence
+from retain_qualified_images import verified_custody_evidence,frontend_tag
 
 class CandidateEvidence(unittest.TestCase):
     def setUp(self):
@@ -125,6 +125,25 @@ class CandidateEvidence(unittest.TestCase):
                 restricted_revocation=False))))
     def check_wolfi(self):
         return verify(self.root,self.commit,self.api,self.web,"wolfi-node24")
+    def test_custody_frontend_profile_tags(self):
+        self.assertEqual(frontend_tag({}),"aranya-web-openssl-diagnostic:latest")
+        self.assertEqual(frontend_tag({"frontend_evidence_profile":"wolfi-node24"}),
+                         "aranya-web-wolfi-diagnostic:latest")
+        with self.assertRaises(ValueError):
+            frontend_tag({"frontend_evidence_profile":"unqualified"})
+    def test_wolfi_custody_recomputes_profile_evidence(self):
+        self.wolfi_fixture()
+        self.put("checkout-provenance.json",json.dumps(dict(checkout=self.commit,pr_head=self.commit,
+            event="workflow_dispatch",run_id="123",run_attempt="1",lab_only=True,
+            platform="linux/amd64",frontend_credential_lab=True,frontend_api_url="http://127.0.0.1:8000",
+            byte_reproducibility_claimed=False,production_authorized=False)))
+        manifest=self.check_wolfi()
+        self.put("candidate-manifest.json",json.dumps(manifest))
+        self.assertEqual(verified_custody_evidence(self.root,"123","1",self.commit)[0],manifest)
+        manifest["frontend_evidence_profile"]="debian-openssl"
+        self.put("candidate-manifest.json",json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            verified_custody_evidence(self.root,"123","1",self.commit)
     def test_wolfi_profile_complete(self):
         self.wolfi_fixture()
         result=self.check_wolfi()
