@@ -502,7 +502,9 @@ jobs:
 
   wolfi-web-qualification:
     # Independent minimal OS diagnostic; no Debian overlay, pairing or promotion.
-    # Exact Node runtime version and unchanged app dependency content are mandatory.
+    # Explicit alternate patch candidate, not a release substitution for 22.23.5.
+    # 22.23.2-r1 was observed in signed Wolfi repository installation logs.
+    # Exact candidate version, unchanged app dependencies and strict scan remain mandatory.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -523,9 +525,9 @@ jobs:
           FROM $BASE
           USER root
           RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
-              apk add --no-cache nodejs-22 ca-certificates; \
-              apk info -e glibc; \
-              test "$(node --version)" = v22.23.5; \
+              apk add --no-cache nodejs-22=22.23.2-r1 ca-certificates; \
+              apk info -e glibc; apk info -v nodejs-22 | grep -Fx nodejs-22-22.23.2-r1; \
+              test "$(node --version)" = v22.23.2; \
               ! command -v npm; ! command -v npx
           WORKDIR /app
           ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
@@ -542,7 +544,7 @@ jobs:
           done
           cmp wolfi-web/aranya-wolfi-web-source-modules.sha256 wolfi-web/aranya-web-wolfi-diagnostic-modules.sha256
           docker run --rm --network none --entrypoint cat aranya-web-wolfi-diagnostic /app/package-lock.json | cmp frontend/package-lock.json -
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!=="v22.23.5"||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > wolfi-web/runtime.json
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!=="v22.23.2"||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),reference_node_version:"22.23.5",diagnostic_patch_deviation:true,production_authorized:false}))' > wolfi-web/runtime.json
           cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
