@@ -202,3 +202,40 @@ def test_admin_api_fixed_request_scope():
 def test_admin_api_requires_explicit_fixture():
     with pytest.raises((ValueError,RuntimeError)):
         forest_identity_admin_lab.build_admin_app(object(),{},None,None)
+
+
+def test_admin_api_refuses_conflicting_modes():
+    with pytest.raises((ValueError,RuntimeError)):
+        forest_identity_admin_lab.build_admin_app(object(),{},None,None,status_only=True,governed=True)
+
+
+@pytest.mark.parametrize("actor_id,state,expected",[
+    ("synthetic-fi-hq-a","PREPARED",(True,False)),
+    ("synthetic-fi-hq-b","PREPARED",(False,False)),
+    ("synthetic-fi-hq-a","RECORDED",(False,False)),
+    ("synthetic-fi-hq-b","RECORDED",(False,True)),
+    ("synthetic-fi-hq-a","APPROVED",(False,False)),
+    ("synthetic-fi-hq-b","EXECUTED",(False,False)),
+])
+def test_governed_profile_stage_eligibility(monkeypatch,actor_id,state,expected):
+    from types import SimpleNamespace
+    m=forest_identity_admin_lab
+    calls=[]
+    monkeypatch.setattr(m,"prepare_request",lambda *args:calls.append("REQUEST"))
+    monkeypatch.setattr(m,"prepare_approval",lambda *args:calls.append("APPROVE"))
+    r=SimpleNamespace(request_id="fixture",digest=lambda:"a"*64)
+    principal=SimpleNamespace(user_id=actor_id,session_expires=123)
+    result=m.governed_profile(object(),r,principal,"fixture",object(),state)
+    assert (result["can_record"],result["can_approve"])==expected
+    assert result["can_execute"] is False
+    assert calls==(["REQUEST"] if expected[0] else ["APPROVE"] if expected[1] else [])
+
+
+def test_governed_profile_preparation_denial_disables_control(monkeypatch):
+    from types import SimpleNamespace
+    m=forest_identity_admin_lab
+    def reject(*args):raise ValueError("Denied")
+    monkeypatch.setattr(m,"prepare_request",reject)
+    result=m.governed_profile(object(),SimpleNamespace(digest=lambda:"a"*64),
+        SimpleNamespace(user_id=m.A,session_expires=123),"fixture",object(),"PREPARED")
+    assert result["can_record"] is False and result["can_approve"] is False and result["can_execute"] is False

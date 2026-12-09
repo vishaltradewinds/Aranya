@@ -15,7 +15,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from .db import RUNTIME
 from .db_security_probe import identity,require,scalar
-from .forest_identity_record_lab import start,actor,authority,now,fi,A,B,ORG,TARGET,FIELD
+from .forest_identity_record_lab import start,actor,authority,now,fi,A,B,ORG,TARGET,FIELD,prepare_request,prepare_approval
 from .forest_identity_lifecycle import Request,Action,valid_digest
 from .managed_identity_token import ManagedTrust
 from .forest_identity_context_lab import _asgi_request
@@ -76,9 +76,49 @@ def check_status_http(app,r,token,status,*,state=None,epoch=None,active=None,his
     else:require("history" not in body,"Historical data leaked")
 
 
-def build_admin_app(admin,readers,trust,r,*,status_only=False):
+def governed_profile(c,r,principal,token,trust,state):
+    """Advisory stage eligibility only; POST must repeat all checks.
+    
+    No capability is created, persisted or returned by this projection.
+    """
+    stage="REQUEST" if principal.user_id==A else "APPROVE"
+    eligible=False
+    if (stage,state) in (("REQUEST","PREPARED"),("APPROVE","RECORDED")):
+        try:
+            if stage=="REQUEST":
+                prepare_request(c,r,r.digest(),token,trust)
+            else:
+                prepare_approval(c,r.request_id,r.digest(),r.request_id+"-b",token,trust)
+        except (ValueError,jwt.InvalidTokenError):
+            pass
+        else:
+            eligible=True
+    return dict(access_profile="GOVERNED_FOREST_RECORDING_LAB",actor_id=principal.user_id,
+                stage=stage,session_expires=principal.session_expires,
+                can_record=eligible and stage=="REQUEST",can_approve=eligible and stage=="APPROVE",
+                can_execute=False)
+
+
+def check_governed_status(app,r,token,expected,*,state=None,stage=None,can_record=False,can_approve=False):
+    actual,headers,body=asyncio.run(_asgi_request(app,token,TARGET,ORG,"GET",
+        path=BASE+"/"+r.request_id+"/status",query={"organization":ORG,"target":TARGET}))
+    require(actual==expected and headers.get(b"cache-control")==b"no-store","Unexpected governed status")
+    if expected==200:
+        require(body["request_id"]==r.request_id and body["request_digest"]==r.digest()
+            and body["state"]==state and body["access_profile"]=="GOVERNED_FOREST_RECORDING_LAB"
+            and body["actor_id"]==(A if stage=="REQUEST" else B) and body["stage"]==stage
+            and body["can_record"] is can_record and body["can_approve"] is can_approve
+            and body["can_execute"] is False and body["execution_authorized"] is False
+            and body["mutation_enabled"] is True and body["production_authorized"] is False
+            and type(body["session_expires"]) is int,"Unexpected governed stage eligibility")
+    else:require("history" not in body and "access_profile" not in body,"Governed scope leaked")
+
+
+def build_admin_app(admin,readers,trust,r,*,status_only=False,governed=False):
     # Local import avoids a module cycle when the probe runs with -m.
     from .forest_identity_sealed_login_lab import seal,ENVELOPES,WRAPPERS,CALLERS
+    require(type(status_only) is bool and type(governed) is bool and not (status_only and governed),
+            "Conflicting administration modes")
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test",
             "Disposable lab required")
     require(valid_fixture(r) and isinstance(trust,ManagedTrust) and trust.domain=="forest",
@@ -158,6 +198,9 @@ def build_admin_app(admin,readers,trust,r,*,status_only=False):
                 try:authority(c,r,principal.user_id,aid,stage,at,at)
                 except ValueError:raise denied(403,"Current delegation required") from None
                 result=administration_snapshot(c,r)
+                if governed:
+                    result.update(governed_profile(c,r,principal,token,trust,result["state"]))
+                    result["mutation_enabled"]=True
                 if actor(c,token,trust,principal.user_id)!=principal:
                     raise denied(401,"Current administrator required")
         except HTTPException:raise
