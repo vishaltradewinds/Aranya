@@ -526,6 +526,9 @@ jobs:
       NODE_CANDIDATE: ${{ matrix.candidate }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify legacy and Wolfi candidate evidence contracts
+        if: matrix.candidate == 'node24'
+        run: python3 -m unittest discover -s infra/qualification -p test_release_candidate_evidence.py -v
       - name: Build minimal Wolfi frontend candidate
         shell: bash
         run: |
