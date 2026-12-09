@@ -526,7 +526,7 @@ jobs:
           USER root
           RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
               apk add --no-cache nodejs-22=22.23.2-r1 ca-certificates; \
-              apk info -e glibc; apk info -v nodejs-22 | grep -Fx nodejs-22-22.23.2-r1; \
+              apk info -e glibc; apk info -v | tee /tmp/aranya-installed-packages.txt; grep -Fx nodejs-22-22.23.2-r1 /tmp/aranya-installed-packages.txt; rm /tmp/aranya-installed-packages.txt; \
               test "$(node --version)" = v22.23.2; \
               ! command -v npm; ! command -v npx
           WORKDIR /app
