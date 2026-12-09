@@ -30,19 +30,19 @@ def main():
         expect(page.get_by_role("heading",name="Stakeholder identity administration")).to_be_visible()
         def connect():
             page.get_by_label("Administration lab access token").fill("synthetic-browser-credential")
-            page.get_by_role("button",name="Connect identity administration").click()
+            page.get_by_role("button",name="Connect identity administration",exact=True).click()
         connect()
         expect(page.get_by_text("Approved — not executed",exact=True)).to_be_visible()
         expect(page.get_by_text("Inactive · Epoch: 1",exact=True)).to_be_visible()
         expect(page.get_by_role("region",name="Historical lifecycle receipts").locator("article")).to_have_count(2)
         expect(page.get_by_label("Administration lab access token")).to_have_value("")
         state["stage"]="EXECUTED"
-        page.get_by_role("button",name="Refresh identity status").click()
+        page.get_by_role("button",name="Refresh identity status",exact=True).click()
         expect(page.get_by_text("Executed — receipt recorded",exact=True)).to_be_visible()
         expect(page.get_by_text("Active · Epoch: 2",exact=True)).to_be_visible()
         expect(page.get_by_role("region",name="Historical lifecycle receipts").locator("article")).to_have_count(3)
         state["deny"]=True
-        page.get_by_role("button",name="Refresh identity status").click()
+        page.get_by_role("button",name="Refresh identity status",exact=True).click()
         expect(page.get_by_role("alert")).to_be_visible()
         expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0)
         state["deny"]=False;state["bad"]=True
@@ -52,7 +52,7 @@ def main():
         state["bad"]=False
         connect()
         expect(page.get_by_role("region",name="Canonical identity status")).to_be_visible()
-        page.get_by_role("button",name="Disconnect identity administration").click()
+        page.get_by_role("button",name="Disconnect identity administration",exact=True).click()
         expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0)
         expect(page.get_by_label("Administration lab access token")).to_have_value("")
         assert methods and set(methods)=={"GET"}

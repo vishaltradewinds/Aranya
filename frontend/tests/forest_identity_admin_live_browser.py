@@ -22,7 +22,7 @@ def main():
         expect(page.get_by_role("heading",name="Stakeholder identity administration")).to_be_visible();checks+=1
         def connect(token,allowed):
             page.get_by_label("Administration lab access token").fill(token)
-            page.get_by_role("button",name="Connect identity administration").click()
+            page.get_by_role("button",name="Connect identity administration",exact=True).click()
             if allowed:expect(page.get_by_role("region",name="Canonical identity status")).to_be_visible()
             else:
                 expect(page.get_by_role("alert")).to_be_visible()
@@ -37,7 +37,7 @@ def main():
         expect(receipts.locator("article")).to_have_count(3);checks+=1
         for label in ("ENROLL","REVOKE","REACTIVATE"):
             expect(receipts.get_by_role("heading",name=label,exact=True)).to_be_visible();checks+=1
-        page.get_by_role("button",name="Disconnect identity administration").click()
+        page.get_by_role("button",name="Disconnect identity administration",exact=True).click()
         expect(receipts).to_have_count(0);checks+=1
         connect(tokens["approver"],True);checks+=1
         path=API+"/fixture/forest/administration/"+RID
@@ -54,7 +54,7 @@ with engine.begin() as c:
     identity(c)
     require(c.execute(text("UPDATE public.forest_identity_authorities SET active=false WHERE id='synthetic-fi-auth-login-reactivate-b' AND active")).rowcount==1,'Wrong fixture delegation')
 """)
-        page.get_by_role("button",name="Refresh identity status").click()
+        page.get_by_role("button",name="Refresh identity status",exact=True).click()
         expect(page.get_by_role("alert")).to_be_visible();checks+=1
         expect(receipts).to_have_count(0);checks+=1
         expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0);checks+=1
