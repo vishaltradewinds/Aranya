@@ -25,7 +25,7 @@ def main():
             page.get_by_role("button",name="Connect identity administration",exact=True).click()
             if allowed:expect(page.get_by_role("region",name="Canonical identity status")).to_be_visible()
             else:
-                expect(page.get_by_role("alert")).to_be_visible()
+                expect(page.get_by_role("region",name="Administration connection",exact=True).get_by_role("alert")).to_have_text("Identity status denied or unavailable. Reconnect with a qualified laboratory credential.")
                 expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0)
             expect(page.get_by_label("Administration lab access token")).to_have_value("")
         connect("invalid",False);checks+=1
@@ -55,7 +55,7 @@ with engine.begin() as c:
     require(c.execute(text("UPDATE public.forest_identity_authorities SET active=false WHERE id='synthetic-fi-auth-login-reactivate-b' AND active")).rowcount==1,'Wrong fixture delegation')
 """)
         page.get_by_role("button",name="Refresh identity status",exact=True).click()
-        expect(page.get_by_role("alert")).to_be_visible();checks+=1
+        expect(page.get_by_role("region",name="Administration connection",exact=True).get_by_role("alert")).to_have_text("Identity status denied or unavailable. Reconnect with a qualified laboratory credential.");checks+=1
         expect(receipts).to_have_count(0);checks+=1
         expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0);checks+=1
         expect(page.get_by_label("Administration lab access token")).to_have_value("");checks+=1

@@ -43,11 +43,11 @@ def main():
         expect(page.get_by_role("region",name="Historical lifecycle receipts").locator("article")).to_have_count(3)
         state["deny"]=True
         page.get_by_role("button",name="Refresh identity status",exact=True).click()
-        expect(page.get_by_role("alert")).to_be_visible()
+        expect(page.get_by_role("region",name="Administration connection",exact=True).get_by_role("alert")).to_have_text("Identity status denied or unavailable. Reconnect with a qualified laboratory credential.")
         expect(page.get_by_role("region",name="Canonical identity status")).to_have_count(0)
         state["deny"]=False;state["bad"]=True
         connect()
-        expect(page.get_by_role("alert")).to_be_visible()
+        expect(page.get_by_role("region",name="Administration connection",exact=True).get_by_role("alert")).to_have_text("Identity status denied or unavailable. Reconnect with a qualified laboratory credential.")
         expect(page.get_by_role("region",name="Historical lifecycle receipts")).to_have_count(0)
         state["bad"]=False
         connect()
