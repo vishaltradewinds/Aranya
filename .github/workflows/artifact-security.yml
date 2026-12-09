@@ -500,6 +500,95 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  wolfi-web-qualification:
+    # Independent minimal OS diagnostic; no Debian overlay, pairing or promotion.
+    # Exact Node runtime version and unchanged app dependency content are mandatory.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build minimal Wolfi frontend candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wolfi-web
+          git rev-parse HEAD > wolfi-web/source-commit.txt
+          base=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
+          docker pull --platform linux/amd64 "$base"
+          printf '%s\n' "$base" > wolfi-web/base.txt
+          docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target build -t aranya-wolfi-web-source frontend
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-web-wolfi-diagnostic -f - . <<'DOCKERFILE'
+          ARG BASE
+          FROM aranya-wolfi-web-source AS source
+          FROM $BASE
+          USER root
+          RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
+              apk add --no-cache nodejs-22 ca-certificates; \
+              apk info -e glibc; \
+              test "$(node --version)" = v22.23.5; \
+              ! command -v npm; ! command -v npx
+          WORKDIR /app
+          ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
+          COPY --from=source --chown=65532:65532 /app /app
+          USER 65532:65532
+          EXPOSE 3000
+          ENTRYPOINT ["node"]
+          CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+          DOCKERFILE
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-wolfi-diagnostic > wolfi-web/image.txt
+          docker run --rm --network none --entrypoint sh aranya-web-wolfi-diagnostic -ec 'apk info -v; apk info -e glibc; ! command -v npm; ! command -v npx' > wolfi-web/packages.txt
+          for image in aranya-wolfi-web-source aranya-web-wolfi-diagnostic; do
+            docker run --rm --network none --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "wolfi-web/$image-modules.sha256"
+          done
+          cmp wolfi-web/aranya-wolfi-web-source-modules.sha256 wolfi-web/aranya-web-wolfi-diagnostic-modules.sha256
+          docker run --rm --network none --entrypoint cat aranya-web-wolfi-diagnostic /app/package-lock.json | cmp frontend/package-lock.json -
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!=="v22.23.5"||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > wolfi-web/runtime.json
+          cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          printf 'Synthetic frontend smoke passed; paired acceptance and release not authorized\n' > wolfi-web/smoke.txt
+      - name: Strict exact-artifact scan and SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          archive="$RUNNER_TEMP/aranya-web-wolfi.tar"
+          mkdir -p "$RUNNER_TEMP/aranya-wolfi-web-cache"
+          docker save aranya-web-wolfi-diagnostic -o "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+          scan=0
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-web-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > wolfi-web/scan.json || scan=$?
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-web-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > wolfi-web/sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          scan=json.loads(Path("wolfi-web/scan.json").read_text())
+          results=scan["Results"]
+          assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in results)
+          rows=[v for r in results for v in r.get("Vulnerabilities") or []]
+          print("WOLFI_WEB_SCAN "+json.dumps(dict(findings=len(rows),ids=sorted({v["VulnerabilityID"] for v in rows}),production_authorized=False)))
+          PY
+          test "$scan" = 0
+          read -r image user < wolfi-web/image.txt
+          test "$user" = 65532:65532
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$image"
+          python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$image" "$scanner" "$(git rev-parse HEAD)" wolfi-web/scan.json wolfi-web/sbom.cdx.json wolfi-web/scan-archive-receipt.json
+      - name: Retain diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-wolfi-web-diagnostic
+          path: wolfi-web/
+          retention-days: 7
+          if-no-files-found: error
+
   wolfi-api-qualification:
     # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
     runs-on: ubuntu-24.04
