@@ -176,7 +176,8 @@ def remove(c):
     require(scalar(c,"SELECT count(*) FROM pg_roles WHERE rolname IN (:o,:a,:b)",dict(o=OWNER,a=CALLERS["REQUEST"],b=CALLERS["APPROVE"]))==0,"Sealed roles retained")
     require(scalar(c,"SELECT to_regclass(:t) IS NULL",{"t":ENVELOPES}),"Envelope table retained")
 
-def run(*,on_qualified=None):
+def run(*,on_qualified=None,on_prepared=None):
+    require(on_qualified is None or on_prepared is None,"Conflicting browser fixture modes")
     require(RUNTIME.integrated_lab and RUNTIME.simulation and RUNTIME.environment=="test","Disposable lab required")
     passwords={s:token_hex(32) for s in STAGES}
     readers={}
@@ -335,6 +336,20 @@ def run(*,on_qualified=None):
             reactivate=Request(REACTIVATE_RID,ORG,TARGET,FIELD,A,REACTIVATE_RID+"-a",Action.REACTIVATE,1,r.binding_sha256,t,t+120)
             ca=sign(A)
             cb=sign(B)
+        if on_prepared is not None:
+            on_prepared(engine,readers,trust,reactivate,ca,cb,sign)
+            with engine.connect() as c:
+                identity(c)
+                require(scalar(c,"SELECT count(*) FROM forest_identity_consents")==6,"Incomplete browser consent history")
+                require(scalar(c,"SELECT count(*) FROM forest_identity_receipts")==4,"Browser recording executed lifecycle")
+                require(scalar(c,"SELECT count(*) FROM "+ENVELOPES)==0,"Browser capability retained")
+                require(scalar(c,"SELECT active FROM users WHERE id=:u",{"u":TARGET}) is False,"Browser recording activated target")
+                require(scalar(c,"SELECT epoch FROM forest_identity_epochs WHERE user_id=:u",{"u":TARGET})==1,"Browser recording changed epoch")
+            # The original exact administrator credentials are retained only in
+            # memory, and the existing executor must verify those same consents.
+            result=qualify(engine,reactivate,ca,cb,trust)
+            require(result["restricted_reactivation"] is True,"Restricted browser follow-up failed")
+            return dict(browser_recording_verified=True,restricted_execution=result,production_authorized=False)
         admin_app=build_admin_app(engine,readers,trust,reactivate)
         governed_app=build_admin_app(engine,readers,trust,reactivate,governed=True)
         governed_checks=0

@@ -338,6 +338,29 @@ jobs:
           curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_live_browser.py
+      - name: Fresh disposable live governed forest recording acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          cleanup_governed_forest() {
+            rc=$?
+            docker stop -t 15 aranya-forest-identity-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-forest-identity-browser >/dev/null 2>&1 || true
+            return "$rc"
+          }
+          trap cleanup_governed_forest EXIT
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-forest-identity-browser api python -m app.forest_identity_browser_lab --governed
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-forest-identity-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_governed_live_browser.py
+          test "$(timeout 30 docker wait aranya-forest-identity-browser)" = 0
+          docker logs aranya-forest-identity-browser | grep -F '"browser_recording_verified": true'
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml logs --tail 100 db api web
