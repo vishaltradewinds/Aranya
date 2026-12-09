@@ -399,6 +399,107 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  package-managed-web-qualification:
+    # Separate diagnostic path: do not replace the narrow OpenSSL overlay or
+    # pair/promote this image until strict scan and native acceptance succeed.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build package-managed frontend candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p package-managed-web
+          git rev-parse HEAD > package-managed-web/source-commit.txt
+          base=node:22.23.5-trixie-slim@sha256:9ae0ccefe9959b44ae8325ba2099ec77d670e8edfce3770d364d425fc1df7d87
+          docker pull --platform linux/amd64 "$base"
+          printf '%s\n' "$base" > package-managed-web/base.txt
+          docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target build -t aranya-package-managed-web-source frontend
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-web-package-managed-diagnostic -f - . <<'DOCKERFILE'
+          ARG BASE
+          FROM aranya-package-managed-web-source AS source
+          FROM $BASE
+          USER root
+          RUN set -eux; . /etc/os-release; test "$VERSION_CODENAME" = trixie; \
+              test "$(dpkg --print-architecture)" = amd64; \
+              apt-get -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o APT::Update::Error-Mode=any update; \
+              mkdir -p /usr/local/share/aranya-qualification; \
+              for spec in libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 libssl3t64=3.5.10-1~deb13u1; do \
+                apt-cache show "$spec" > "/usr/local/share/aranya-qualification/$spec.index"; \
+                grep -q '^SHA256: ' "/usr/local/share/aranya-qualification/$spec.index"; \
+              done; \
+              apt-get install -y --no-install-recommends libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 libssl3t64=3.5.10-1~deb13u1; \
+              apt-get check; test -z "$(dpkg --audit)"; \
+              test "$(dpkg-query -W -f='${Version}' libc6)" = 2.41-12+deb13u6; \
+              test "$(dpkg-query -W -f='${Version}' libc-bin)" = 2.41-12+deb13u6; \
+              test "$(dpkg-query -W -f='${Version}' libssl3t64)" = 3.5.10-1~deb13u1; \
+              rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm; \
+              rm -f /usr/local/bin/npm /usr/local/bin/npx; \
+              groupadd -g 65532 aranyaweb; useradd -u 65532 -g 65532 -M -s /usr/sbin/nologin aranyaweb
+          WORKDIR /app
+          ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+          COPY --from=source --chown=65532:65532 /app /app
+          USER 65532:65532
+          EXPOSE 3000
+          ENTRYPOINT ["/usr/local/bin/node"]
+          CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+          DOCKERFILE
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-package-managed-diagnostic > package-managed-web/image.txt
+          docker run --rm --network none --entrypoint sh aranya-web-package-managed-diagnostic -ec 'dpkg-query -W; test ! -d /usr/local/lib/node_modules/npm; ! command -v npm; ! command -v npx' > package-managed-web/packages.txt
+          docker run --rm --network none --entrypoint cat aranya-web-package-managed-diagnostic /usr/local/share/aranya-qualification/libc6=2.41-12+deb13u6.index > package-managed-web/libc6-index.txt
+          for image in aranya-package-managed-web-source aranya-web-package-managed-diagnostic; do
+            docker run --rm --network none --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "package-managed-web/$image-modules.sha256"
+          done
+          cmp package-managed-web/aranya-package-managed-web-source-modules.sha256 package-managed-web/aranya-web-package-managed-diagnostic-modules.sha256
+          docker run --rm --network none --entrypoint cat aranya-web-package-managed-diagnostic /app/package-lock.json | cmp frontend/package-lock.json -
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-package-managed-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!=="v22.23.5"||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > package-managed-web/runtime.json
+          cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-package-managed-diagnostic)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$cid" /usr/local/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          printf 'Synthetic frontend smoke passed; paired acceptance and release not authorized\n' > package-managed-web/smoke.txt
+      - name: Strict exact-artifact scan and SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          archive="$RUNNER_TEMP/aranya-web-package-managed.tar"
+          mkdir -p "$RUNNER_TEMP/aranya-package-managed-cache"
+          docker save aranya-web-package-managed-diagnostic -o "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+          scan=0
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-package-managed-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > package-managed-web/scan.json || scan=$?
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-package-managed-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > package-managed-web/sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          scan=json.loads(Path("package-managed-web/scan.json").read_text())
+          results=scan["Results"]
+          assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="debian" for r in results)
+          rows=[v for r in results for v in r.get("Vulnerabilities") or []]
+          print("PACKAGE_MANAGED_SCAN "+json.dumps(dict(findings=len(rows),ids=sorted({v["VulnerabilityID"] for v in rows}),production_authorized=False)))
+          PY
+          test "$scan" = 0
+          read -r image user < package-managed-web/image.txt
+          test "$user" = 65532:65532
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-package-managed-diagnostic)" = "$image"
+          python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$image" "$scanner" "$(git rev-parse HEAD)" package-managed-web/scan.json package-managed-web/sbom.cdx.json package-managed-web/scan-archive-receipt.json
+      - name: Retain diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-package-managed-web-diagnostic
+          path: package-managed-web/
+          retention-days: 7
+          if-no-files-found: error
+
   wolfi-api-qualification:
     # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
     runs-on: ubuntu-24.04
