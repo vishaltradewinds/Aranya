@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from retain_qualified_images import require,digest,verify_archive,verified_custody_evidence
+from retain_qualified_images import require,digest,verify_archive,verified_custody_evidence,frontend_tag
 
 def main(bundle,evidence):
     require(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("GITHUB_EVENT_NAME")=="workflow_dispatch","Hosted dispatch only")
@@ -32,7 +32,7 @@ def main(bundle,evidence):
     preflight=[]
     for row,(file,tag,user,key) in zip(report["images"],[
         ("api.docker.tar.gz","aranya-api-wolfi-diagnostic:latest","10001:10001","api_image_id"),
-        ("web.docker.tar.gz","aranya-web-openssl-diagnostic:latest","65532:65532","web_image_id")]):
+        ("web.docker.tar.gz",frontend_tag(manifest),"65532:65532","web_image_id")]):
         image=manifest[key]
         require(row["file"]==file and row["image_id"]==image and row["tag"]==tag,"Unexpected image record")
         path=bundle/file
