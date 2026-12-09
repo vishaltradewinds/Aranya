@@ -84,6 +84,84 @@ class CandidateEvidence(unittest.TestCase):
         p.write_text(content)
     def check(self):
         return verify(self.root,self.commit,self.api,self.web)
+    def wolfi_fixture(self):
+        # Use distinct, actual Wolfi evidence paths. Never relabel an OS scan.
+        old=self.root
+        self.root=old/"wolfi"
+        mapping={
+            "paired-web/web-openssl-image.txt":"image.txt",
+            "paired-web/web-openssl-audit.json":"scan.json",
+            "paired-web/web-openssl-sbom.cdx.json":"sbom.cdx.json",
+            "paired-web/web-scan-archive-receipt.json":"scan-archive-receipt.json",
+            "paired-web/web-openssl-browser.txt":"paired-browser/web-wolfi-node24-browser.txt",
+            "paired-web/web-openssl-browser-image.txt":"paired-browser/web-wolfi-node24-browser-image.txt",
+        }
+        for p in list(old.rglob("*")):
+            if not p.is_file():
+                continue
+            name=p.relative_to(old).as_posix()
+            target=mapping.get(name)
+            if target is None:
+                target=("paired-browser/"+name.removeprefix("paired-web/") if name.startswith("paired-web/")
+                        else "paired-api/"+name)
+            self.put(target,p.read_text())
+        self.put("source-commit.txt",self.commit)
+        self.put("base.txt",(self.root/"paired-api/base.txt").read_text())
+        self.put("runtime.json",json.dumps(dict(node="v24.22.3",uid=65532,gid=65532,
+            diagnostic_runtime_deviation=True,production_authorized=False)))
+        self.put("scan.json",json.dumps({"Metadata":{"ImageID":self.web},
+            "Results":[{"Class":"os-pkgs","Type":"wolfi"}]}))
+        receipt=json.loads((self.root/"scan-archive-receipt.json").read_text())
+        receipt["scan_sha256"]=hashlib.sha256((self.root/"scan.json").read_bytes()).hexdigest()
+        self.put("scan-archive-receipt.json",json.dumps(receipt))
+        self.put("governed-pair-identities.txt","api "+self.api+"\nweb "+self.web)
+        self.put("governed-browser.json",json.dumps(dict(forest_governed_live_browser_checks=18,
+            intercepted_api=False,browser_execution_authorized=False,production_authorized=False)))
+        self.put("paired-api/governed-recording.json",json.dumps(dict(browser_recording_verified=True,
+            production_authorized=False,restricted_execution=dict(actual_restricted_executor_login=True,
+                execution_digest_parity=True,execution_rollback_verified=True,restricted_reactivation=True,
+                restricted_execution_denials=31,concurrent_capability_denials=1,observed_executor_lock_waits=1,
+                restricted_transaction_races=1,production_authorized=False,restricted_enrollment=False,
+                restricted_revocation=False))))
+    def check_wolfi(self):
+        return verify(self.root,self.commit,self.api,self.web,"wolfi-node24")
+    def test_wolfi_profile_complete(self):
+        self.wolfi_fixture()
+        result=self.check_wolfi()
+        self.assertEqual(result["frontend_evidence_profile"],"wolfi-node24")
+        self.assertTrue(result["exact_paired_governed_forest_recording_qualified"])
+        self.assertFalse(result["release_authorized"])
+        self.assertIn("paired-browser/full-paired-image-identities.txt",result["artifact_evidence_sha256"])
+    def test_wolfi_rejects_wrong_profile_and_os(self):
+        self.wolfi_fixture()
+        with self.assertRaises(ValueError):self.check()
+        self.put("scan.json",json.dumps({"Results":[{"Class":"os-pkgs","Type":"debian"}]}))
+        with self.assertRaises(ValueError):self.check_wolfi()
+    def test_wolfi_rejects_missing_native_evidence(self):
+        self.wolfi_fixture()
+        (self.root/"paired-api/native-mqtt.txt").unlink()
+        with self.assertRaises(ValueError):self.check_wolfi()
+    def test_wolfi_rejects_browser_execution_authority(self):
+        self.wolfi_fixture()
+        p=self.root/"governed-browser.json"
+        v=json.loads(p.read_text())
+        v["browser_execution_authorized"]=True
+        self.put("governed-browser.json",json.dumps(v))
+        with self.assertRaises(ValueError):self.check_wolfi()
+    def test_wolfi_rejects_runtime_or_pair_substitution(self):
+        self.wolfi_fixture()
+        for name,change in (
+            ("runtime.json",{"node":"v22.23.5"}),
+            ("paired-api/governed-recording.json",{"production_authorized":True}),
+        ):
+            with self.subTest(name=name):
+                p=self.root/name
+                original=p.read_text()
+                self.put(name,json.dumps({**json.loads(original),**change}))
+                with self.assertRaises(ValueError):self.check_wolfi()
+                self.put(name,original)
+        self.put("governed-pair-identities.txt","api "+self.web+"\nweb "+self.api)
+        with self.assertRaises(ValueError):self.check_wolfi()
     def test_complete(self):
         report=self.check()
         self.assertFalse(report["release_authorized"])
