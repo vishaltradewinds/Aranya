@@ -13,16 +13,57 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
-def verify(root, commit, api, web):
+def verify(root, commit, api, web, profile="debian-openssl"):
     root = Path(root)
     require(SHA.fullmatch(commit) and ID.fullmatch(api) and ID.fullmatch(web) and api != web,
             "Invalid source or image identity")
+    require(profile in ("debian-openssl","wolfi-node24"), "Unknown evidence profile")
+    wolfi = profile == "wolfi-node24"
+    # Resolve explicit evidence paths, never copy or relabel Wolfi as Debian.
+    def location(name):
+        if not wolfi:
+            return root / name
+        web_paths = {
+            "paired-web/web-openssl-image.txt": "image.txt",
+            "paired-web/web-openssl-audit.json": "scan.json",
+            "paired-web/web-openssl-sbom.cdx.json": "sbom.cdx.json",
+            "paired-web/web-scan-archive-receipt.json": "scan-archive-receipt.json",
+            "paired-web/web-openssl-browser.txt": "paired-browser/web-wolfi-node24-browser.txt",
+            "paired-web/web-openssl-browser-image.txt": "paired-browser/web-wolfi-node24-browser-image.txt",
+        }
+        if name in web_paths:
+            return root / web_paths[name]
+        if name.startswith("paired-web/"):
+            return root / "paired-browser" / name.removeprefix("paired-web/")
+        return root / "paired-api" / name
     def read(name):
-        p = root / name
+        p = location(name)
         require(p.is_file() and not p.is_symlink() and p.stat().st_size > 0, "Missing evidence: "+name)
         return p.read_text()
     def document(name):
         return json.loads(read(name))
+    if wolfi:
+        # Retain the same API source, scan, native and MQTT requirements.
+        require((root/"source-commit.txt").read_text().strip()==commit,"Web source commit mismatch")
+        require((root/"base.txt").read_text().strip()==read("base.txt").strip(),"Pair base mismatch")
+        runtime=json.loads((root/"runtime.json").read_text())
+        require(runtime.get("node")=="v24.22.3" and runtime.get("uid")==runtime.get("gid")==65532
+                and runtime.get("diagnostic_runtime_deviation") is True
+                and runtime.get("production_authorized") is False,"Unexpected frontend runtime")
+        require((root/"governed-pair-identities.txt").read_text().split()==["api",api,"web",web],"Governed pair mismatch")
+        browser=json.loads((root/"governed-browser.json").read_text())
+        require(type(browser.get("forest_governed_live_browser_checks")) is int
+                and browser["forest_governed_live_browser_checks"]>=18
+                and all(browser.get(k) is False for k in ("intercepted_api","browser_execution_authorized","production_authorized")),
+                "Unsafe governed browser evidence")
+        recording=json.loads((root/"paired-api/governed-recording.json").read_text())
+        execution=recording.get("restricted_execution",{})
+        require(recording.get("browser_recording_verified") is True and recording.get("production_authorized") is False
+                and all(execution.get(k) is True for k in ("actual_restricted_executor_login","execution_digest_parity","execution_rollback_verified","restricted_reactivation"))
+                and type(execution.get("restricted_execution_denials")) is int and execution["restricted_execution_denials"]>=31
+                and all(type(execution.get(k)) is int and execution[k]>=1 for k in ("concurrent_capability_denials","observed_executor_lock_waits","restricted_transaction_races"))
+                and all(execution.get(k) is False for k in ("production_authorized","restricted_enrollment","restricted_revocation")),
+                "Incomplete restricted recording evidence")
     require(read("source-commit.txt").strip() == commit, "Source commit mismatch")
     require(re.fullmatch(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",read("base.txt").strip()),"Unpinned base")
     require(read("image.txt").split() == [api,"10001:10001"],"API identity mismatch")
@@ -32,7 +73,7 @@ def verify(root, commit, api, web):
     require(read("paired-web/web-openssl-browser-image.txt").strip()==web,"Browser image mismatch")
     for name in ("paired-web/paired-image-identities.txt","paired-web/full-paired-image-identities.txt","paired-web/full-grant-paired-image-identities.txt","paired-web/full-identity-paired-image-identities.txt","paired-web/full-commercial-paired-image-identities.txt"):
         require(read(name).split()==["api",api,"web",web],"Paired image mismatch: "+name)
-    for name,os_type,image in (("scan.json","wolfi",api),("paired-web/web-openssl-audit.json","debian",web)):
+    for name,os_type,image in (("scan.json","wolfi",api),("paired-web/web-openssl-audit.json","wolfi" if wolfi else "debian",web)):
         scan=document(name)
         results=scan.get("Results",[])
         require(any(r.get("Class")=="os-pkgs" and r.get("Type")==os_type for r in results),"Missing OS scan: "+name)
@@ -47,8 +88,8 @@ def verify(root, commit, api, web):
              "paired-web/web-openssl-sbom.cdx.json",web)):
         receipt=document(receipt_name)
         expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,image_id=image,
-            scanner=SCANNER,scan_sha256=hashlib.sha256((root/scan_name).read_bytes()).hexdigest(),
-            sbom_sha256=hashlib.sha256((root/sbom_name).read_bytes()).hexdigest(),
+            scanner=SCANNER,scan_sha256=hashlib.sha256(location(scan_name).read_bytes()).hexdigest(),
+            sbom_sha256=hashlib.sha256(location(sbom_name).read_bytes()).hexdigest(),
             archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
         require(isinstance(receipt,dict) and set(receipt)==set(expected)|{"archive_sha256"}
                 and isinstance(receipt["archive_sha256"],str) and re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
@@ -163,7 +204,7 @@ def verify(root, commit, api, web):
         if p.is_file() and p.name not in ("SHA256SUMS","candidate-manifest.json"):
             require(not p.is_symlink(),"Symlink evidence")
             hashes[p.relative_to(root).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
-    return {"schema":"aranya.runtime-candidate-evidence.v1","source_commit":commit,
+    result = {"schema":"aranya.runtime-candidate-evidence.v1","source_commit":commit,
             "api_image_id":api,"web_image_id":web,"artifact_evidence_sha256":hashes,
             "qualification_scope":"synthetic_targeted_and_paired",
             "same_archive_scan_and_sbom_qualified":True,
@@ -177,10 +218,13 @@ def verify(root, commit, api, web):
             "external_mqtt_harness":True,"separate_testclient_fixture":True,
             "production_authorized":False,"release_authorized":False,
             "default_runtime_security_gate_replaced":False}
+    if wolfi:
+        result.update(frontend_evidence_profile=profile,exact_paired_governed_forest_recording_qualified=True)
+    return result
 
 if __name__=="__main__":
-    if len(sys.argv)!=5:
-        raise SystemExit("Expected evidence root, commit, API ID and web ID")
+    if len(sys.argv) not in (5,6):
+        raise SystemExit("Expected evidence root, commit, API ID, web ID and optional profile")
     root=Path(sys.argv[1])
     result=verify(root,*sys.argv[2:])
     (root/"candidate-manifest.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
