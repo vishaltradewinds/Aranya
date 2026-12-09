@@ -506,7 +506,7 @@ jobs:
     # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
     # Both require exact signed packages; no fallback or scanner exception.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -606,6 +606,119 @@ jobs:
           test "$user" = 65532:65532
           test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$image"
           python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$image" "$scanner" "$(git rev-parse HEAD)" wolfi-web/scan.json wolfi-web/sbom.cdx.json wolfi-web/scan-archive-receipt.json
+      - name: Build and strictly scan paired Wolfi API
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wolfi-web/paired-api
+          base=$(cat wolfi-web/base.txt)
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
+          docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
+          read -r api user < wolfi-web/paired-api/image.txt
+          test "$user" = 10001:10001
+          docker run --rm --network none --entrypoint python "$api" -c 'import os,sys,importlib.util,psycopg; assert sys.version_info[:2]==(3,11) and (os.getuid(),os.getgid())==(10001,10001); assert psycopg.pq.__impl__=="binary"; assert all(importlib.util.find_spec(n) is None for n in ("pip","setuptools","wheel","httpx")); import app.forest_identity_browser_lab'
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          archive="$RUNNER_TEMP/aranya-paired-api.tar"
+          docker save aranya-api-wolfi-diagnostic -o "$archive"
+          archive_sha=$(sha256sum "$archive" | cut -d ' ' -f1)
+          scan=0
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-web-cache:/root/.cache/trivy" "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > wolfi-web/paired-api/scan.json || scan=$?
+          docker run --rm -v "$archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-wolfi-web-cache:/root/.cache/trivy" "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > wolfi-web/paired-api/sbom.cdx.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          scan=json.loads(Path("wolfi-web/paired-api/scan.json").read_text())
+          assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in scan["Results"])
+          rows=[v for r in scan["Results"] for v in r.get("Vulnerabilities") or []]
+          print("PAIRED_WOLFI_API_SCAN "+json.dumps(dict(findings=len(rows),production_authorized=False)))
+          assert not rows
+          PY
+          test "$scan" = 0
+          python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$api" "$scanner" "$(git rev-parse HEAD)" wolfi-web/paired-api/scan.json wolfi-web/paired-api/sbom.cdx.json wolfi-web/paired-api/scan-archive-receipt.json
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
+      - name: Exact scanned pair live governed forest recording acceptance
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r api api_user < wolfi-web/paired-api/image.txt
+          read -r web web_user < wolfi-web/image.txt
+          test "$api_user" = 10001:10001
+          test "$web_user" = 65532:65532
+          test -s wolfi-web/scan-archive-receipt.json
+          test -s wolfi-web/paired-api/scan-archive-receipt.json
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$web"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          export COMPOSE_PROJECT_NAME=aranya-ci-lab
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-paired-governed.XXXXXX")
+          compose=(docker compose -f compose.lab.yml -f "$work/override.yml")
+          web_cid=''
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            docker rm -f aranya-forest-identity-browser >/dev/null 2>&1 || true
+            if [ -n "$web_cid" ]; then docker rm -f "$web_cid" >/dev/null 2>&1 || rc=1; fi
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          python3 -m venv "$work/browser"
+          "$work/browser/bin/python" -m pip install playwright==1.51.0
+          "$work/browser/bin/python" -m playwright install --with-deps chromium
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" run --rm --no-deps migrate
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = 0033_forest_identity_consent
+          "${compose[@]}" run --rm --no-deps api python -m app.forest_identity_schema_probe | tee wolfi-web/paired-api/forest-schema.json
+          web_cid=$(docker run -d --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:3000:3000 "$web")
+          test "$(docker inspect --format '{{.Image}}' "$web_cid")" = "$web"
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/forest -o /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/forest -o /dev/null
+          "${compose[@]}" run -d --no-deps --service-ports --name aranya-forest-identity-browser api python -m app.forest_identity_browser_lab --governed
+          test "$(docker inspect --format '{{.Image}}' aranya-forest-identity-browser)" = "$api"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' aranya-forest-identity-browser)" = true
+          for i in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-forest-identity-browser)" = true
+            if curl -fsS http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health/ready >/dev/null
+          "$work/browser/bin/python" frontend/tests/forest_identity_governed_live_browser.py | tee wolfi-web/governed-browser.json
+          test "$(timeout 30 docker wait aranya-forest-identity-browser)" = 0
+          docker logs aranya-forest-identity-browser | grep -F '"browser_recording_verified": true' | tee wolfi-web/paired-api/governed-recording.json
+          test "$(docker inspect --format '{{.Image}}' aranya-forest-identity-browser)" = "$api"
+          test "$(docker inspect --format '{{.Image}}' "$web_cid")" = "$web"
+          printf 'api %s\nweb %s\n' "$api" "$web" > wolfi-web/governed-pair-identities.txt
+          echo 'EXACT_SCANNED_WOLFI_GOVERNED_PAIR_PASSED (synthetic only; not release authorized)'
       - name: Retain diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
