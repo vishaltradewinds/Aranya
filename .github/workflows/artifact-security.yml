@@ -1,0 +1,23 @@
+# Dispatch registration only. This default-branch stub never qualifies or deploys.
+# Select cto/forest-conservation-reconciliation in Run workflow to execute
+# that branch's independently reviewed synthetic qualification implementation.
+name: ARANYA artifact dependency qualification
+on:
+  workflow_dispatch:
+    inputs:
+      retain_qualified_images:
+        description: 'Retain lab-only qualified container archives for 7 days (uses artifact storage)'
+        type: boolean
+        required: false
+        default: false
+permissions: {}
+jobs:
+  registration-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Reject execution of the registration stub
+        shell: bash
+        run: |
+          echo 'Registration stub only. Select the reviewed engineering branch for synthetic qualification.' >&2
+          exit 1
