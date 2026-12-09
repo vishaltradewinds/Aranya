@@ -13,11 +13,59 @@ echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
 echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
 api_image=aranya-api-qualification
 api_expected=''
+# Keep the original Debian contract as default. A Wolfi profile uses
+# its own retained scan and receipt paths, never relabelled Debian evidence.
+web_profile="${ARANYA_WEB_PROFILE:-debian-openssl}"
+api_receipt_dir=wolfi-qualification
+web_image=aranya-web-openssl-diagnostic
+web_identity_file=qualification/web-openssl-image.txt
+web_browser_prefix=qualification/web-openssl
+case "$web_profile" in
+    debian-openssl) ;;
+    wolfi-node24)
+        test "${GITHUB_ACTIONS:-false}" = true
+        case "${ARANYA_PAIR_WOLFI:-0}" in 1|2) ;; *) exit 1 ;; esac
+        api_receipt_dir=wolfi-web/paired-api
+        web_image=aranya-web-wolfi-diagnostic
+        web_identity_file=wolfi-web/image.txt
+        web_browser_prefix=qualification/web-wolfi-node24
+        python3 - <<'PY'
+import hashlib,json,re,subprocess
+from pathlib import Path
+commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
+for root,user in ((Path("wolfi-web"),"65532:65532"),(Path("wolfi-web/paired-api"),"10001:10001")):
+    image,actual_user=(root/"image.txt").read_text().split()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}",image) and actual_user==user
+    scan_path=root/"scan.json"
+    sbom_path=root/"sbom.cdx.json"
+    receipt=json.loads((root/"scan-archive-receipt.json").read_text())
+    expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,
+        image_id=image,scanner=scanner,scan_sha256=hashlib.sha256(scan_path.read_bytes()).hexdigest(),
+        sbom_sha256=hashlib.sha256(sbom_path.read_bytes()).hexdigest(),
+        archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+    assert set(receipt)==set(expected)|{"archive_sha256"}
+    assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
+    assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
+    scan=json.loads(scan_path.read_text())
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in scan["Results"])
+    assert not any(r.get("Vulnerabilities") for r in scan["Results"])
+    assert scan.get("Metadata",{}).get("ImageID") in (None,image)
+    sbom=json.loads(sbom_path.read_text())
+    assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
+runtime=json.loads(Path("wolfi-web/runtime.json").read_text())
+assert runtime["node"]=="v24.22.3" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["production_authorized"] is False
+assert runtime["diagnostic_runtime_deviation"] is True
+PY
+        ;;
+    *) echo "Unsupported frontend evidence profile" >&2; exit 1 ;;
+esac
 case "${ARANYA_PAIR_WOLFI:-0}" in
     0) ;;
     1|2)
         test "${GITHUB_ACTIONS:-false}" = true
-        read -r api_expected api_user < wolfi-qualification/image.txt
+        read -r api_expected api_user < "$api_receipt_dir/image.txt"
         test "$api_user" = 10001:10001
         api_image=aranya-api-wolfi-diagnostic
         test "$(docker image inspect --format '{{.Id}}' "$api_image")" = "$api_expected"
@@ -75,9 +123,9 @@ services:
 YAML
 fi
 # Match the ID and user recorded by the completed strict diagnostic scan.
-read -r candidate user < qualification/web-openssl-image.txt
+read -r candidate user < "$web_identity_file"
 test "$user" = 65532:65532
-test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$candidate"
+test "$(docker image inspect --format '{{.Id}}' "$web_image")" = "$candidate"
 test "$(docker image inspect --format '{{.Id}}' "$candidate")" = "$candidate"
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --wait --wait-timeout 120 db
@@ -148,8 +196,8 @@ if [ "${ARANYA_PAIR_WOLFI:-0}" = 2 ]; then
     "$work/browser/bin/python" frontend/tests/gateway_browser.py | tee qualification/full-gateway-browser.txt
     fixture_probe app.gateway_workspace_probe | tee qualification/full-fixture-gateway_workspace_probe.txt
 else
-    "$work/browser/bin/python" frontend/tests/patched_candidate_browser.py | tee qualification/web-openssl-browser.txt
-    printf '%s\n' "$candidate" > qualification/web-openssl-browser-image.txt
+    "$work/browser/bin/python" frontend/tests/patched_candidate_browser.py | tee "$web_browser_prefix-browser.txt"
+    printf '%s\n' "$candidate" > "$web_browser_prefix-browser-image.txt"
 fi
 if [ -n "$api_expected" ]; then
     test "$(docker inspect --format '{{.Image}}' "$api_cid")" = "$api_expected"
@@ -367,6 +415,6 @@ if [ -n "$api_expected" ]; then
         echo 'WOLFI_EXACT_PAIRED_EPOCH_MUTATION_ACCEPTANCE_PASSED (separate orchestration fixture; no release authority)'
     else
         printf 'api %s\nweb %s\n' "$api_expected" "$candidate" > qualification/paired-image-identities.txt
-        echo 'WOLFI_PATCHED_WEB_PAIRED_BROWSER_ACCEPTANCE_PASSED (synthetic; no release authority)'
+        printf 'WOLFI_PAIRED_BROWSER_ACCEPTANCE_PASSED profile=%s (synthetic; no release authority)\n' "$web_profile"
     fi
 fi
