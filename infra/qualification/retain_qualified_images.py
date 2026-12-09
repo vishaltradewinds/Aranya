@@ -62,6 +62,13 @@ def verify_archive(path, image, tag, user):
         return {"image_id":image,"tag":tag,"platform":"linux/amd64","user":user,
                 "layer_count":len(layers),"layer_diff_ids_verified":True,"archive_bytes":path.stat().st_size,"archive_sha256":digest(path)}
 
+def frontend_tag(manifest):
+    profile=manifest.get("frontend_evidence_profile","debian-openssl")
+    tags={"debian-openssl":"aranya-web-openssl-diagnostic:latest",
+          "wolfi-node24":"aranya-web-wolfi-diagnostic:latest"}
+    require(profile in tags,"Unknown frontend custody profile")
+    return tags[profile]
+
 def verified_custody_evidence(root, run_id, run_attempt, checkout_commit):
     """Recompute the entire candidate manifest; never trust a copied summary."""
     root=Path(root)
@@ -70,7 +77,9 @@ def verified_custody_evidence(root, run_id, run_attempt, checkout_commit):
     manifest=json.loads(source.read_text())
     require(manifest.get("source_commit")==checkout_commit,"Checked-out source mismatch")
     # Reject substitutions, missing or additional evidence, and unsafe qualification flags.
-    computed=verify_candidate(root,checkout_commit,manifest["api_image_id"],manifest["web_image_id"])
+    profile=manifest.get("frontend_evidence_profile","debian-openssl")
+    frontend_tag(manifest)
+    computed=verify_candidate(root,checkout_commit,manifest["api_image_id"],manifest["web_image_id"],profile)
     require(manifest==computed,"Candidate evidence no longer reproduces manifest")
     checkout=json.loads((root/"checkout-provenance.json").read_text())
     require(checkout.get("checkout")==checkout_commit and checkout.get("pr_head")==checkout_commit
@@ -94,7 +103,7 @@ def main(root, output):
     rows=[]
     for name,tag,user,key in (
             ("api","aranya-api-wolfi-diagnostic:latest","10001:10001","api_image_id"),
-            ("web","aranya-web-openssl-diagnostic:latest","65532:65532","web_image_id")):
+            ("web",frontend_tag(manifest),"65532:65532","web_image_id")):
         image=manifest[key]
         actual=subprocess.check_output(["docker","image","inspect","--format","{{.Id}}",tag],text=True).strip()
         require(actual==image and ID.fullmatch(image),"Tagged image mismatch")
