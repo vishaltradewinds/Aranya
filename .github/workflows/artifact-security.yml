@@ -506,7 +506,7 @@ jobs:
     # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
     # Both require exact signed packages; no fallback or scanner exception.
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -725,6 +725,32 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$web_cid")" = "$web"
           printf 'api %s\nweb %s\n' "$api" "$web" > wolfi-web/governed-pair-identities.txt
           echo 'EXACT_SCANNED_WOLFI_GOVERNED_PAIR_PASSED (synthetic only; not release authorized)'
+      - name: Prepare independent broad-regression fixtures
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r api user < wolfi-web/paired-api/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
+          docker tag "$api" aranya-api-candidate
+          docker build -t aranya-wolfi-mqtt-client-fixture .
+          fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-client-fixture)
+          test "$fixture" != "$api"
+          read -r web web_user < wolfi-web/image.txt
+          test "$fixture" != "$web"
+          test "$web_user" = 65532:65532
+          test ! -e qualification
+          mkdir -p wolfi-web/paired-browser
+          ln -s "$PWD/wolfi-web/paired-browser" qualification
+          printf 'fixture %s\napi %s\nweb %s\n' "$fixture" "$api" "$web" > qualification/input-identities.txt
+          docker run --rm --entrypoint npm aranya-wolfi-web-source audit --audit-level=high --json > qualification/npm-audit.json
+      - name: Exact Wolfi pair targeted browser regression
+        if: matrix.candidate == 'node24'
+        run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
+      - name: Exact Wolfi pair full departmental and commercial regression
+        if: matrix.candidate == 'node24'
+        run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
       - name: Retain diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
