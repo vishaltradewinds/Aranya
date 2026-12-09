@@ -506,7 +506,7 @@ jobs:
     # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
     # Both require exact signed packages; no fallback or scanner exception.
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -618,6 +618,8 @@ jobs:
           base=$(cat wolfi-web/base.txt)
           docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
+          cp wolfi-web/source-commit.txt wolfi-web/paired-api/source-commit.txt
+          cp wolfi-web/base.txt wolfi-web/paired-api/base.txt
           read -r api user < wolfi-web/paired-api/image.txt
           test "$user" = 10001:10001
           # The authentication module deliberately rejects an absent signing secret.
@@ -646,6 +648,157 @@ jobs:
           test "$scan" = 0
           python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$api" "$scanner" "$(git rev-parse HEAD)" wolfi-web/paired-api/scan.json wolfi-web/paired-api/sbom.cdx.json wolfi-web/paired-api/scan-archive-receipt.json
           test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
+      - name: Exact scanned Wolfi image native PostgreSQL and evidence acceptance
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-web/paired-api/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-native.XXXXXX")
+          # Separate hosted job; reuse the canonical disposable probe namespace.
+          export COMPOSE_PROJECT_NAME=aranya-ci-lab
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" run --rm --no-deps migrate
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+          "${compose[@]}" run --rm --no-deps api python -m app.migration_ownership_probe | tee wolfi-web/paired-api/native-ownership.json
+          "${compose[@]}" run --rm --no-deps api python -m app.forest_identity_schema_probe | tee wolfi-web/paired-api/native-forest-identity-schema.json
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          "${compose[@]}" exec -T api python -m app.lab_demo | tee wolfi-web/paired-api/native-telemetry.json
+          "${compose[@]}" exec -T api python -m app.db_security_probe | tee wolfi-web/paired-api/native-tenant-security.json
+          "${compose[@]}" exec -T api python -m app.evidence_guard_probe | tee wolfi-web/paired-api/native-evidence.json
+          # Existing probes use this exact local alias; no rebuild or registry pull.
+          docker tag "$candidate" aranya-api-candidate
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
+          bash infra/postgres/tls_acceptance.sh | tee wolfi-web/paired-api/native-tls.txt
+          bash infra/qualification/reduced_restricted.sh | tee wolfi-web/paired-api/native-restricted-read.txt
+          "${compose[@]}" exec -T api python -m app.fsi_acceptance | tee wolfi-web/paired-api/native-satellite.json
+          "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-web/paired-api/native-advisory.json
+          "${compose[@]}" exec -T api python -m app.advisory_write_probe | tee wolfi-web/paired-api/native-advisory-write.json
+          "${compose[@]}" exec -T api python -m app.advisory_task_native_probe | tee wolfi-web/paired-api/native-advisory-task.json
+          "${compose[@]}" exec -T api python -m app.incident_native_probe | tee wolfi-web/paired-api/native-incident.txt
+          "${compose[@]}" exec -T api python -m app.lifecycle_read_probe | tee wolfi-web/paired-api/native-lifecycle-read.json
+          test "$(docker image inspect --format '{{.Id}}' "$("${compose[@]}" images -q api)")" = "$candidate"
+          python3 infra/qualification/lifecycle_verifier.py | tee wolfi-web/paired-api/native-verifier.json
+          "${compose[@]}" exec -T db sh -s < infra/postgres/recovery_acceptance.sh | tee wolfi-web/paired-api/native-recovery.txt
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-web/paired-api/native-image.txt
+          echo 'WOLFI_NATIVE_TARGETED_ACCEPTANCE_PASSED (synthetic; no release authority)'
+      - name: Exact scanned Wolfi API with separate TLS MQTT client and broker harness
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r candidate user < wolfi-web/paired-api/image.txt
+          test "$user" = 10001:10001
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$candidate"
+          export ARANYA_LAB_DB_PASSWORD=$(openssl rand -hex 24)
+          export ARANYA_LAB_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_LAB_DB_PASSWORD"
+          echo "::add-mask::$ARANYA_LAB_JWT_SECRET"
+          export COMPOSE_PROJECT_NAME=aranya-wolfi-mqtt-ci
+          work=$(mktemp -d "$RUNNER_TEMP/aranya-wolfi-mqtt.XXXXXX")
+          compose=(docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.lab.yml -f "$work/override.yml")
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || rc=1
+            rm -rf "$work"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$work/override.yml" <<'YAML'
+          services:
+            api:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+            migrate:
+              image: aranya-api-wolfi-diagnostic
+              pull_policy: never
+              read_only: true
+              tmpfs:
+                - /tmp:rw,nosuid,nodev,size=64m
+              cap_drop: [ALL]
+              security_opt: [no-new-privileges:true]
+          YAML
+          # Test-only client/broker image, never the API server or a release candidate.
+          # Reuse the existing locked Debian build and MQTT acceptance dependencies.
+          docker build -t aranya-wolfi-mqtt-client-fixture .
+          docker build -t aranya-wolfi-mqtt-broker-fixture -f - . <<'DOCKERFILE'
+          FROM aranya-wolfi-mqtt-client-fixture
+          USER 0
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 120 db
+          "${compose[@]}" run --rm --no-deps migrate
+          "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 api
+          cid=$("${compose[@]}" ps -q api)
+          test -n "$cid"
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          echo "::add-mask::$DATABASE_URL"
+          # The harness shares only the disposable network namespace so existing
+          # loopback MQTT and HTTP tests can be reused without modifying the API image.
+          # No mounted API filesystem, daemon socket or production credentials.
+          docker run --rm --network "container:$cid" --user 0 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python aranya-wolfi-mqtt-broker-fixture -m app.lab_demo --mqtt \
+            | tee wolfi-web/paired-api/native-mqtt.txt
+          grep -Fq 'Native TLS MQTT authentication and write ACL probes: 4/4 passed' wolfi-web/paired-api/native-mqtt.txt
+          test "$("${compose[@]}" exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+          test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
+          printf '%s\n' "$candidate" > wolfi-web/paired-api/native-mqtt-image.txt
+          echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
       - name: Exact scanned pair live governed forest recording acceptance
         if: matrix.candidate == 'node24'
         shell: bash
@@ -737,7 +890,7 @@ jobs:
           test "$user" = 10001:10001
           test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
           docker tag "$api" aranya-api-candidate
-          docker build -t aranya-wolfi-mqtt-client-fixture .
+          # Reuse the separate fixture built during the native MQTT qualification.
           fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-client-fixture)
           test "$fixture" != "$api"
           read -r web web_user < wolfi-web/image.txt
@@ -754,6 +907,18 @@ jobs:
       - name: Exact Wolfi pair full departmental and commercial regression
         if: matrix.candidate == 'node24'
         run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+      - name: Verify complete Wolfi evidence without release authorization
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r api api_user < wolfi-web/paired-api/image.txt
+          read -r web web_user < wolfi-web/image.txt
+          test "$api_user" = 10001:10001
+          test "$web_user" = 65532:65532
+          test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
+          test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$web"
+          python3 infra/qualification/release_candidate_evidence.py wolfi-web "$(git rev-parse HEAD)" "$api" "$web" wolfi-node24
       - name: Retain diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
