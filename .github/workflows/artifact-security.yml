@@ -617,7 +617,13 @@ jobs:
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
           read -r api user < wolfi-web/paired-api/image.txt
           test "$user" = 10001:10001
-          docker run --rm --network none --entrypoint python "$api" -c 'import os,sys,importlib.util,psycopg; assert sys.version_info[:2]==(3,11) and (os.getuid(),os.getgid())==(10001,10001); assert psycopg.pq.__impl__=="binary"; assert all(importlib.util.find_spec(n) is None for n in ("pip","setuptools","wheel","httpx")); import app.forest_identity_browser_lab'
+          # The authentication module deliberately rejects an absent signing secret.
+          # Supply an ephemeral lab-only value, not production credentials.
+          ARANYA_JWT_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$ARANYA_JWT_SECRET"
+          export ARANYA_JWT_SECRET
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges -e ARANYA_JWT_SECRET -e ARANYA_ENV=test -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=false -e ARANYA_ALLOW_CREATE_ALL=false -e DATABASE_URL=sqlite:////tmp/aranya-import-only.db --entrypoint python "$api" -c 'import os,sys,importlib.util,psycopg; assert sys.version_info[:2]==(3,11) and (os.getuid(),os.getgid())==(10001,10001); assert psycopg.pq.__impl__=="binary"; assert all(importlib.util.find_spec(n) is None for n in ("pip","setuptools","wheel","httpx")); import app.forest_identity_browser_lab'
+          unset ARANYA_JWT_SECRET
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           archive="$RUNNER_TEMP/aranya-paired-api.tar"
           docker save aranya-api-wolfi-diagnostic -o "$archive"
