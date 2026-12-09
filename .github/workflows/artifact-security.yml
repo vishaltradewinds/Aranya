@@ -907,6 +907,36 @@ jobs:
       - name: Exact Wolfi pair full departmental and commercial regression
         if: matrix.candidate == 'node24'
         run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+      - name: Record checkout provenance and packaging boundaries
+        if: matrix.candidate == 'node24'
+        env:
+          ARANYA_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          ARANYA_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          def git(*args):
+              return subprocess.check_output(["git",*args],text=True).strip()
+          root=Path("wolfi-web")
+          checkout=git("rev-parse","HEAD")
+          assert (root/"source-commit.txt").read_text().strip()==checkout
+          # Read literal commit headers even on a depth-one checkout.
+          parents=[line.split()[1] for line in git("cat-file","-p","HEAD").split("\n\n",1)[0].splitlines() if line.startswith("parent ")]
+          head=os.environ["ARANYA_PR_HEAD"]
+          base=os.environ["ARANYA_PR_BASE"]
+          if os.environ["GITHUB_EVENT_NAME"]=="pull_request":
+              assert parents==[base,head], "Unexpected PR checkout parents"
+          else:
+              assert checkout==head, "Unexpected dispatch checkout"
+          report=dict(checkout=checkout,tree=git("rev-parse","HEAD^{tree}"),parents=parents,
+                      pr_head=head,pr_base=base,event=os.environ["GITHUB_EVENT_NAME"],
+                      run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                      platform="linux/amd64",lab_only=True,
+                      frontend_api_url="http://127.0.0.1:8000",frontend_credential_lab=True,
+                      byte_reproducibility_claimed=False,production_authorized=False)
+          (root/"checkout-provenance.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+          PY
       - name: Verify complete Wolfi evidence without release authorization
         if: matrix.candidate == 'node24'
         shell: bash
@@ -919,6 +949,35 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
           test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$web"
           python3 infra/qualification/release_candidate_evidence.py wolfi-web "$(git rev-parse HEAD)" "$api" "$web" wolfi-node24
+      - name: Package qualified Wolfi lab images for explicitly requested custody
+        if: matrix.candidate == 'node24' && github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+        run: |
+          set -euo pipefail
+          mkdir -p qualified-wolfi-lab-images
+          python3 infra/qualification/retain_qualified_images.py wolfi-web qualified-wolfi-lab-images
+      - name: Upload qualified Wolfi lab image custody bundle
+        if: matrix.candidate == 'node24' && github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-qualified-wolfi-lab-images
+          path: qualified-wolfi-lab-images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Bind retained Wolfi evidence
+        if: matrix.candidate == 'node24' && success()
+        run: |
+          cd wolfi-web
+          find . -type f ! -path ./SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload qualified Wolfi evidence for independent restoration
+        if: matrix.candidate == 'node24' && github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-qualified-wolfi-lab-evidence
+          path: wolfi-web/
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -1336,5 +1395,34 @@ jobs:
         with:
           name: aranya-clean-lab-image-restoration
           path: clean-load-evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+  clean-wolfi-lab-image-restoration:
+    needs: wolfi-web-qualification
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aranya-qualified-wolfi-lab-images
+          path: qualified-wolfi-lab-images
+      - uses: actions/download-artifact@v4
+        with:
+          name: aranya-qualified-wolfi-lab-evidence
+          path: wolfi-web
+      - name: Revalidate evidence and restore exact Wolfi pair on clean runner
+        run: |
+          set -euo pipefail
+          (cd qualified-wolfi-lab-images && sha256sum -c SHA256SUMS)
+          (cd wolfi-web && sha256sum -c SHA256SUMS)
+          mkdir -p clean-wolfi-load-evidence
+          python3 infra/qualification/restore_qualified_images.py qualified-wolfi-lab-images wolfi-web | tee clean-wolfi-load-evidence/restoration.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aranya-clean-wolfi-lab-image-restoration
+          path: clean-wolfi-load-evidence/
           if-no-files-found: error
           retention-days: 7
