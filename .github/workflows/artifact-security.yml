@@ -503,10 +503,27 @@ jobs:
   wolfi-web-qualification:
     # Independent minimal OS diagnostic; no Debian overlay, pairing or promotion.
     # 22.23.2-r1 rejected by strict scan (three HIGH findings).
-    # Require 22.23.5-r0 from the signed package repository before application build.
-    # Package availability is not assumed; no fallback or scanner exception.
+    # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
+    # Both require exact signed packages; no fallback or scanner exception.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: node22
+            package: nodejs-22
+            package_version: 22.23.5-r0
+            node_version: v22.23.5
+          - candidate: node24
+            package: nodejs-24
+            package_version: 24.22.3-r2
+            node_version: v24.22.3
+    env:
+      NODE_PACKAGE: ${{ matrix.package }}
+      NODE_PACKAGE_VERSION: ${{ matrix.package_version }}
+      NODE_VERSION: ${{ matrix.node_version }}
+      NODE_CANDIDATE: ${{ matrix.candidate }}
     steps:
       - uses: actions/checkout@v4
       - name: Build minimal Wolfi frontend candidate
@@ -519,17 +536,20 @@ jobs:
           docker pull --platform linux/amd64 "$base"
           printf '%s\n' "$base" > wolfi-web/base.txt
           # Fail before the expensive app build if the exact signed package is absent.
-          docker run --rm --platform linux/amd64 --entrypoint sh "$base" -ec 'apk update; apk policy nodejs-22; apk add --simulate nodejs-22=22.23.5-r0 ca-certificates' 2>&1 | tee wolfi-web/package-availability.txt
+          docker run --rm --platform linux/amd64 --entrypoint sh "$base" -ec 'apk update; apk policy "$1"; apk add --simulate "$1=$2" ca-certificates' sh "$NODE_PACKAGE" "$NODE_PACKAGE_VERSION" 2>&1 | tee wolfi-web/package-availability.txt
           docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target build -t aranya-wolfi-web-source frontend
-          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-web-wolfi-diagnostic -f - . <<'DOCKERFILE'
+          docker build --platform linux/amd64 --build-arg BASE="$base" --build-arg NODE_PACKAGE="$NODE_PACKAGE" --build-arg NODE_PACKAGE_VERSION="$NODE_PACKAGE_VERSION" --build-arg NODE_VERSION="$NODE_VERSION" -t aranya-web-wolfi-diagnostic -f - . <<'DOCKERFILE'
           ARG BASE
           FROM aranya-wolfi-web-source AS source
           FROM $BASE
+          ARG NODE_PACKAGE
+          ARG NODE_PACKAGE_VERSION
+          ARG NODE_VERSION
           USER root
           RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
-              apk add --no-cache nodejs-22=22.23.5-r0 ca-certificates; \
-              apk info -e glibc; apk info -v | tee /tmp/aranya-installed-packages.txt; grep -Fx nodejs-22-22.23.5-r0 /tmp/aranya-installed-packages.txt; rm /tmp/aranya-installed-packages.txt; \
-              test "$(node --version)" = v22.23.5; \
+              apk add --no-cache "$NODE_PACKAGE=$NODE_PACKAGE_VERSION" ca-certificates; \
+              apk info -e glibc; apk info -v | tee /tmp/aranya-installed-packages.txt; grep -Fx "$NODE_PACKAGE-$NODE_PACKAGE_VERSION" /tmp/aranya-installed-packages.txt; rm /tmp/aranya-installed-packages.txt; \
+              test "$(node --version)" = "$NODE_VERSION"; \
               ! command -v npm; ! command -v npx
           WORKDIR /app
           ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
@@ -546,7 +566,7 @@ jobs:
           done
           cmp wolfi-web/aranya-wolfi-web-source-modules.sha256 wolfi-web/aranya-web-wolfi-diagnostic-modules.sha256
           docker run --rm --network none --entrypoint cat aranya-web-wolfi-diagnostic /app/package-lock.json | cmp frontend/package-lock.json -
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!=="v22.23.5"||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),reference_node_version:"22.23.5",diagnostic_patch_deviation:false,production_authorized:false}))' > wolfi-web/runtime.json
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.getuid()!==65532||process.getgid()!==65532||process.version!==process.argv[1]||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),reference_node_version:"22.23.5",diagnostic_runtime_deviation:process.version!=="v22.23.5",production_authorized:false}))' "$NODE_VERSION" > wolfi-web/runtime.json
           cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-diagnostic)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
@@ -590,7 +610,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aranya-wolfi-web-diagnostic
+          name: aranya-wolfi-web-${{ matrix.candidate }}-diagnostic
           path: wolfi-web/
           retention-days: 7
           if-no-files-found: error
