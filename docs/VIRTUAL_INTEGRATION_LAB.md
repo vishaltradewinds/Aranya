@@ -1,0 +1,11 @@
+# ARANYA virtual integration laboratory — first acceptance
+
+Status: synthetic device-to-observation software slice, draft PR #2. Zero new procurement, no paid services, no deployment.
+
+The deterministic virtual lab supplies three simulated device classes (camera, gas sensor, weather station), five synthetic frames, and a translation contract to the existing authorized observation endpoint. Normal and weather frames produce no fire observation. Three injected smoke/heat signals produce three observation-only receipts; replay produces identical receipts without duplicate rows. No physical measurement, camera stream, model inference, or scientific risk assessment occurs. Device labels are fixture provenance in the note, not authenticated device identities.
+
+Executed in the isolated backend subset matching the existing observation module, migration and test blob hashes: `ARANYA_JWT_SECRET=<synthetic test key> PYTHONPATH=. pytest -q --disable-warnings tests`. Result: 100 passed in 1.41 seconds (13 new plus 87 previous). Exact new app/virtual_lab.py and tests/test_virtual_lab.py blobs match tested files. Tests exercise the existing FastAPI router, current scoped actor authority, disposable SQLite migrations and stored records; reject conflicts, wrong scope, revoked grants, disabled simulation and invalid fixture inputs. No live endpoints, official data, or production accounts involved.
+
+The test client is in-process HTTP/ASGI. MQTT broker and client unavailable in local test environment; no real network, device authentication, PostgreSQL/PostGIS execution, RLS, full application build, UI, candidate/incident workflow, agent integration or operational acceptance in this batch. Direct Git clone blocked by DNS; reconstructed subset and exact new file hashes checked. This is not full hardware/software acceptance.
+
+Next: actual local MQTT broker and bounded adapter acceptance when free tooling is available; device identity/registry, signed telemetry and replay controls; candidate review under separate authority; command centre integration, complete migration and native PostgreSQL acceptance. Remain simulation-only until independent operational qualification. Production HOLD.

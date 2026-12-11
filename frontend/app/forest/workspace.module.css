@@ -1,0 +1,23 @@
+.shell { min-height: 100vh; background: #f3f7f5; color: #18352b; padding: 24px; font-family: system-ui, sans-serif; }
+.header { max-width: 1120px; margin: 0 auto 20px; padding: 24px; border-radius: 16px; background: #153a30; color: #fff; }
+.header h1 { margin: 6px 0; font-size: clamp(24px, 4vw, 38px); }
+.eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .12em; }
+.panel { max-width: 1120px; margin: 0 auto 16px; padding: 20px; border: 1px solid #c8d9d0; border-radius: 12px; background: white; }
+.panel h2 { margin: 0 0 12px; font-size: 20px; }
+.panel p { margin: 8px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.panel label { display: grid; gap: 6px; margin: 12px 0; font-weight: 600; }
+.panel input, .panel textarea, .panel select { font: inherit; width: 100%; box-sizing: border-box; border: 1px solid #7a9485; padding: 10px; border-radius: 6px; background: white; color: #18352b; }
+.panel button { min-height: 44px; padding: 10px 14px; background: #195746; color: white; border: 1px solid #195746; border-radius: 6px; font: inherit; cursor: pointer; }
+.panel button:disabled { background: #e6ece8; color: #4d665a; border-color: #bdcec4; cursor: default; }
+.panel :focus-visible { outline: 3px solid #b16b00; outline-offset: 2px; }
+.grid { max-width: 1162px; margin: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+.grid .panel { width: auto; margin: 0; min-width: 0; }
+.record { border-top: 1px solid #d7e2dc; margin-top: 12px; padding-top: 12px; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.messages { max-width: 1120px; margin: 16px auto; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .shell { padding: 12px; } .grid { grid-template-columns: 1fr; } .header, .panel { padding: 16px; } }
+
+.readinessSources { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.readinessSources .record { margin:0; min-width:0; }
+.readinessSources h3 { font-size:16px; margin:0; }
+@media(max-width:600px) { .readinessSources { grid-template-columns:1fr; } }

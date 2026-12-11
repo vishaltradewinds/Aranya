@@ -1,5 +1,7 @@
 # ARANYA N2N and Real-Work Journeys
 
+Scope: nature-based economy and specifically authorized inter-domain exchanges under [canonical architecture v2.0](ARCHITECTURE.md). This commercial journey is not the Forest Department's statutory workflow; settlement is never a universal outcome and network matching grants no access to departmental records.
+
 ## Purpose
 
 This document defines the first implementation contract for the reconciled ARANYA experience.

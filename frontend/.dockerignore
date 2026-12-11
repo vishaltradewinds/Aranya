@@ -1,0 +1,16 @@
+**
+!Dockerfile.lab
+!package.json
+!package-lock.json
+!app/
+!app/**
+!public/
+!public/**
+!tsconfig.json
+!next.config.mjs
+!scripts/
+!scripts/build-profile.mjs
+!scripts/check-build-profile.mjs
+**/.env*
+**/*.pem
+**/*.key

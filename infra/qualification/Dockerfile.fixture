@@ -1,0 +1,10 @@
+# Disposable qualification tools only; never select as the API or release image.
+# The caller explicitly builds the legacy base tag from the same checkout.
+FROM aranya-wolfi-mqtt-client-fixture AS mqtt
+USER 0
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
+
+FROM aranya-wolfi-mqtt-client-fixture AS testclient
+USER 0
+RUN python -m pip install --no-cache-dir httpx==0.28.1
+USER 10001:10001

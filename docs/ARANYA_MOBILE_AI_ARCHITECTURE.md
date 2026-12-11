@@ -1,5 +1,7 @@
 # ARANYA Mobile-First AI Architecture
 
+Scope update (5 December 2026): the Ollama/Gemma configuration below is a historic economy reference profile, not a mandatory default for the departmental domain. [Canonical architecture](ARCHITECTURE.md) requires separate domain policies and deterministic departmental evidence/task controls; optional model inference remains disabled by default in the departmental API. Real model, voice, offline and authorization qualification remain open.
+
 ## Decision
 
 ARANYA must work for stakeholders using ordinary mobile phones. The stakeholder device must **not** be required to run an LLM.

@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -14,7 +16,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[test]"
+      - name: Install qualified runtime and isolated test dependencies
+        run: |
+          test "$(uname -m)" = x86_64
+          python -m venv "$RUNNER_TEMP/aranya-ci-python"
+          echo "$RUNNER_TEMP/aranya-ci-python/bin" >> "$GITHUB_PATH"
+          py="$RUNNER_TEMP/aranya-ci-python/bin/python"
+          "$py" -m pip install --require-hashes --only-binary=:all: --no-deps --force-reinstall -r requirements-qualified-linux-x86_64.txt
+          "$py" -m pip install --no-index --no-build-isolation --no-deps -e .
+          # Test-only dependencies are version-pinned, not part of the release image.
+          "$py" -m pip install --only-binary=:all: --no-deps \
+            pytest==8.4.2 httpx==0.29.0 httpcore==1.0.9 certifi==2026.11.20 \
+            iniconfig==2.3.1 pluggy==1.7.0 pygments==2.21.0
+          "$py" -m pip check
+      - name: Validate all workflow YAML and run-step scalar types
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          workflows = sorted(Path("../.github/workflows").glob("*.yml")) + sorted(Path("../.github/workflows").glob("*.yaml"))
+          assert workflows, "No workflows found"
+          for path in workflows:
+              workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+              assert isinstance(workflow, dict) and "on" in workflow and isinstance(workflow.get("jobs"), dict), path.name
+              for job in workflow["jobs"].values():
+                  for step in job.get("steps", []):
+                      if "run" in step:
+                          assert isinstance(step["run"], str) and step["run"].strip(), path.name
+          print(f"Parsed {len(workflows)} workflow definitions")
+          PY
+      - name: Verify runtime candidate evidence contract
+        working-directory: .
+        run: python -m unittest discover -s infra/qualification -p test_release_candidate_evidence.py -v
+      - name: Verify separated qualification fixture contract
+        working-directory: .
+        run: python -m unittest discover -s infra/qualification -p test_fixture_contract.py -v
+      - name: Verify lab archive custody contract
+        working-directory: .
+        run: python -m unittest discover -s infra/qualification -p test_retain_qualified_images.py -v
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest
@@ -25,8 +64,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/package.json
-      - run: npm install
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run test:build-profile
+      - name: Adversarial encrypted draft contract
+        run: node --experimental-strip-types --test tests/draft-backup.test.mjs
       - run: npm run build
+        env:
+          ARANYA_WEB_PROFILE: lab

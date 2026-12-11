@@ -1,5 +1,7 @@
 # ARANYA Stakeholder Universe and Network Matrix
 
+Scope: ecosystem stakeholder discovery, governed by [canonical architecture](ARCHITECTURE.md). Departmental roles and permissions must follow the separate [departmental boundary](FOREST_DEPARTMENT_PRODUCT_BOUNDARY.md); this matrix is not a universal identity or access policy.
+
 ## Purpose
 
 This is the first **stakeholder identification contract** for ARANYA.

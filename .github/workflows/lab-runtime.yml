@@ -1,0 +1,396 @@
+name: ARANYA isolated runtime acceptance
+on:
+  # Always qualify the exact PR head; path filtering can omit large PR diffs.
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: aranya-ci-lab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable lab secrets
+        shell: bash
+        run: |
+          db_secret=$(openssl rand -hex 24)
+          jwt_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$db_secret"
+          echo "::add-mask::$jwt_secret"
+          printf 'ARANYA_LAB_DB_PASSWORD=%s\nARANYA_LAB_JWT_SECRET=%s\n' "$db_secret" "$jwt_secret" >> "$GITHUB_ENV"
+      - name: Validate and build isolated stack
+        run: |
+          docker compose -f compose.lab.yml config --quiet
+          docker compose -f compose.lab.yml build migrate api web
+      - name: Native PostgreSQL and PostGIS migration replay
+        run: |
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT ST_Covers(ST_MakeEnvelope(0,0,100,100,0),ST_SetSRID(ST_MakePoint(25,60),0))')" = 't'
+      - name: Native migration ownership separation and populated replay
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.migration_ownership_probe
+      - name: Native forest identity schema and privilege acceptance
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_schema_probe
+      - name: Native rollback-only forest identity lifecycle transitions
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_execution_probe
+      - name: Native authenticated forest identity request and approval recording
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe
+      - name: Fresh disposable actual forest recording login acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_sealed_login_lab
+      - name: Restore clean migrated lab after sealed forest recording fixture
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM users')" = 0
+      - name: API and frontend startup
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
+          grep -q 'Virtual Operations Centre' /tmp/aranya-forest.html
+      - name: Native non-root API and frontend execution
+        run: |
+          docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
+          docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Native PostgreSQL TLS certificate qualification
+        run: sh infra/postgres/tls_acceptance.sh
+      - name: Native TLS MQTT device provisioning, telemetry and review journey
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$COMPOSE_PROJECT_NAME" = aranya-ci-lab
+          api=$(docker compose -f compose.lab.yml ps -q api)
+          test -n "$api"
+          api_image=$(docker inspect --format '{{.Image}}' "$api")
+          test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = 10001:10001
+          # The fixture derives from the exact clean legacy lab image, not the running filesystem.
+          docker tag "$api_image" aranya-wolfi-mqtt-client-fixture
+          docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
+          fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-broker-fixture)
+          test "$fixture" != "$api_image"
+          clean_probe='import importlib.util,shutil; assert importlib.util.find_spec("paho") is None; assert shutil.which("mosquitto") is None'
+          docker exec "$api" python -c "$clean_probe"
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          echo "::add-mask::$DATABASE_URL"
+          # Share only the disposable API network namespace, not its filesystem.
+          docker run --rm --network "container:$api" --user 0 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python "$fixture" -m app.lab_demo --mqtt \
+            | tee "$RUNNER_TEMP/aranya-native-mqtt.txt"
+          grep -Fq 'Native TLS MQTT authentication and write ACL probes: 4/4 passed' "$RUNNER_TEMP/aranya-native-mqtt.txt"
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+          test "$(docker compose -f compose.lab.yml ps -q api)" = "$api"
+          test "$(docker inspect --format '{{.Image}}' "$api")" = "$api_image"
+          docker exec "$api" python -c "$clean_probe"
+          printf 'api %s\nfixture %s\n' "$api_image" "$fixture"
+      - name: Reduced backend native PostgreSQL read parity
+        run: sh infra/qualification/reduced_native.sh
+      - name: Native database tenant privilege and grant locking acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.db_security_probe
+      - name: Native evidence mutation protection and rollback
+        run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
+      - name: Actual restricted database login and read-router acceptance
+        run: |
+          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
+          docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
+      - name: Reduced backend actual restricted login HTTP acceptance
+        run: sh infra/qualification/reduced_restricted.sh
+      - name: Native synthetic satellite evidence acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.fsi_acceptance
+      - name: Native advisory execution receipt acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_native_probe
+      - name: Restricted advisory receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_write_probe
+      - name: Native advisory task lifecycle and contention
+        run: docker compose -f compose.lab.yml exec -T api python -m app.advisory_task_native_probe
+      - name: Native three-party synthetic incident opening
+        run: docker compose -f compose.lab.yml exec -T api python -m app.incident_native_probe
+      - name: Restricted wildfire lifecycle read projection
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_read_probe
+
+      - name: Actual restricted wildfire lifecycle login and actor-bound read
+        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_login_probe
+
+      - name: Networkless restricted verifier container acceptance
+        run: python3 infra/qualification/lifecycle_verifier.py
+
+      - name: Native backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/recovery_acceptance.sh
+      - name: Populated canonical identity backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/identity_recovery_acceptance.sh
+      - name: Restricted dossier write and review acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
+      - name: Reduced backend actor-bound dossier HTTP acceptance
+        run: sh infra/qualification/reduced_dossier.sh
+      - name: Install isolated Chromium acceptance tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aranya-browser"
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m pip install playwright==1.51.0
+          "$RUNNER_TEMP/aranya-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Native browser departmental workflow acceptance
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_browser.py
+      - name: Restricted ASU numeric telemetry acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
+      - name: Restricted atomic observation lifecycle acceptance
+        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
+      - name: Native gateway lifecycle and restricted diagnostic receipt isolation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
+      - name: Restricted gateway receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
+      - name: Native Chromium forest identity administration read-only contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_browser.py
+      - name: Native Chromium governed forest recording contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_governed_browser.py
+      - name: Native Chromium gateway management lifecycle
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
+      - name: Restricted gateway workspace read and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_workspace_probe
+      - name: Reinitialize isolated commercial qualification database
+        run: |
+          # Departmental probes intentionally retain fixture RLS until stack
+          # teardown. Never overwrite those policies for commercial tests.
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
+      - name: Native commercial evidence and concurrent documentary review
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_native_probe
+      - name: Actual restricted commercial owner login and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_read_login_probe
+      - name: Actual independent commercial reviewer login and revocation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_reviewer_login_probe
+      - name: Commercial handover packet and concurrent acknowledgement
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_native_probe
+      - name: Actual restricted commercial writer logins and dedicated definer mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
+      - name: Real HTTP actor-bound commercial task write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
+      - name: Restricted documentary review receipt write mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_review_write_probe
+      - name: Actual restricted documentary review HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_review_probe
+      - name: Restricted handover receipt execution and dedicated definer
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_write_probe
+      - name: Actual restricted handover acknowledgement HTTP mediation
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_handover_probe
+      - name: Networkless commercial documentary integrity verifier
+        run: python3 infra/qualification/commercial_verifier.py
+      - name: Transactional documentary attestation challenge consumption
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
+      - name: Transactional signed measurement source event qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
+      - name: Restricted relying-party and source revocation authority
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
+      - name: Independently attested restricted source receipt execution
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
+      - name: Governed dual-authority source policy lifecycle
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
+      - name: Native Chromium authenticated commercial workflow
+        run: |
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/economy_browser.py
+      - name: Read-only commercial identity and administrator readiness
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_readiness
+      - name: Rollback-only native restricted commercial identity execution
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
+      - name: Canonical identity executor rollback and direct-login qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
+      - name: Populated reviewer grant backup and restore acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/reviewer_grant_recovery_acceptance.sh
+      - name: Real HTTP epoch-aware commercial application read qualification
+        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_epoch_application_probe
+      - name: Native Chromium epoch session dashboard contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_browser.py
+      - name: Native Chromium provider assertion login contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/credential_login_browser.py
+      - name: Native Chromium identity administration read-only contract (intercepted API)
+        run: |
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_browser.py
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/reviewer_grant_browser.py
+      - name: Native Chromium real application epoch stakeholder journey
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker stop -t 15 aranya-epoch-browser >/dev/null 2>&1 || true; docker rm -f aranya-epoch-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-browser api python -m app.commercial_epoch_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_live_browser.py
+      - name: Native Chromium scoped operational mutation and immutable receipt acceptance
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker rm -f aranya-epoch-mutation-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-mutation-browser api sleep 600
+          docker exec -u 0 aranya-epoch-mutation-browser python -m pip install --no-cache-dir httpx==0.28.1
+          docker exec aranya-epoch-mutation-browser python -m app.commercial_epoch_mutation_browser_lab &
+          fixture_pid=$!
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_mutation_live_browser.py
+          wait "$fixture_pid"
+      - name: Native Chromium real PostgreSQL identity administration read journey
+        run: |
+          docker compose -f compose.lab.yml stop api
+          trap 'docker stop -t 15 aranya-identity-browser >/dev/null 2>&1 || true; docker rm -f aranya-identity-browser >/dev/null 2>&1 || true' EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-identity-browser api python -m app.commercial_identity_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_admin_live_browser.py
+      - name: Clean runtime governed administrator import qualification
+        run: |
+          docker compose -f compose.lab.yml run --rm --no-deps api python -c 'import importlib.util; assert importlib.util.find_spec("httpx") is None; import app.commercial_identity_governed_browser_lab; print("Clean runtime administrator import passed")'
+      - name: Native Chromium governed dual administrator enrollment lifecycle
+        run: |
+          docker compose -f compose.lab.yml stop api
+          cleanup_governed() {
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}}' aranya-governed-admin-browser || true
+              docker logs --tail 100 aranya-governed-admin-browser 2>&1 || true
+            fi
+            docker stop -t 15 aranya-governed-admin-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-governed-admin-browser >/dev/null 2>&1 || true
+          }
+          trap cleanup_governed EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-governed-admin-browser api python -m app.commercial_identity_governed_browser_lab
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/identity_governed_live_browser.py
+      - name: Clean runtime reviewer grant browser import
+        run: docker compose -f compose.lab.yml run --rm --no-deps api python -c 'import importlib.util; assert importlib.util.find_spec("httpx") is None; import app.commercial_review_grant_interlock_lab; import app.commercial_review_grant_browser_lab'
+      - name: Native Chromium real reviewer grant administration read journey
+        run: |
+          docker compose -f compose.lab.yml stop api
+          cleanup_grants() {
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}}' aranya-reviewer-grant-browser || true
+              docker logs --tail 100 aranya-reviewer-grant-browser 2>&1 || true
+            fi
+            docker stop -t 15 aranya-reviewer-grant-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-reviewer-grant-browser >/dev/null 2>&1 || true
+          }
+          trap cleanup_grants EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-reviewer-grant-browser api python -m app.commercial_review_grant_browser_lab
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-reviewer-grant-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/reviewer_grant_live_browser.py
+      - name: Native Chromium opt-in governed reviewer grant lifecycle
+        run: |
+          cleanup_grants() {
+            rc=$?
+            if [ "$rc" -ne 0 ]; then docker logs --tail 100 aranya-reviewer-grant-browser 2>&1 || true; fi
+            docker stop -t 15 aranya-reviewer-grant-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-reviewer-grant-browser >/dev/null 2>&1 || true
+          }
+          trap cleanup_grants EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-reviewer-grant-browser api python -m app.commercial_review_grant_browser_lab --governed
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-reviewer-grant-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/reviewer_grant_governed_browser.py
+      - name: Fresh disposable forest identity contention acceptance
+        run: |
+          # Separate committed fixture from the rollback-only and other domain probes.
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_contention_probe
+      - name: Populated forest identity recovery and immutability acceptance
+        run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_recovery_acceptance.sh
+      - name: Fresh disposable authenticated provenance recovery
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          docker compose -f compose.lab.yml run --rm --no-deps api python -m app.forest_identity_record_probe --retain-disposable-recovery-fixture
+          docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/forest_identity_consent_recovery_acceptance.sh
+      - name: Fresh disposable live forest identity administration browser acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          cleanup_forest_identity() {
+            rc=$?
+            docker stop -t 15 aranya-forest-identity-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-forest-identity-browser >/dev/null 2>&1 || true
+            return "$rc"
+          }
+          trap cleanup_forest_identity EXIT
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-forest-identity-browser api python -m app.forest_identity_browser_lab
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-forest-identity-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_live_browser.py
+      - name: Fresh disposable live governed forest recording acceptance
+        run: |
+          docker compose -f compose.lab.yml down -v --remove-orphans
+          docker compose -f compose.lab.yml up -d --wait --wait-timeout 120 db
+          docker compose -f compose.lab.yml run --rm --no-deps migrate
+          cleanup_governed_forest() {
+            rc=$?
+            docker stop -t 15 aranya-forest-identity-browser >/dev/null 2>&1 || true
+            docker rm -f aranya-forest-identity-browser >/dev/null 2>&1 || true
+            return "$rc"
+          }
+          trap cleanup_governed_forest EXIT
+          docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
+          docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-forest-identity-browser api python -m app.forest_identity_browser_lab --governed
+          for attempt in $(seq 1 60); do
+            test "$(docker inspect --format '{{.State.Running}}' aranya-forest-identity-browser)" = true
+            if curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health/ready >/dev/null
+          "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_governed_live_browser.py
+          test "$(timeout 30 docker wait aranya-forest-identity-browser)" = 0
+          docker logs aranya-forest-identity-browser | grep -F '"browser_recording_verified": true'
+      - name: Container diagnostics on failure
+        if: failure()
+        run: docker compose -f compose.lab.yml logs --tail 100 db api web
+      - name: Remove disposable lab resources
+        if: always()
+        run: docker compose -f compose.lab.yml down -v --remove-orphans

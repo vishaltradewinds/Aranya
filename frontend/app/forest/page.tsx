@@ -1,0 +1,526 @@
+"use client"
+
+import { useState } from "react"
+import {encryptDrafts,decryptDrafts,mergeDrafts,MAX_BACKUP_BYTES,type PendingObservation} from "./draft-backup"
+import styles from "./workspace.module.css"
+import EquipmentPanel, { type EquipmentWorkspace } from "./equipment"
+import SpatialPanel, { validSpatial, type SpatialSnapshot } from "./spatial"
+import PlanningPanel from "./planning"
+import PreparednessPanel from "./preparedness"
+import EcologyPanel from "./ecology"
+import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
+import ReadinessPanel from "./readiness"
+import SpecialistPanel from "./specialist"
+import {lifecycleCsv} from "./lifecycle-export"
+
+type Mode = "field" | "review" | "equipment" | "lifecycle"
+type Context = { id: string; name: string; kind: string }
+type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
+type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
+type ReviewedCandidate = {observation_id:string;kind:string;observed_at:string;reviewed_at:string;source_digest:string;reason:string;status:string}
+type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_incident:boolean;response_authorized:boolean}
+
+type ManualObservation = Observation & { client_event_id: string; received_at: string }
+type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean;draft_scope_sha256:string}
+type Session = { token: string; unit: string; mode: Mode }
+const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candidate",INCIDENT_OPENED:"Incident opened",RESPONSE_ASSIGNED:"Response assigned",EXECUTION_DECLARED:"Execution declared",EXECUTION_INCOMPLETE:"Execution incomplete — closure blocked",CLOSED:"Independently closed",RECOVERY_ASSESSMENT_DECLARED:"Recovery assessment declared"}
+const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
+type LifecycleRow={observation_id:string;kind:string;observed_at:string;stage:string;next_action:string|null;source_digest:string;execution_digest:string|null;assessment_kind:string|null}
+type LifecycleSnapshot=Queue<LifecycleRow>&{unit_id:string;operational_incident:boolean;response_authorized:boolean;physical_activation_authorized:boolean;ecological_outcome_verified:boolean}
+
+const nextActionForStage:Record<string,string>={REVIEWED_CANDIDATE:"OPEN_INCIDENT",INCIDENT_OPENED:"ASSIGN_RESPONSE",RESPONSE_ASSIGNED:"RECORD_EXECUTION",EXECUTION_DECLARED:"CLOSE_INCIDENT",CLOSED:"ASSESS_RECOVERY"}
+const actionPaths:Record<string,string>={OPEN_INCIDENT:"open-synthetic-incident",ASSIGN_RESPONSE:"assign-synthetic-response",RECORD_EXECUTION:"record-synthetic-execution",CLOSE_INCIDENT:"close-synthetic-incident",ASSESS_RECOVERY:"assess-synthetic-recovery"}
+const actionStatuses:Record<string,string>={OPEN_INCIDENT:"OPEN_SYNTHETIC",ASSIGN_RESPONSE:"ASSIGNED_SYNTHETIC",RECORD_EXECUTION:"EXECUTION_DECLARED_SYNTHETIC",CLOSE_INCIDENT:"CLOSED_SYNTHETIC",ASSESS_RECOVERY:"RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC"}
+function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;submit:(row:LifecycleRow,body:object)=>Promise<void>}){
+  const action=row.next_action
+  const [note,setNote]=useState("")
+  const [assignee,setAssignee]=useState("")
+  const [kind,setKind]=useState("SYNTHETIC_FIELD_CHECK")
+  const [outcome,setOutcome]=useState("EXERCISE_COMPLETED")
+  const [assessment,setAssessment]=useState("BASELINE_REQUIRED")
+  if(!action||nextActionForStage[row.stage]!==action)return null
+  const executionBased=action==="CLOSE_INCIDENT"||action==="ASSESS_RECOVERY"
+  const enabled=!busy&&note.trim().length>0&&(action!=="ASSIGN_RESPONSE"||assignee.trim().length>0)&&(!executionBased||!!row.execution_digest)
+  function send(){
+    if(!enabled)return
+    const reason=note.trim()
+    const source_digest=row.source_digest
+    const execution_digest=row.execution_digest
+    let body:object
+    switch(action){
+      case "OPEN_INCIDENT":body={source_digest,reason};break
+      case "ASSIGN_RESPONSE":body={source_digest,assigned_to:assignee.trim(),assignment_kind:kind,reason};break
+      case "RECORD_EXECUTION":body={source_digest,outcome,note:reason};break
+      case "CLOSE_INCIDENT":body={execution_digest,reason};break
+      case "ASSESS_RECOVERY":body={execution_digest,assessment_kind:assessment,note:reason};break
+      default:return
+    }
+    void submit(row,body)
+  }
+  return <form data-lifecycle-action={action} onSubmit={e=>{e.preventDefault();send()}}>
+    {action==="ASSIGN_RESPONSE"&&<>
+      <label>Assigned field officer identifier<input required maxLength={40} value={assignee} onChange={e=>setAssignee(e.target.value)} disabled={busy}/></label>
+      <label>Synthetic assignment kind<select value={kind} onChange={e=>setKind(e.target.value)} disabled={busy}>
+        <option value="SYNTHETIC_FIELD_CHECK">Field check</option><option value="SYNTHETIC_RESOURCE_REVIEW">Resource review</option><option value="SYNTHETIC_RECOVERY_REVIEW">Recovery review</option>
+      </select></label>
+      <p>Use an existing authorised field officer identifier. The API revalidates scope and eligibility.</p>
+    </>}
+    {action==="RECORD_EXECUTION"&&<label>Synthetic exercise outcome<select value={outcome} onChange={e=>setOutcome(e.target.value)} disabled={busy}><option value="EXERCISE_COMPLETED">Exercise completed</option><option value="EXERCISE_UNABLE_TO_COMPLETE">Unable to complete</option></select></label>}
+    {action==="ASSESS_RECOVERY"&&<label>Recovery assessment requirement<select value={assessment} onChange={e=>setAssessment(e.target.value)} disabled={busy}><option value="BASELINE_REQUIRED">Baseline required</option><option value="MONITORING_PLAN_REQUIRED">Monitoring plan required</option><option value="SPECIALIST_REVIEW_REQUIRED">Specialist review required</option></select></label>}
+    <label>{action==="RECORD_EXECUTION"||action==="ASSESS_RECOVERY"?"Synthetic assessment or execution note":"Reason for synthetic action"}<textarea required maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} disabled={busy}/></label>
+    <button type="submit" disabled={!enabled}>{lifecycleActions[action]}</button>
+  </form>
+}
+function validLifecycle(data:LifecycleSnapshot,unit:string):boolean{
+  return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&r.observation_id.length>0&&r.observation_id.length<=36&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||nextActionForStage[r.stage]===r.next_action)&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&((r.next_action==="CLOSE_INCIDENT"||r.next_action==="ASSESS_RECOVERY")?(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)):r.execution_digest===null)&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
+}
+type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
+type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
+type Continuity = { basis: string; visible_device_count: number; partial_scope: boolean; reception_counts: Record<string,number>; state: string; physical_health_verified: boolean; operational_readiness_verified: boolean }
+type EquipmentSnapshot = Queue<Equipment> & { as_of: string; fresh_seconds: number; physical_health_verified: boolean; continuity: Continuity }
+const statusLabels: Record<string, string> = { RECENT_RECEIPT: "Recent receipt", STALE_RECEIPT: "Stale receipt", NO_RECEIPTS: "No receipts", KEY_INACTIVE: "Key inactive", HISTORICAL_TIME_UNKNOWN: "Historical time unknown", TIME_UNKNOWN: "Time unknown" }
+const api = process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
+
+async function call<T>(session: Session, path: string, body?: object): Promise<T> {
+  const url = new URL(api)
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  if (!(url.protocol === "https:" || (loopback && url.protocol === "http:")) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    throw new Error("Lab API must use HTTPS or loopback")
+  }
+  const response = await fetch(`${api.replace(/\/$/, "")}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${session.token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: "no-store", redirect: "error", credentials: "omit",
+  })
+  if (!response.ok) throw new Error(`Request denied or unavailable (HTTP ${response.status})`)
+  return response.json() as Promise<T>
+}
+function hasEngineering(payload:unknown):boolean {
+  try {
+    const value=typeof payload==="string"?JSON.parse(payload):payload
+    return !!value&&typeof value==="object"&&value.engineering?.contract==="ARANYA-ASU-DESIGN/1"
+  }catch{return false}
+}
+type DesignExport={contract:string;dossier_id:string;dossier_sha256:string;unit_id:string;simulated:boolean;physical_activation_authorized:boolean;procurement_authorized_inr:number;engineering:{result:{equipment:Record<string,unknown>[]}}}
+function downloadExport(name:string,content:string,type:string){
+  const url=URL.createObjectURL(new Blob([content],{type}))
+  const a=document.createElement("a")
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+function diagnosticsSummary(payload:unknown):string|null {
+  try {
+    const body=typeof payload==="string"?JSON.parse(payload):payload
+    const d=body?.diagnostics
+    if(!d)return null
+    if(d.contract!=="ARANYA-ASU-DOSSIER-DIAGNOSTICS/1"||d.physical_units_tested!==0||d.actual_candidate_capture!==false||d.physical_activation_authorized!==false||!Array.isArray(d.candidate_links))return "Diagnostics unavailable; verify export."
+    return d.candidate_links.length+" offline fixture(s) — 0 physical units tested"
+  }catch{return "Diagnostics unavailable; verify export."}
+}
+function commissioningSummary(payload:unknown):string|null {
+  try{
+    const body=typeof payload==="string"?JSON.parse(payload):payload
+    const c=body?.commissioning
+    if(!c)return null
+    if(c.contract!=="ARANYA-ASU-COMMISSIONING-DECLARATION/1"||c.status!=="HOLD_UNVERIFIED"||c.physical_assets_verified!==0||c.independent_acceptance_verified!==false||c.physical_activation_authorized!==false||c.procurement_authorized_inr!==0||!Array.isArray(c.assets))return "Commissioning record unavailable; verify export."
+    return c.assets.length+" declared equipment instance(s) — 0 physical assets verified; HOLD"
+  }catch{return "Commissioning record unavailable; verify export."}
+}
+function lifecycleSummary(payload:unknown):string|null {
+  try {
+    const body=typeof payload==="string"?JSON.parse(payload):payload
+    const l=body?.lifecycle
+    if(!l)return null
+    if(l.contract!=="ARANYA-ASU-LIFECYCLE-PLAN/1"||l.status!=="HOLD_UNVERIFIED"||l.physical_assets_verified!==0||l.maintenance_completion_verified!==false||l.physical_activation_authorized!==false||!Array.isArray(l.candidate_plans))return "Lifecycle record unavailable; verify export."
+    return l.candidate_plans.length+" candidate cohort(s) — lifecycle planning only; 0 physical assets verified"
+  }catch{return "Lifecycle record unavailable; verify export."}
+}
+function qualificationSummary(payload:unknown):string|null {
+  try {
+    const body=typeof payload==="string"?JSON.parse(payload):payload
+    const q=body?.qualification
+    if(!q)return null
+    if(q.contract!=="ARANYA-ASU-OEM-EVIDENCE/1"||q.qualification_status!=="HOLD_UNVERIFIED"||q.physical_activation_authorized!==false||q.procurement_authorized_inr!==0||!Array.isArray(q.declaration?.candidates))return "Qualification record unavailable; verify export."
+    return q.declaration.candidates.length+" OEM candidate declaration(s) — HOLD_UNVERIFIED"
+  }catch{return "Qualification record unavailable; verify export."}
+}
+function dossierDetails(payload: unknown): string {
+  try {
+    const value = typeof payload === "string" ? JSON.parse(payload) : payload
+    return `${value.virtual_site ?? "Virtual site"} · ${value.virtual_sets ?? "Unknown"} sets · ${value.purpose ?? "Purpose unavailable"}`
+  } catch { return "Dossier details unavailable" }
+}
+
+export default function ForestWorkspace() {
+  const [token, setToken] = useState("")
+  const [unit, setUnit] = useState("")
+  const [mode, setMode] = useState<Mode>("field")
+  const [session, setSession] = useState<Session | null>(null)
+  const [context, setContext] = useState<Context | null>(null)
+  const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
+  const [observations, setObservations] = useState<Queue<Observation> | null>(null)
+  const [candidateHistory,setCandidateHistory]=useState<CandidateHistory|null>(null)
+  const [incidentLifecycle,setIncidentLifecycle]=useState<LifecycleSnapshot|null>(null)
+  const [manualHistory,setManualHistory]=useState<ManualHistory|null>(null)
+  const [eventRef,setEventRef]=useState("")
+  const [eventKind,setEventKind]=useState("SMOKE")
+  const [eventTime,setEventTime]=useState("")
+  const [eventNote,setEventNote]=useState("")
+  const [pendingManual,setPendingManual]=useState<PendingObservation[]>([])
+  const [backupPass,setBackupPass]=useState("")
+  const [backupFile,setBackupFile]=useState<File|null>(null)
+  const [backupInputVersion,setBackupInputVersion]=useState(0)
+  const [equipment, setEquipment] = useState<EquipmentSnapshot | null>(null)
+  const [workspace, setWorkspace] = useState<EquipmentWorkspace | null>(null)
+  const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
+  const [workspaceVersion, setWorkspaceVersion] = useState(0)
+  const [spatial, setSpatial] = useState<SpatialSnapshot | null>(null)
+  const [errors, setErrors] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState("")
+  const [key, setKey] = useState("")
+  const [site, setSite] = useState("VIRTUAL-DEMO")
+  const [purpose, setPurpose] = useState("Synthetic wildfire bench")
+  const [sets, setSets] = useState("1")
+  const [reason, setReason] = useState("")
+  const forestPath = (s: Session) => `/api/v1/forest/units/${encodeURIComponent(s.unit)}`
+  const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
+
+  async function refresh(s: Session) {
+    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
+    if(s.mode==="lifecycle"){
+      try{
+        const data=await call<LifecycleSnapshot>(s,wildPath(s)+"/incident-lifecycle")
+        if(!validLifecycle(data,s.unit))throw new Error("Unexpected lifecycle scope")
+        setIncidentLifecycle(data)
+      }catch{setErrors(e=>[...e,"Incident lifecycle unavailable or not granted."])}
+      return
+    }
+    try {
+      const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
+      if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
+      setEquipment(data)
+    } catch { setErrors(e => [...e, "Equipment reception status unavailable or not granted."]) }
+    try {
+      const data = await call<EquipmentWorkspace>(s, forestPath(s) + "/equipment-workspace")
+      if (data.simulated !== true || data.physical_activation_authorized !== false) throw new Error("Unexpected workspace mode")
+      setWorkspace(data)
+    } catch { setErrors(e => [...e, "Scoped equipment workspace unavailable or not granted."]) }
+    try {
+      const data = await call<SpatialSnapshot>(s, forestPath(s) + "/spatial-workspace")
+      if (!validSpatial(data,s.unit)) throw new Error("Unexpected spatial scope")
+      setSpatial(data)
+    } catch { setErrors(e => [...e, "Spatial workspace unavailable or not granted."]) }
+    try {
+      const data=await call<GatewayWorkspace>(s,forestPath(s)+"/gateway-workspace")
+      if(!validGateway(data,s.unit))throw new Error("Unexpected gateway scope")
+      setGateways(data)
+    }catch{setErrors(e=>[...e,"Gateway workspace unavailable or not granted."])}
+    if (s.mode === "equipment") return
+    const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
+    const results = await Promise.allSettled(jobs)
+    const dossierResult = results[0]
+    if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
+    else setErrors(e => [...e, "Dossier workspace unavailable or not granted."])
+    if (s.mode === "field") {
+      try {
+        const h=await call<ManualHistory>(s,wildPath(s)+"/observations")
+        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||typeof h.draft_scope_sha256!=="string"||! /^[0-9a-f]{64}$/.test(h.draft_scope_sha256)||
+          typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
+          !h.items.every(r=>typeof r.id==="string"&&typeof r.client_event_id==="string"&&
+            ["SMOKE","FLAME","HEAT","OTHER"].includes(r.kind)&&typeof r.note==="string"&&
+            typeof r.observed_at==="string"&&typeof r.received_at==="string"&&
+            typeof r.payload_sha256==="string"&&/^[0-9a-f]{64}$/.test(r.payload_sha256)))
+          throw new Error("Unexpected observation history")
+        setManualHistory(h)
+      }catch{setErrors(e=>[...e,"Manual observation workspace unavailable or not granted."])}
+    }
+    if (s.mode === "review") {
+      try {
+        const queue = await call<Queue<Observation>>(s, wildPath(s) + "/review-queue")
+        if (queue.simulated !== true) throw new Error("Not simulated")
+        setObservations(queue)
+      } catch { setErrors(e => [...e, "Wildfire review workspace unavailable or not granted."]) }
+      try{
+        const h=await call<CandidateHistory>(s,wildPath(s)+"/reviewed-candidates")
+        if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||h.response_authorized!==false||
+          typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
+          !h.items.every(r=>typeof r.observation_id==="string"&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&
+            typeof r.observed_at==="string"&&typeof r.reviewed_at==="string"&&typeof r.reason==="string"&&
+            typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&r.status==="REVIEWED_SYNTHETIC_CANDIDATE"))
+          throw new Error("Unexpected candidate handoff")
+        setCandidateHistory(h)
+      }catch{setErrors(e=>[...e,"Reviewed candidate handoff unavailable or not granted."])}
+    }
+  }
+  async function connect() {
+    setPendingManual([]); setBackupPass(""); setBackupFile(null); setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
+    const s: Session = { token: token.trim(), unit: unit.trim(), mode }
+    try {
+      const c = await call<Context>(s, forestPath(s) + "/context")
+      if (c.id !== s.unit || typeof c.name !== "string" || typeof c.kind !== "string") throw new Error("Unexpected jurisdiction response")
+      setContext(c); setSession(s); setToken(""); await refresh(s)
+    } catch (e) { setErrors([e instanceof Error ? e.message : "Connection failed"]) }
+    finally { setBusy(false) }
+  }
+  async function action(path: string, body: object, success: string) {
+    if (!session || busy) return
+    setBusy(true); setNotice(""); setErrors([])
+    try {
+      const receipt = await call<{simulated?: boolean; physical_activation_authorized?: boolean; operational_incident?: boolean}>(session, path, body)
+      const wildfire = path.startsWith(wildPath(session) + "/observations/")
+      if (!receipt || receipt.simulated !== true || (wildfire ? receipt.operational_incident !== false : receipt.physical_activation_authorized !== false)) throw new Error("Unexpected mutation receipt; refresh and verify the recorded state")
+      setReason("")
+      await refresh(session)
+      setNotice(success)
+    }
+    catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
+    finally { setBusy(false) }
+  }
+  async function lifecycleAction(row:LifecycleRow,body:object){
+    if(!session||busy||session.mode!=="lifecycle"||!incidentLifecycle||!row.next_action)return
+    const action=row.next_action
+    if(nextActionForStage[row.stage]!==action||!actionPaths[action]||!incidentLifecycle.items.some(r=>r===row))return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      const segment=action==="OPEN_INCIDENT"?"/observations/":"/incidents/"
+      const receipt=await call<Record<string,unknown>>(session,wildPath(session)+segment+encodeURIComponent(row.observation_id)+"/"+actionPaths[action],body)
+      if(!receipt||receipt.observation_id!==row.observation_id||receipt.unit_id!==session.unit||
+        receipt.source_digest!==row.source_digest||receipt.status!==actionStatuses[action]||
+        receipt.simulated!==true||receipt.operational_incident!==false||receipt.response_authorized!==false||
+        receipt.physical_activation_authorized!==false)throw new Error("Unexpected lifecycle receipt; refresh to verify recorded state.")
+      if(action==="RECORD_EXECUTION"&&(typeof receipt.execution_digest!=="string"||!/^[0-9a-f]{64}$/.test(receipt.execution_digest)||receipt.independently_verified!==false||receipt.closure_authorized!==false))throw new Error("Unexpected execution receipt.")
+      if(action==="CLOSE_INCIDENT"&&(receipt.execution_digest!==row.execution_digest||receipt.execution_digest_verified!==true||receipt.actual_fire_extinguished!==false||receipt.recovery_verified!==false))throw new Error("Unexpected closure receipt.")
+      if(action==="ASSESS_RECOVERY"&&(receipt.execution_digest!==row.execution_digest||receipt.recovery_verified!==false||receipt.ecological_outcome_verified!==false||receipt.actual_fire_extinguished!==false||typeof receipt.assessment_digest!=="string"||!/^[0-9a-f]{64}$/.test(receipt.assessment_digest)))throw new Error("Unexpected recovery receipt.")
+      await refresh(session)
+      setNotice("Synthetic action recorded. No operational authority granted.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Lifecycle action failed"]);await refresh(session);setErrors(e0=>[...e0,e instanceof Error?e.message:"Lifecycle action failed"])}
+    finally{setBusy(false)}
+  }
+  function manualDraft():PendingObservation{
+    if(!/^[A-Za-z0-9_.:-]{1,80}$/.test(eventRef)||eventRef.startsWith("signed:")||
+      !["SMOKE","FLAME","HEAT","OTHER"].includes(eventKind)||eventNote.length>1000||
+      eventTime.length>40||!/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(eventTime)||!Number.isFinite(Date.parse(eventTime)))
+      throw new Error("Enter a unique manual reference and a timestamp including timezone.")
+    return {client_event_id:eventRef,kind:eventKind,observed_at:eventTime,note:eventNote,simulated:true}
+  }
+  function clearManual(){setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")}
+  async function sendManual(s:Session,draft:PendingObservation){
+    const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(s,wildPath(s)+"/observations",draft)
+    if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
+      receipt.client_event_id!==draft.client_event_id||receipt.kind!==draft.kind||
+      Date.parse(receipt.observed_at)!==Date.parse(draft.observed_at)||typeof receipt.id!=="string"||!receipt.id||
+      typeof receipt.payload_sha256!=="string"||! /^[0-9a-f]{64}$/.test(receipt.payload_sha256))
+      throw new Error("Unexpected observation receipt; keep reference and verify history.")
+  }
+  function queueManual(){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setErrors([]);setNotice("")
+    try{
+      const draft=manualDraft()
+      if(pendingManual.some(x=>x.client_event_id===draft.client_event_id)){
+        const old=pendingManual.find(x=>x.client_event_id===draft.client_event_id)!
+        if(JSON.stringify(old)!==JSON.stringify(draft))throw new Error("Queued reference conflicts with different content.")
+      }else{
+        if(pendingManual.length>=20)throw new Error("Session queue full; synchronize or explicitly discard a draft.")
+        setPendingManual(old=>[...old,draft])
+      }
+      clearManual()
+      setNotice("Synthetic draft held in this open session only; not submitted or verified.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Draft not queued"])}
+  }
+  async function submitManual(){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      const draft=manualDraft()
+      if(pendingManual.some(x=>x.client_event_id===draft.client_event_id))
+        throw new Error("Reference is queued; use the queue retry to preserve exact content.")
+      await sendManual(session,draft)
+      clearManual()
+      await refresh(session)
+      setNotice("Synthetic observation receipt recorded; not a confirmed fire or operational incident.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Submission failed; retain reference and exact content for retry."])}
+    finally{setBusy(false)}
+  }
+  function draftScope(h:ManualHistory,s:Session){
+    if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||
+      typeof h.draft_scope_sha256!=="string"||!/^[0-9a-f]{64}$/.test(h.draft_scope_sha256))throw new Error("Draft scope unavailable")
+    return JSON.stringify([window.location.origin,new URL(api).origin,h.draft_scope_sha256])
+  }
+  async function backupManual(restore:boolean){
+    if(!session||busy||session.mode!=="field"||!manualHistory)return
+    setBusy(true);setErrors([]);setNotice("")
+    try{
+      if(restore){
+        if(!backupFile||backupFile.size>MAX_BACKUP_BYTES)throw new Error("Choose a bounded encrypted backup file")
+        // A fresh server response is mandatory before any draft is restored.
+        const h=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        if(draftScope(h,session)!==draftScope(manualHistory,session))throw new Error("Draft scope changed")
+        const rows=await decryptDrafts(draftScope(h,session),await backupFile.text(),backupPass)
+        // Recheck after potentially slow key derivation/decryption, before exposing drafts.
+        const current=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        if(draftScope(current,session)!==draftScope(h,session))throw new Error("Draft scope changed")
+        setPendingManual(mergeDrafts(pendingManual,rows))
+        setNotice("Encrypted drafts restored in this session. Review and retry individually; no automatic submission.")
+      }else{
+        const encrypted=await encryptDrafts(draftScope(manualHistory,session),pendingManual,backupPass)
+        downloadExport("aranya-synthetic-drafts.json",encrypted,"application/json")
+        setNotice("Encrypted backup prepared. Save the file and keep its separate passphrase; older copies may contain acknowledged drafts.")
+      }
+    }catch(e){setErrors([e instanceof Error?e.message:"Encrypted backup unavailable"])}
+    finally{setBackupPass("");setBackupFile(null);setBackupInputVersion(v=>v+1);setBusy(false)}
+  }
+  async function retryManual(draft:PendingObservation){
+    if(!session||busy||session.mode!=="field"||!pendingManual.includes(draft))return
+    setBusy(true);setNotice("");setErrors([])
+    try{
+      await sendManual(session,draft)
+      setPendingManual(old=>old.filter(x=>x!==draft))
+      await refresh(session)
+      setNotice("Queued synthetic observation acknowledged; not an operational incident.")
+    }catch(e){setErrors([e instanceof Error?e.message:"Retry unavailable; draft retained."])}
+    finally{setBusy(false)}
+  }
+  async function exportDesign(d:Dossier,format:"json"|"csv"|"lifecycle"){
+    if(!session||busy)return
+    setBusy(true);setErrors([])
+    try{
+      const area=session.mode==="review"?"dossier-review":"dossiers"
+      const packet=await call<DesignExport>(session,forestPath(session)+"/"+area+"/"+encodeURIComponent(d.id)+"/engineering-export")
+      if(packet.contract!=="ARANYA-ASU-DESIGN/1"||packet.dossier_id!==d.id||packet.dossier_sha256!==d.digest||packet.unit_id!==session.unit||packet.simulated!==true||packet.physical_activation_authorized!==false||packet.procurement_authorized_inr!==0)throw new Error("Unexpected export scope")
+      const name="aranya-design-"+d.id.replace(/[^a-zA-Z0-9-]/g,"")
+      if(format==="json")downloadExport(name+".json",JSON.stringify(packet,null,2),"application/json")
+      else if(format==="lifecycle")downloadExport(name+"-lifecycle.csv",lifecycleCsv(packet),"text/csv;charset=utf-8")
+      else{
+        const columns=["function","quantity","existing_quantity","new_quantity","daily_load_wh","incremental_equipment_inr","annual_maintenance_inr"]
+        const lines=packet.engineering.result.equipment.map(row=>columns.map(key=>{
+          const val=row[key]
+          if(val===null)return "UNKNOWN"
+          if(key==="function"&&typeof val==="string"&&/^EQ(?:0[1-9]|1[0-4])$/.test(val))return val
+          if(typeof val==="number"&&Number.isFinite(val)&&val>=0)return String(val)
+          throw new Error("Invalid export field")
+        }).join(","))
+        downloadExport(name+".csv",["dossier_sha256,"+packet.dossier_sha256,"status,PLANNING_ONLY_NO_PROCUREMENT_AUTHORIZATION",columns.join(","),...lines].join("\r\n"),"text/csv;charset=utf-8")
+      }
+    }catch(e){setErrors([e instanceof Error?e.message:"Export denied or unavailable"])}
+    finally{setBusy(false)}
+  }
+  function disconnect() {
+    if(pendingManual.length&&!window.confirm("Discard all unsent session drafts and disconnect?"))return
+    setPendingManual([]); setBackupPass(""); setBackupFile(null)
+    setSession(null); setContext(null); setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setToken(""); setEventRef(""); setEventTime(""); setEventNote(""); setEventKind("SMOKE"); setReason(""); setKey(""); setSite("VIRTUAL-DEMO"); setPurpose("Synthetic wildfire bench"); setSets("1"); setErrors([]); setNotice(""); setWorkspaceVersion(v=>v+1); setBusy(false)
+    // Replace the entire document and JS session; no scoped React subtree,
+    // outstanding child request or history entry is used to reconnect.
+    // This is local logout, not revocation of a separately issued bearer token.
+    window.location.replace(window.location.pathname)
+  }
+  return <main className={styles.shell} data-session-state={session ? "connected" : "disconnected"}>
+    <header className={styles.header}><p className={styles.eyebrow}>ARANYA / FOREST DEPARTMENT</p><h1>Virtual Operations Centre</h1><p>ASU-01 lab · Synthetic evidence only · Physical activation not authorised</p><p><a href="/forest/administration" style={{color:"inherit"}}>Stakeholder identity administration (qualification)</a></p></header>
+    {!session ? <form key="disconnected" className={styles.panel} data-session-login="true" onSubmit={e => { e.preventDefault(); void connect() }}>
+      <h2>Connect to authorised lab workspace</h2>
+      <label>Unit identifier<input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} disabled={busy}/></label>
+      <label>Lab access token<input id="forest-lab-token" required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} disabled={busy}/></label>
+      <label>Workspace<select value={mode} onChange={e => setMode(e.target.value as Mode)} disabled={busy}><option value="field">Beat / field staff</option><option value="review">Independent reviewer</option><option value="equipment">Equipment status / IT</option><option value="lifecycle">Wildfire lifecycle</option></select></label>
+      <p>Use an existing scoped test identity. No token is stored in browser storage. Access is checked by the API.</p>
+      <button disabled={busy || !token.trim() || !unit.trim()}>{busy ? "Connecting…" : "Connect"}</button>
+    </form> : <>
+      <section className={styles.panel}><h2>{context?.name}</h2><p>{context?.kind} · {context?.id} · {session.mode === "field" ? "Field operations" : session.mode === "equipment" ? "Equipment status" : session.mode==="lifecycle" ? "Wildfire lifecycle" : "Independent review"}</p><div className={styles.actions}><button disabled={busy} onClick={async () => { setBusy(true); try { await refresh(session) } finally { setBusy(false) } }}>Refresh workspace</button><button type="button" data-session-disconnect="true" disabled={busy} onClick={disconnect}>Disconnect</button></div></section>
+      {session.mode==="lifecycle"?<section className={styles.panel} data-incident-lifecycle="true"><h2>Synthetic wildfire lifecycle</h2>
+        <p>Jurisdiction-scoped exercise records and separately authorised synthetic actions. No live dispatch, suppression or ecological outcome verified.</p>
+        {incidentLifecycle?<><p>{incidentLifecycle.items.length}{incidentLifecycle.has_more?"+":""} scoped records shown</p>
+          {incidentLifecycle.items.map(r=><article className={styles.record} key={r.observation_id} data-lifecycle-observation={r.observation_id}>
+            <strong>{r.kind} — {lifecycleStages[r.stage]}</strong><p>Observed: {r.observed_at}</p>
+            <p>Reference: <code>{r.observation_id}</code></p><p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p>
+            {r.assessment_kind&&<p>Assessment requirement: {r.assessment_kind.replaceAll("_"," ").toLowerCase()}</p>}
+            <p>Next eligible action: {r.next_action?lifecycleActions[r.next_action]:"None available to this actor"}</p>
+            {r.next_action&&<LifecycleActionForm key={r.observation_id+":"+r.next_action} row={r} busy={busy} submit={lifecycleAction}/>}
+          </article>)}</>:<p>Lifecycle unavailable. No zero-count assumption.</p>}
+      </section>:<>
+      <ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/>
+      <section className={styles.panel} aria-label="Synthetic equipment reception status">
+        <h2>ASU equipment reception</h2>
+        <p>Lab receipt activity only. No physical device health, connectivity or readiness is verified.</p>
+        {equipment ? <>
+          <p>Snapshot: {equipment.as_of} · Recent threshold: {equipment.fresh_seconds} seconds</p>
+          <p>{equipment.items.length}{equipment.has_more ? "+" : ""} granted device records shown. Refresh for current status.</p>
+          {equipment.continuity && <div className={styles.record} aria-label="ASU continuity summary">
+            <strong>Operational continuity evidence</strong>
+            <p>{equipment.continuity.visible_device_count} visible devices · {equipment.continuity.partial_scope ? "Partial results" : "Returned scope"}</p>
+            <p>{equipment.continuity.reception_counts.RECENT_RECEIPT ?? 0} recent · {equipment.continuity.reception_counts.STALE_RECEIPT ?? 0} stale · {equipment.continuity.reception_counts.NO_RECEIPTS ?? 0} without receipts · {equipment.continuity.reception_counts.KEY_INACTIVE ?? 0} inactive keys</p>
+            <p>Physical connectivity, power, battery charge, local queue depth and maintenance needs: not measured.</p>
+            <p>Operational readiness: not verified.</p>
+          </div>}
+          {equipment.items.map(d => <article className={styles.record} key={d.key_id}>
+            <strong>{d.set_label} ({d.set_id}) · {d.device}</strong>
+            <p>{statusLabels[d.status] ?? "Unknown status"} · {d.receipt_count} signed receipts</p>
+            <p>Last new receipt: {d.last_received_at ?? "Unknown"}</p>
+          </article>)}
+          {equipment.items.length === 0 && <p>No accessible device records. This does not establish absence of equipment.</p>}
+        </> : <p>Equipment status unavailable. No health assumption.</p>}
+      </section>
+      <SpatialPanel data={spatial}/>
+      {session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment/task-history?run=${encodeURIComponent(run)}`)} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
+      <EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/>
+      <GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/>
+      {session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
+      {session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/preparedness",body)} busy={busy}/>}
+      {session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/ecology",body)} busy={busy}/>}
+      {session.mode !== "equipment" && <div className={styles.grid}>
+      <section className={styles.panel}>
+        <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
+        {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
+          <label>Unique request reference<input id="dossier-request" required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
+          <label>Virtual site<input id="dossier-site" required pattern={"VIRTUAL-[A-Za-z0-9_\\-]+"} maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
+          <label>Purpose<textarea id="dossier-purpose" required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
+          <label>Virtual set count<input id="dossier-count" required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
+          <button disabled={busy}>Create virtual dossier</button>
+        </form>}
+        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
+      </section>
+      <section className={styles.panel}><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
+        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
+          <p>Training and software qualification only. Do not submit live incidents or sensitive locations.</p>
+          {manualHistory ? <>
+            <form data-manual-observation-form="true" onSubmit={e=>{e.preventDefault();void submitManual()}}>
+              <label htmlFor="manual-observation-ref">Unique observation reference<input id="manual-observation-ref" required maxLength={80} value={eventRef} onChange={e=>setEventRef(e.target.value)} disabled={busy}/></label>
+              <label htmlFor="manual-observation-kind">Signal type<select id="manual-observation-kind" value={eventKind} onChange={e=>setEventKind(e.target.value)} disabled={busy}><option>SMOKE</option><option>FLAME</option><option>HEAT</option><option>OTHER</option></select></label>
+              <label htmlFor="manual-observation-time">Observed time (ISO 8601 with timezone)<input id="manual-observation-time" required maxLength={40} placeholder="2026-12-04T17:00:00+05:30" value={eventTime} onChange={e=>setEventTime(e.target.value)} disabled={busy}/></label>
+              <label htmlFor="manual-observation-note">Synthetic observation note<textarea id="manual-observation-note" maxLength={1000} value={eventNote} onChange={e=>setEventNote(e.target.value)} disabled={busy}/></label>
+              <p>For retry after a lost response, reuse the exact reference, timestamp, signal and note.</p>
+              <button disabled={busy}>Record synthetic observation</button>
+              <button type="button" disabled={busy} onClick={queueManual}>Hold synthetic draft in session</button>
+            </form>
+            <h3>My manual receipts</h3>
+            <p>{manualHistory.items.length}{manualHistory.has_more?"+":""} recent records shown; receipt does not mean independent review or incident confirmation.</p>
+            {manualHistory.items.map(r=><article className={styles.record} key={r.id}><strong>{r.kind} — {r.client_event_id}</strong><p>Observed: {r.observed_at}</p><p>Received: {r.received_at}</p><p>{r.note}</p><p>Receipt digest: <code>{r.payload_sha256.slice(0,12)}…</code></p></article>)}
+          </>:<p>Manual receipt history unavailable. No zero-count assumption; submission disabled.</p>}
+          {session.mode==="field"&&<section aria-label="Session-only observation queue" className={styles.record}>
+            <h3>Session-only observation queue</h3><p>Drafts remain in memory while this page stays open. Save an explicit encrypted backup before reload or disconnect. No automatic synchronization, offline login or live incident reporting.</p>
+            <p>{pendingManual.length} of 20 draft slots used.</p>
+            {pendingManual.map(d=><article key={d.client_event_id}><strong>{d.kind} — {d.client_event_id}</strong><p>{d.observed_at}</p><p>{d.note}</p><button type="button" disabled={busy} onClick={()=>void retryManual(d)}>Retry exact draft</button><button type="button" disabled={busy} onClick={()=>{if(window.confirm("Discard this unacknowledged synthetic draft?"))setPendingManual(old=>old.filter(x=>x!==d))}}>Discard draft</button></article>)}
+            {manualHistory&&<div className={styles.record}>
+              <h4>Encrypted synthetic draft backup</h4>
+              <p>Choose a separate strong passphrase, not your access token or account password. The file can survive reload; restore requires fresh online authorization for the same scope and origin. Delete stale copies manually. Lost passphrases cannot be recovered.</p>
+              <label>Backup passphrase<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={backupPass} onChange={e=>setBackupPass(e.target.value)} disabled={busy}/></label>
+              <button type="button" disabled={busy||!pendingManual.length||backupPass.length<12} onClick={()=>void backupManual(false)}>Save encrypted drafts</button>
+              <label>Encrypted draft file<input key={backupInputVersion} type="file" accept=".json,application/json" disabled={busy} onChange={e=>setBackupFile(e.target.files?.[0]??null)}/></label>
+              <button type="button" disabled={busy||!backupFile||backupPass.length<12} onClick={()=>void backupManual(true)}>Restore encrypted drafts</button>
+            </div>}
+          </section>}
+          <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
+      </section>
+      {session.mode==="review"&&<section className={styles.panel} data-reviewed-candidates="true"><h2>My reviewed synthetic candidates</h2>
+        <p>Read-only handoff evidence. No operational incident, dispatch, response or closure authorized.</p>
+        {candidateHistory?<><p>{candidateHistory.items.length}{candidateHistory.has_more?"+":""} records shown</p>
+          {candidateHistory.items.map(r=><article className={styles.record} key={r.observation_id} data-reviewed-observation={r.observation_id}>
+            <strong>{r.kind} — reviewed synthetic candidate</strong><p>Observed: {r.observed_at}</p><p>Reviewed: {r.reviewed_at}</p><p>{r.reason}</p>
+            <p>Source digest: <code>{r.source_digest.slice(0,12)}…</code></p></article>)}</>:<p>Candidate handoff unavailable. No zero-count assumption.</p>}
+      </section>}
+      </div>}
+      </>}
+    </>}
+    <div aria-live="polite" className={styles.messages}>{busy && <p>Processing request…</p>}{notice && <p>{notice}</p>}{errors.map((e,i)=><p key={i}>{e}</p>)}</div>
+  </main>
+}

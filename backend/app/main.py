@@ -1,16 +1,25 @@
 import os
-from fastapi import FastAPI,HTTPException
+from contextlib import asynccontextmanager
+from fastapi import APIRouter,FastAPI,HTTPException
 from pydantic import BaseModel,Field
 from fastapi.middleware.cors import CORSMiddleware
 from enum import Enum
 from uuid import uuid4
 from datetime import datetime,timezone
 from typing import Optional
-from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord
+from .db import SessionLocal,init_db,LotRecord,AuditRecord,LotTransitionRecord,EvidenceRecord,engine,RUNTIME
+from .schema_readiness import check_database
+from .runtime_config import require_release_authority
+from .forest_context import make_forest_router
+from .wildfire_observation import make_observation_router
+from fastapi.responses import JSONResponse
 from .state import LotStatus,can_transition
 from .evidence import EvidenceType, EvidenceStatus as EvidenceLevel
 from .regulatory import RuleRegistry,MP_BASELINE_RULES,RegulatoryStatus,RegulatoryContext
-from .auth import Principal, require_permission
+from .auth import Principal
+from .commercial_identity import require_active_permission, assert_current_commercial_identity
+from .commercial_lot_authority import scoped_lot
+from .db import CommercialLotScope
 from .ai_gateway import interpret
 from .ai_api import router as ai_router
 from .network_api import router as network_router
@@ -18,15 +27,72 @@ from .journey_api import router as journey_router
 from .work_api import router as work_router
 from .transaction_api import router as transaction_router
 from .evidence_objects_api import router as evidence_objects_router
-app=FastAPI(title="ARANYA API",version="0.6.0")
+@asynccontextmanager
+async def lifespan(_app):
+    require_release_authority(RUNTIME)
+    init_db()
+    if RUNTIME.requires_migrations:
+        check_database(engine, managed=True, require_restricted_role=RUNTIME.managed)
+    yield
+
+require_release_authority(RUNTIME)
+app=FastAPI(title="ARANYA API",version="0.6.0",lifespan=lifespan)
+if RUNTIME.commercial_epoch_read_key is not None:
+    from .commercial_identity_session_lab import install_read_profile
+    install_read_profile(app,RUNTIME)
 allowed_origins=[x.strip() for x in os.getenv("ARANYA_ALLOWED_ORIGINS","http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_credentials=False,allow_methods=["*"],allow_headers=["*"])
-app.include_router(ai_router)
-app.include_router(network_router)
-app.include_router(journey_router)
-app.include_router(work_router)
-app.include_router(transaction_router)
-app.include_router(evidence_objects_router)
+# Domain exposure is selected at registration, not by hiding UI links.
+economy_routes = APIRouter()
+if RUNTIME.economy_enabled:
+    app.include_router(ai_router)
+    app.include_router(network_router)
+    app.include_router(journey_router)
+    app.include_router(work_router)
+    app.include_router(transaction_router)
+    app.include_router(evidence_objects_router)
+if RUNTIME.forest_enabled:
+    app.include_router(make_forest_router(engine))
+    app.include_router(make_observation_router(engine, simulation=RUNTIME.simulation))
+if RUNTIME.forest_enabled and RUNTIME.environment in {'development', 'test'} and RUNTIME.simulation:
+    from .virtual_signed_intake import make_signed_router
+    app.include_router(make_signed_router(engine, simulation=True))
+    from .wildfire_review import make_review_router
+    app.include_router(make_review_router(engine, simulation=True))
+    from .wildfire_incident import make_incident_router
+    app.include_router(make_incident_router(engine, simulation=True))
+    from .wildfire_response import make_response_router
+    app.include_router(make_response_router(engine, simulation=True))
+    from .wildfire_closure import make_closure_router
+    app.include_router(make_closure_router(engine, simulation=True))
+    from .wildfire_recovery import make_recovery_router
+    app.include_router(make_recovery_router(engine, simulation=True))
+    from .wildfire_lifecycle import make_lifecycle_router
+    app.include_router(make_lifecycle_router(engine, simulation=True))
+    from .deployment_dossier import make_dossier_router
+    app.include_router(make_dossier_router(engine, simulation=True))
+    from .site_design_api import make_site_design_router
+    app.include_router(make_site_design_router(engine, simulation=True))
+    from .dossier_review import make_dossier_review_router
+    app.include_router(make_dossier_review_router(engine, simulation=True))
+    from .asu_sets import make_asu_sets_router
+    app.include_router(make_asu_sets_router(engine, simulation=True))
+    from .device_provisioning import make_device_provision_router
+    app.include_router(make_device_provision_router(engine, simulation=True))
+    from .gateway_diagnostics import make_gateway_router
+    app.include_router(make_gateway_router(engine, simulation=True))
+    from .gateway_workspace import make_gateway_workspace_router
+    app.include_router(make_gateway_workspace_router(engine, simulation=True))
+    from .device_health import make_device_health_router
+    app.include_router(make_device_health_router(engine, simulation=True))
+    from .measurement_monitor import make_measurement_router
+    app.include_router(make_measurement_router(engine, simulation=True))
+    from .equipment_workspace import make_equipment_workspace_router
+    app.include_router(make_equipment_workspace_router(engine, simulation=True))
+    from .spatial_workspace import make_spatial_router
+    app.include_router(make_spatial_router(engine, simulation=True))
+    from .spatial_assessment import make_spatial_assessment_router
+    app.include_router(make_spatial_assessment_router(engine, simulation=True))
 init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
@@ -45,8 +111,6 @@ class EvidenceIn(BaseModel):
 class EvidenceVerifyIn(BaseModel):
     status:EvidenceLevel
     verifier_note:str=Field(min_length=1)
-@app.on_event("startup")
-def startup(): init_db()
 def to_lot(r):
     return Lot(id=r.id,producer_id=r.producer_id,product=r.product,species=r.species,quantity_kg=r.quantity_kg,origin_state=r.origin_state,origin_district=r.origin_district,source_type=r.source_type,evidence_status=EvidenceStatus(r.evidence_status),regulatory_status=LotStatus(r.regulatory_status),status=LotStatus(r.status),created_at=r.created_at)
 def audit(db,action,entity_id,actor,data):
@@ -55,32 +119,46 @@ class AIRequest(BaseModel):
     message: str = Field(min_length=1)
     context: dict = {}
 
+@app.get("/health/live")
+def health_live():
+    return {"status":"ok"}
+
+@app.get("/health/ready")
+def health_ready():
+    try:
+        require_release_authority(RUNTIME)
+        check_database(engine, managed=RUNTIME.requires_migrations, require_restricted_role=RUNTIME.managed)
+    except Exception:
+        return JSONResponse(status_code=503, content={"status":"not_ready"})
+    return {"status":"ready"}
+
 @app.get("/health")
 def health(): return {"status":"ok","service":"aranya-api","version":"0.6.0","persistence":"sqlalchemy","regulatory_gate":True,"ai_mode":"local-first"}
-@app.post("/api/v1/lots",response_model=Lot,status_code=201)
-def create_lot(payload:ProduceIn, principal:Principal=require_permission("lot:create")):
+@economy_routes.post("/api/v1/lots",response_model=Lot,status_code=201)
+def create_lot(payload:ProduceIn, principal:Principal=require_active_permission("lot:create")):
     with SessionLocal() as db:
-        if principal.role.value=="PRODUCER" and payload.producer_id != principal.user_id: raise HTTPException(403,"Producer identity mismatch")
+        assert_current_commercial_identity(db.connection(),principal,lock=True)
+        if payload.producer_id != principal.user_id: raise HTTPException(403,"Delegated producer creation not qualified")
         lot_id=f"ARL-{uuid4().hex[:12].upper()}"; now=datetime.now(timezone.utc)
         r=LotRecord(id=lot_id,producer_id=payload.producer_id,product=payload.product,species=payload.species,quantity_kg=payload.quantity_kg,origin_state=payload.origin_state,origin_district=payload.origin_district,source_type=payload.source_type,evidence_status="CLAIMED",regulatory_status="UNKNOWN",status="ELIGIBILITY_REVIEW",created_at=now)
-        db.add(r); audit(db,"LOT_CREATED",lot_id,principal.user_id,{"status":r.status,"regulatory_status":r.regulatory_status}); db.commit(); db.refresh(r); return to_lot(r)
-@app.get("/api/v1/lots/{lot_id}",response_model=Lot)
-def get_lot(lot_id:str, principal:Principal=require_permission("lot:read")):
+        db.add(r); db.flush()
+        db.add(CommercialLotScope(lot_id=lot_id,organization_id=principal.organization_id,owner_id=principal.user_id,created_at=now))
+        audit(db,"LOT_CREATED",lot_id,principal.user_id,{"status":r.status,"regulatory_status":r.regulatory_status})
+        db.commit(); db.refresh(r); return to_lot(r)
+@economy_routes.get("/api/v1/lots/{lot_id}",response_model=Lot)
+def get_lot(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
-        r=db.get(LotRecord,lot_id)
-        if not r: raise HTTPException(404,"Lot not found")
-        return to_lot(r)
-@app.get("/api/v1/audit/{entity_id}")
-def get_audit(entity_id:str, principal:Principal=require_permission("audit:read:self")):
+        return to_lot(scoped_lot(db,lot_id,principal))
+@economy_routes.get("/api/v1/audit/{entity_id}")
+def get_audit(entity_id:str, principal:Principal=require_active_permission("audit:read:self")):
     with SessionLocal() as db:
+        scoped_lot(db,entity_id,principal)
         return [{"id":e.id,"action":e.action,"entity_id":e.entity_id,"actor":e.actor,"data":e.data,"occurred_at":e.occurred_at} for e in db.query(AuditRecord).filter(AuditRecord.entity_id==entity_id).order_by(AuditRecord.occurred_at).all()]
 
-@app.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
-def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_permission("evidence:create")):
+@economy_routes.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
+def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_active_permission("evidence:create")):
     with SessionLocal() as db:
-        lot=db.get(LotRecord,lot_id)
-        if not lot: raise HTTPException(404,"Lot not found")
-        if principal.role.value=="PRODUCER" and lot.producer_id != principal.user_id: raise HTTPException(403,"Evidence access denied")
+        lot=scoped_lot(db,lot_id,principal,write=True)
         evidence_id=f"ARE-{uuid4().hex[:12].upper()}"
         now=datetime.now(timezone.utc)
         metadata=dict(payload.metadata)
@@ -94,20 +172,22 @@ def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_perm
         db.commit()
         return {"id":evidence_id,"entity_id":lot_id,"evidence_type":record.evidence_type,"status":record.status,"content_hash":record.content_hash,"captured_at":record.captured_at}
 
-@app.get("/api/v1/lots/{lot_id}/evidence")
-def list_evidence(lot_id:str, principal:Principal=require_permission("lot:read")):
+@economy_routes.get("/api/v1/lots/{lot_id}/evidence")
+def list_evidence(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
-        lot=db.get(LotRecord,lot_id)
-        if not lot: raise HTTPException(404,"Lot not found")
-        if principal.role.value=="PRODUCER" and lot.producer_id != principal.user_id: raise HTTPException(403,"Evidence access denied")
+        lot=scoped_lot(db,lot_id,principal)
         return [{"id":e.id,"entity_id":e.entity_id,"evidence_type":e.evidence_type,"status":e.status,"source":e.source,"reference":e.reference,"metadata":e.metadata_json,"content_hash":e.content_hash,"captured_at":e.captured_at} for e in db.query(EvidenceRecord).filter(EvidenceRecord.entity_id==lot_id).order_by(EvidenceRecord.captured_at).all()]
 
-@app.post("/api/v1/evidence/{evidence_id}/verify")
-def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principal=require_permission("evidence:review")):
+@economy_routes.post("/api/v1/evidence/{evidence_id}/verify")
+def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principal=require_active_permission("evidence:review")):
     with SessionLocal() as db:
         previous=db.get(EvidenceRecord,evidence_id)
         if not previous: raise HTTPException(404,"Evidence not found")
-        if payload.status==EvidenceLevel.CLAIMED: raise HTTPException(409,"Verification must advance evidence status")
+        lot=scoped_lot(db,previous.entity_id,principal,review=True,write=True)
+        if payload.status!=EvidenceLevel.DOCUMENTED or previous.status!=EvidenceLevel.CLAIMED:
+            raise HTTPException(409,"Only documentary review is qualified")
+        if lot.evidence_status!=EvidenceLevel.CLAIMED.value:
+            raise HTTPException(409,"Current lot evidence state does not permit this review")
         order=list(EvidenceLevel)
         if order.index(payload.status) <= order.index(EvidenceLevel(previous.status)): raise HTTPException(409,"Evidence status must advance")
         new_id=f"ARE-{uuid4().hex[:12].upper()}"
@@ -118,16 +198,14 @@ def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principa
         item=EvidenceItem(new_id,previous.entity_id,EvidenceType(previous.evidence_type),payload.status,previous.source,previous.reference,now,metadata,previous.content_hash)
         record=EvidenceRecord(id=new_id,entity_id=previous.entity_id,evidence_type=previous.evidence_type,status=payload.status.value,source=previous.source,reference=previous.reference,metadata_json=metadata,content_hash=item.content_hash(),captured_at=now)
         db.add(record)
-        lot=db.get(LotRecord,previous.entity_id)
-        if lot: lot.evidence_status=payload.status.value
+        lot.evidence_status=payload.status.value
         audit(db,"EVIDENCE_VERIFIED",previous.entity_id,principal.user_id,{"previous_evidence_id":previous.id,"evidence_id":new_id,"status":payload.status.value,"content_hash":record.content_hash})
         db.commit()
         return {"id":new_id,"entity_id":record.entity_id,"status":record.status,"content_hash":record.content_hash}
-@app.post("/api/v1/lots/{lot_id}/transitions",response_model=Lot)
-def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_permission("lot:transition")):
+@economy_routes.post("/api/v1/lots/{lot_id}/transitions",response_model=Lot)
+def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_active_permission("lot:transition")):
     with SessionLocal() as db:
-        r=db.get(LotRecord,lot_id)
-        if not r: raise HTTPException(404,"Lot not found")
+        r=scoped_lot(db,lot_id,principal,write=True)
         current=LotStatus(r.status); target=payload.target_status
         if not can_transition(current,target): raise HTTPException(409,f"Invalid transition: {current.value} -> {target.value}")
         product_class="BAMBOO" if r.product.strip().upper()=="BAMBOO" or (r.species and "bamboo" in r.species.lower()) else "FOREST_PRODUCE"
@@ -139,3 +217,6 @@ def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_
         db.add(LotTransitionRecord(id=str(uuid4()),lot_id=lot_id,from_status=previous,to_status=target.value,actor=principal.user_id,reason=payload.reason,occurred_at=datetime.now(timezone.utc)))
         audit(db,"LOT_STATUS_CHANGED",lot_id,principal.user_id,{"from":previous,"to":target.value,"regulatory_status":d.status.value,"rule_ids":d.rule_ids,"reason":payload.reason})
         db.commit(); db.refresh(r); return to_lot(r)
+
+if RUNTIME.economy_enabled:
+    app.include_router(economy_routes)

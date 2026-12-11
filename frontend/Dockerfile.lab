@@ -1,0 +1,46 @@
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY app ./app
+COPY public ./public
+COPY tsconfig.json ./tsconfig.json
+COPY next.config.mjs ./next.config.mjs
+COPY scripts/build-profile.mjs scripts/check-build-profile.mjs ./scripts/
+ENV ARANYA_WEB_PROFILE=lab
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_ARANYA_API_URL=http://127.0.0.1:8000
+ENV NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true
+RUN npm run build
+# Explicit alternative; never a managed build or release authorization.
+FROM ${WOLFI_BASE} AS wolfi
+ARG NODE_PACKAGE=nodejs-24
+ARG NODE_PACKAGE_VERSION=24.24.0-r0
+ARG NODE_VERSION=v24.24.0
+USER root
+RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
+    apk add --no-cache "$NODE_PACKAGE=$NODE_PACKAGE_VERSION" ca-certificates; \
+    apk info -e glibc; apk info -v | tee /tmp/aranya-installed-packages.txt; grep -Fx "$NODE_PACKAGE-$NODE_PACKAGE_VERSION" /tmp/aranya-installed-packages.txt; rm /tmp/aranya-installed-packages.txt; \
+    test "$(node --version)" = "$NODE_VERSION"; \
+    ! command -v npm; ! command -v npx
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
+COPY --from=build --chown=65532:65532 /app /app
+USER 65532:65532
+EXPOSE 3000
+ENTRYPOINT ["node"]
+CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+
+# Preserve the legacy default until the separate adoption gate passes.
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS legacy
+WORKDIR /app
+# Runtime does not need npm's global package manager or its dependencies.
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=build --chown=node:node /app /app
+USER node
+EXPOSE 3000
+CMD ["node", "/app/node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0"]
