@@ -222,6 +222,46 @@ def verify(root, commit, api, web, profile="debian-openssl"):
         result.update(frontend_evidence_profile=profile,exact_paired_governed_forest_recording_qualified=True)
     return result
 
+
+def verify_preferred_lab_profile(root, *, profile, scope, commit, api, web, manifest_sha256):
+    """Review an exact retained candidate; not startup or release authorization.
+
+    All identities and the manifest digest must be supplied by the caller from
+    an independently trusted qualification record. No defaults or fallback.
+    Preserve the historical evidence manifest and the default-runtime gate.
+    """
+    require(profile == "wolfi-node24" and scope == "lab",
+            "Preferred runtime review requires explicit Wolfi Node24 lab scope")
+    require(isinstance(manifest_sha256, str)
+            and re.fullmatch(r"[0-9a-f]{64}", manifest_sha256),
+            "Expected pinned manifest SHA256")
+    root = Path(root)
+    path = root / "candidate-manifest.json"
+    require(path.is_file() and not path.is_symlink(), "Missing candidate manifest")
+    raw = path.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == manifest_sha256,
+            "Pinned candidate manifest mismatch")
+    retained = json.loads(raw)
+    computed = verify(root, commit, api, web, profile)
+    require(json.dumps(retained, sort_keys=True) == json.dumps(computed, sort_keys=True),
+            "Retained candidate evidence no longer reproduces manifest")
+    return {
+        "schema": "aranya.preferred-lab-runtime-review.v1",
+        "profile": profile,
+        "scope": scope,
+        "source_commit": commit,
+        "api_image_id": api,
+        "web_image_id": web,
+        "candidate_manifest_sha256": manifest_sha256,
+        "candidate_evidence_revalidated": True,
+        "runtime_major_version_deviation": True,
+        "historical_evidence_only": True,
+        "runtime_start_authorized": False,
+        "default_runtime_security_gate_replaced": False,
+        "release_authorized": False,
+        "production_authorized": False,
+    }
+
 if __name__=="__main__":
     if len(sys.argv) not in (5,6):
         raise SystemExit("Expected evidence root, commit, API ID, web ID and optional profile")

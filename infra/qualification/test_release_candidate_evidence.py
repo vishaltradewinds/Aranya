@@ -6,7 +6,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from release_candidate_evidence import verify
+from release_candidate_evidence import verify, verify_preferred_lab_profile
 from retain_qualified_images import verified_custody_evidence,frontend_tag
 
 class CandidateEvidence(unittest.TestCase):
@@ -367,3 +367,64 @@ class CandidateEvidence(unittest.TestCase):
         self.put("candidate-manifest.json",json.dumps(manifest))
         with self.assertRaises(ValueError):
             verified_custody_evidence(self.root,"123","1",self.commit)
+
+    def preferred_lab_fixture(self):
+        self.wolfi_fixture()
+        manifest=self.check_wolfi()
+        self.put("candidate-manifest.json",json.dumps(manifest))
+        return dict(profile="wolfi-node24",scope="lab",commit=self.commit,api=self.api,
+                    web=self.web,manifest_sha256=digest(self.root/"candidate-manifest.json"))
+
+    def test_preferred_lab_explicit_profile_replays_complete_evidence(self):
+        args=self.preferred_lab_fixture()
+        before=(self.root/"candidate-manifest.json").read_bytes()
+        result=verify_preferred_lab_profile(self.root,**args)
+        self.assertTrue(result["candidate_evidence_revalidated"])
+        self.assertTrue(result["historical_evidence_only"])
+        self.assertTrue(result["runtime_major_version_deviation"])
+        for key in ("runtime_start_authorized","default_runtime_security_gate_replaced",
+                    "release_authorized","production_authorized"):
+            self.assertIs(result[key],False)
+        self.assertEqual((self.root/"candidate-manifest.json").read_bytes(),before)
+
+    def test_preferred_lab_denies_managed_or_unknown_scope(self):
+        args=self.preferred_lab_fixture()
+        for scope in ("staging","production","combined_lab","",None):
+            with self.subTest(scope=scope),self.assertRaises(ValueError):
+                verify_preferred_lab_profile(self.root,**{**args,"scope":scope})
+
+    def test_preferred_lab_denies_legacy_or_unknown_profile(self):
+        args=self.preferred_lab_fixture()
+        for profile in ("debian-openssl","wolfi-node22","",None):
+            with self.subTest(profile=profile),self.assertRaises(ValueError):
+                verify_preferred_lab_profile(self.root,**{**args,"profile":profile})
+
+    def test_preferred_lab_denies_wrong_manifest_pin(self):
+        args=self.preferred_lab_fixture()
+        for pin in ("f"*64,"",None):
+            with self.subTest(pin=pin),self.assertRaises(ValueError):
+                verify_preferred_lab_profile(self.root,**{**args,"manifest_sha256":pin})
+
+    def test_preferred_lab_denies_wrong_source_or_pair(self):
+        args=self.preferred_lab_fixture()
+        for key,value in (("commit","f"*40),("api",self.web),("web",self.api)):
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                verify_preferred_lab_profile(self.root,**{**args,key:value})
+
+    def test_preferred_lab_denies_evidence_substitution(self):
+        args=self.preferred_lab_fixture()
+        self.put("paired-api/native-evidence.json","substituted evidence")
+        with self.assertRaises(ValueError):
+            verify_preferred_lab_profile(self.root,**args)
+
+    def test_preferred_lab_denies_authority_mutation_even_with_updated_pin(self):
+        args=self.preferred_lab_fixture()
+        manifest=json.loads((self.root/"candidate-manifest.json").read_text())
+        for key,value in (("production_authorized",True),("release_authorized",True),
+                          ("default_runtime_security_gate_replaced",True),
+                          ("production_authorized",0)):
+            with self.subTest(key=key,value=value):
+                self.put("candidate-manifest.json",json.dumps({**manifest,key:value}))
+                with self.assertRaises(ValueError):
+                    verify_preferred_lab_profile(self.root,**{**args,
+                        "manifest_sha256":digest(self.root/"candidate-manifest.json")})
