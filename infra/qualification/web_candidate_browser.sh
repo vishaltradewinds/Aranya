@@ -141,12 +141,7 @@ fi
 if [ "${ARANYA_PAIR_WOLFI:-0}" = 2 ]; then
     # The candidate API remains unmodified. TestClient-only dependencies
     # and fixture creation run in a separate disposable test image.
-    docker build -t aranya-paired-testclient-fixture -f - . <<'DOCKERFILE'
-FROM aranya-wolfi-mqtt-client-fixture
-USER 0
-RUN python -m pip install --no-cache-dir httpx==0.28.1
-USER 10001:10001
-DOCKERFILE
+    docker build -f infra/qualification/Dockerfile.fixture --target testclient -t aranya-paired-testclient-fixture .
     export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
     export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
     echo "::add-mask::$DATABASE_URL"

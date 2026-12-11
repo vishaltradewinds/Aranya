@@ -1,0 +1,42 @@
+"""Static regression checks for qualification-only image wiring."""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+class FixtureContractTests(unittest.TestCase):
+    def test_legacy_base_remains_default(self):
+        docker = (ROOT / "Dockerfile").read_text()
+        stages = re.findall(r"^FROM .+$", docker, re.M)
+        self.assertEqual(len(stages), 1)
+        self.assertRegex(stages[0], r"^FROM python:3\.11-slim@sha256:[0-9a-f]{64} AS legacy$")
+        self.assertNotIn("httpx==", docker)
+        self.assertNotIn("paho-mqtt==", docker)
+
+    def test_fixture_targets_are_separate(self):
+        recipe = (ROOT / "infra/qualification/Dockerfile.fixture").read_text()
+        mqtt, client = recipe.split("FROM aranya-wolfi-mqtt-client-fixture AS testclient")
+        self.assertIn("FROM aranya-wolfi-mqtt-client-fixture AS mqtt", mqtt)
+        self.assertIn("paho-mqtt==2.1.0", mqtt)
+        self.assertNotIn("httpx==", mqtt)
+        self.assertIn("httpx==0.28.1", client)
+        self.assertNotIn("paho-mqtt==", client)
+        self.assertTrue(client.strip().endswith("USER 10001:10001"))
+
+    def test_both_mqtt_jobs_select_explicit_fixture_target(self):
+        workflow = (ROOT / ".github/workflows/artifact-security.yml").read_text()
+        self.assertEqual(workflow.count("docker build --target legacy -t aranya-wolfi-mqtt-client-fixture ."), 2)
+        self.assertEqual(workflow.count("docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture ."), 2)
+        self.assertNotIn("FROM aranya-wolfi-mqtt-client-fixture", workflow)
+        self.assertIn('test "$(docker inspect --format \'{{.HostConfig.ReadonlyRootfs}}\' "$cid")" = true', workflow)
+
+    def test_browser_uses_separate_testclient_image(self):
+        harness = (ROOT / "infra/qualification/web_candidate_browser.sh").read_text()
+        self.assertEqual(harness.count("docker build -f infra/qualification/Dockerfile.fixture --target testclient -t aranya-paired-testclient-fixture ."), 1)
+        self.assertNotIn("FROM aranya-wolfi-mqtt-client-fixture", harness)
+        self.assertIn('test "$departmental_fixture_id" != "$api_expected"', harness)
+        self.assertIn('test "$departmental_fixture_id" != "$candidate"', harness)
+
+if __name__ == "__main__":
+    unittest.main()

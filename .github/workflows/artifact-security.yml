@@ -749,12 +749,8 @@ jobs:
           YAML
           # Test-only client/broker image, never the API server or a release candidate.
           # Reuse the existing locked Debian build and MQTT acceptance dependencies.
-          docker build -t aranya-wolfi-mqtt-client-fixture .
-          docker build -t aranya-wolfi-mqtt-broker-fixture -f - . <<'DOCKERFILE'
-          FROM aranya-wolfi-mqtt-client-fixture
-          USER 0
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
-          DOCKERFILE
+          docker build --target legacy -t aranya-wolfi-mqtt-client-fixture .
+          docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
           "${compose[@]}" config --quiet
           "${compose[@]}" up -d --wait --wait-timeout 120 db
           "${compose[@]}" run --rm --no-deps migrate
@@ -1238,12 +1234,8 @@ jobs:
           YAML
           # Test-only client/broker image, never the API server or a release candidate.
           # Reuse the existing locked Debian build and MQTT acceptance dependencies.
-          docker build -t aranya-wolfi-mqtt-client-fixture .
-          docker build -t aranya-wolfi-mqtt-broker-fixture -f - . <<'DOCKERFILE'
-          FROM aranya-wolfi-mqtt-client-fixture
-          USER 0
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0 && rm -rf /var/lib/apt/lists/*
-          DOCKERFILE
+          docker build --target legacy -t aranya-wolfi-mqtt-client-fixture .
+          docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
           "${compose[@]}" config --quiet
           "${compose[@]}" up -d --wait --wait-timeout 120 db
           "${compose[@]}" run --rm --no-deps migrate
