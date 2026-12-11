@@ -54,7 +54,7 @@ for root,user in ((Path("wolfi-web"),"65532:65532"),(Path("wolfi-web/paired-api"
     sbom=json.loads(sbom_path.read_text())
     assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
 runtime=json.loads(Path("wolfi-web/runtime.json").read_text())
-assert runtime["node"]=="v24.22.3" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["node"]=="v24.24.0" and runtime["uid"]==runtime["gid"]==65532
 assert runtime["production_authorized"] is False
 assert runtime["diagnostic_runtime_deviation"] is True
 PY

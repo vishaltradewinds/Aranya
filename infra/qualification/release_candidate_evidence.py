@@ -13,7 +13,11 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
-def verify(root, commit, api, web, profile="debian-openssl"):
+# Historical manifests must remain reproducible; fresh qualification is stricter.
+REVIEWED_NODE24_VERSIONS = ("v24.22.3", "v24.24.0")
+CURRENT_NODE24_VERSION = "v24.24.0"
+
+def verify(root, commit, api, web, profile="debian-openssl", *, fresh=False):
     root = Path(root)
     require(SHA.fullmatch(commit) and ID.fullmatch(api) and ID.fullmatch(web) and api != web,
             "Invalid source or image identity")
@@ -47,7 +51,7 @@ def verify(root, commit, api, web, profile="debian-openssl"):
         require((root/"source-commit.txt").read_text().strip()==commit,"Web source commit mismatch")
         require((root/"base.txt").read_text().strip()==read("base.txt").strip(),"Pair base mismatch")
         runtime=json.loads((root/"runtime.json").read_text())
-        require(runtime.get("node")=="v24.22.3" and runtime.get("uid")==runtime.get("gid")==65532
+        require(runtime.get("node") in ((CURRENT_NODE24_VERSION,) if fresh else REVIEWED_NODE24_VERSIONS) and runtime.get("uid")==runtime.get("gid")==65532
                 and runtime.get("diagnostic_runtime_deviation") is True
                 and runtime.get("production_authorized") is False,"Unexpected frontend runtime")
         require((root/"governed-pair-identities.txt").read_text().split()==["api",api,"web",web],"Governed pair mismatch")
@@ -266,6 +270,6 @@ if __name__=="__main__":
     if len(sys.argv) not in (5,6):
         raise SystemExit("Expected evidence root, commit, API ID, web ID and optional profile")
     root=Path(sys.argv[1])
-    result=verify(root,*sys.argv[2:])
+    result=verify(root,*sys.argv[2:],fresh=True)
     (root/"candidate-manifest.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
     print("Exact paired candidate evidence verified; no release authorization")

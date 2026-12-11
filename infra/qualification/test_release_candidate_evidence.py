@@ -144,6 +144,23 @@ class CandidateEvidence(unittest.TestCase):
         self.put("candidate-manifest.json",json.dumps(manifest))
         with self.assertRaises(ValueError):
             verified_custody_evidence(self.root,"123","1",self.commit)
+    def test_fresh_wolfi_requires_current_exact_patch(self):
+        self.wolfi_fixture()
+        with self.assertRaises(ValueError):
+            verify(self.root,self.commit,self.api,self.web,"wolfi-node24",fresh=True)
+        # Historical evidence remains reproducible, not current acceptance.
+        self.check_wolfi()
+        runtime=json.loads((self.root/"runtime.json").read_text())
+        runtime["node"]="v24.24.0"
+        self.put("runtime.json",json.dumps(runtime))
+        verify(self.root,self.commit,self.api,self.web,"wolfi-node24",fresh=True)
+        self.check_wolfi()
+        for version in ("v24.23.0","v24.25.0","v25.0.0"):
+            runtime["node"]=version
+            self.put("runtime.json",json.dumps(runtime))
+            with self.assertRaises(ValueError):
+                self.check_wolfi()
+
     def test_wolfi_profile_complete(self):
         self.wolfi_fixture()
         result=self.check_wolfi()

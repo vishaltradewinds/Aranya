@@ -41,8 +41,8 @@ test("preferred Wolfi target retains the shared synthetic build and strict runti
   const end=docker.indexOf(" AS legacy");
   assert.ok(start>docker.indexOf("RUN npm run build")&&end>start);
   const stage=docker.slice(start,end);
-  for(const value of ["ARG NODE_PACKAGE=nodejs-24","ARG NODE_PACKAGE_VERSION=24.22.3-r2",
-    "ARG NODE_VERSION=v24.22.3","apk add --no-cache",
+  for(const value of ["ARG NODE_PACKAGE=nodejs-24","ARG NODE_PACKAGE_VERSION=24.24.0-r0",
+    "ARG NODE_VERSION=v24.24.0","apk add --no-cache",
     'test "$(node --version)" = "$NODE_VERSION"',"! command -v npm; ! command -v npx",
     "COPY --from=build --chown=65532:65532 /app /app","USER 65532:65532",
     'ENTRYPOINT ["node"]']) assert.ok(stage.includes(value),value);

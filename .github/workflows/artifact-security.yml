@@ -517,8 +517,8 @@ jobs:
             node_version: v22.23.5
           - candidate: node24
             package: nodejs-24
-            package_version: 24.22.3-r2
-            node_version: v24.22.3
+            package_version: 24.24.0-r0
+            node_version: v24.24.0
     env:
       NODE_PACKAGE: ${{ matrix.package }}
       NODE_PACKAGE_VERSION: ${{ matrix.package_version }}

@@ -16,8 +16,8 @@ RUN npm run build
 # Explicit alternative; never a managed build or release authorization.
 FROM ${WOLFI_BASE} AS wolfi
 ARG NODE_PACKAGE=nodejs-24
-ARG NODE_PACKAGE_VERSION=24.22.3-r2
-ARG NODE_VERSION=v24.22.3
+ARG NODE_PACKAGE_VERSION=24.24.0-r0
+ARG NODE_VERSION=v24.24.0
 USER root
 RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
     apk add --no-cache "$NODE_PACKAGE=$NODE_PACKAGE_VERSION" ca-certificates; \
