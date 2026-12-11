@@ -1,4 +1,5 @@
-ARG BASE
+# Pinned default for the preferred lab candidate; diagnostics may pass explicit bases.
+ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
 FROM $BASE AS os
 USER 0
 RUN apk add --no-cache python-3.11 ca-certificates && python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'

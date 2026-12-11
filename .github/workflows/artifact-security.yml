@@ -541,27 +541,7 @@ jobs:
           # Fail before the expensive app build if the exact signed package is absent.
           docker run --rm --platform linux/amd64 --entrypoint sh "$base" -ec 'apk update; apk policy "$1"; apk add --simulate "$1=$2" ca-certificates' sh "$NODE_PACKAGE" "$NODE_PACKAGE_VERSION" 2>&1 | tee wolfi-web/package-availability.txt
           docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target build -t aranya-wolfi-web-source frontend
-          docker build --platform linux/amd64 --build-arg BASE="$base" --build-arg NODE_PACKAGE="$NODE_PACKAGE" --build-arg NODE_PACKAGE_VERSION="$NODE_PACKAGE_VERSION" --build-arg NODE_VERSION="$NODE_VERSION" -t aranya-web-wolfi-diagnostic -f - . <<'DOCKERFILE'
-          ARG BASE
-          FROM aranya-wolfi-web-source AS source
-          FROM $BASE
-          ARG NODE_PACKAGE
-          ARG NODE_PACKAGE_VERSION
-          ARG NODE_VERSION
-          USER root
-          RUN set -eux; . /etc/os-release; test "$ID" = wolfi; \
-              apk add --no-cache "$NODE_PACKAGE=$NODE_PACKAGE_VERSION" ca-certificates; \
-              apk info -e glibc; apk info -v | tee /tmp/aranya-installed-packages.txt; grep -Fx "$NODE_PACKAGE-$NODE_PACKAGE_VERSION" /tmp/aranya-installed-packages.txt; rm /tmp/aranya-installed-packages.txt; \
-              test "$(node --version)" = "$NODE_VERSION"; \
-              ! command -v npm; ! command -v npx
-          WORKDIR /app
-          ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
-          COPY --from=source --chown=65532:65532 /app /app
-          USER 65532:65532
-          EXPOSE 3000
-          ENTRYPOINT ["node"]
-          CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
-          DOCKERFILE
+          docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target wolfi --build-arg WOLFI_BASE="$base" --build-arg NODE_PACKAGE="$NODE_PACKAGE" --build-arg NODE_PACKAGE_VERSION="$NODE_PACKAGE_VERSION" --build-arg NODE_VERSION="$NODE_VERSION" -t aranya-web-wolfi-diagnostic frontend
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-wolfi-diagnostic > wolfi-web/image.txt
           docker run --rm --network none --entrypoint sh aranya-web-wolfi-diagnostic -ec 'apk info -v; apk info -e glibc; ! command -v npm; ! command -v npx' > wolfi-web/packages.txt
           for image in aranya-wolfi-web-source aranya-web-wolfi-diagnostic; do

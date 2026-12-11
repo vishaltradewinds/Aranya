@@ -33,3 +33,27 @@ test("lab Docker context includes only the explicit build guard inputs",()=>{
   assert.match(docker,/^COPY next\.config\.mjs \.\/next\.config\.mjs$/m);
   assert.match(docker,/^COPY scripts\/build-profile\.mjs scripts\/check-build-profile\.mjs \.\/scripts\/$/m);
 });
+
+test("preferred Wolfi target retains the shared synthetic build and strict runtime contract",()=>{
+  const docker=readFileSync(new URL("../Dockerfile.lab",import.meta.url),"utf8");
+  assert.match(docker,/^ARG WOLFI_BASE=cgr\.dev\/chainguard\/wolfi-base@sha256:[0-9a-f]{64}$/m);
+  const start=docker.indexOf("FROM ${WOLFI_BASE} AS wolfi");
+  const end=docker.indexOf(" AS legacy");
+  assert.ok(start>docker.indexOf("RUN npm run build")&&end>start);
+  const stage=docker.slice(start,end);
+  for(const value of ["ARG NODE_PACKAGE=nodejs-24","ARG NODE_PACKAGE_VERSION=24.22.3-r2",
+    "ARG NODE_VERSION=v24.22.3","apk add --no-cache",
+    'test "$(node --version)" = "$NODE_VERSION"',"! command -v npm; ! command -v npx",
+    "COPY --from=build --chown=65532:65532 /app /app","USER 65532:65532",
+    'ENTRYPOINT ["node"]']) assert.ok(stage.includes(value),value);
+  assert.match(docker,/^ENV ARANYA_WEB_PROFILE=lab$/m);
+  assert.match(docker,/^ENV NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true$/m);
+});
+
+test("legacy runtime remains the final default stage",()=>{
+  const docker=readFileSync(new URL("../Dockerfile.lab",import.meta.url),"utf8");
+  const stages=docker.split(/\r?\n/).filter(line=>line.startsWith("FROM "));
+  assert.equal(stages.length,3);
+  assert.match(stages.at(-1),/^FROM node:22-bookworm-slim@sha256:[0-9a-f]{64} AS legacy$/);
+  assert.match(docker.slice(docker.lastIndexOf(" AS legacy")),/^USER node$/m);
+});
