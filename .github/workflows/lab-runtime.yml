@@ -67,11 +67,38 @@ jobs:
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
       - name: Native PostgreSQL TLS certificate qualification
         run: sh infra/postgres/tls_acceptance.sh
-      - name: Install disposable broker acceptance dependencies
-        run: |
-          docker compose -f compose.lab.yml exec -T -u 0 api sh -ec 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && python -m pip install --no-cache-dir paho-mqtt==2.1.0'
       - name: Native TLS MQTT device provisioning, telemetry and review journey
-        run: docker compose -f compose.lab.yml exec -T -u 0 api python -m app.lab_demo --mqtt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$COMPOSE_PROJECT_NAME" = aranya-ci-lab
+          api=$(docker compose -f compose.lab.yml ps -q api)
+          test -n "$api"
+          api_image=$(docker inspect --format '{{.Image}}' "$api")
+          test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = 10001:10001
+          # The fixture derives from the exact clean legacy lab image, not the running filesystem.
+          docker tag "$api_image" aranya-wolfi-mqtt-client-fixture
+          docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
+          fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-broker-fixture)
+          test "$fixture" != "$api_image"
+          clean_probe='import importlib.util,shutil; assert importlib.util.find_spec("paho") is None; assert shutil.which("mosquitto") is None'
+          docker exec "$api" python -c "$clean_probe"
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          echo "::add-mask::$DATABASE_URL"
+          # Share only the disposable API network namespace, not its filesystem.
+          docker run --rm --network "container:$api" --user 0 \
+            -e DATABASE_URL -e ARANYA_JWT_SECRET -e ARANYA_ENV=test \
+            -e ARANYA_SIMULATION=true -e ARANYA_INTEGRATED_LAB=true -e ARANYA_ALLOW_CREATE_ALL=false \
+            --entrypoint python "$fixture" -m app.lab_demo --mqtt \
+            | tee "$RUNNER_TEMP/aranya-native-mqtt.txt"
+          grep -Fq 'Native TLS MQTT authentication and write ACL probes: 4/4 passed' "$RUNNER_TEMP/aranya-native-mqtt.txt"
+          test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM virtual_signed_events')" = 6
+          test "$(docker compose -f compose.lab.yml ps -q api)" = "$api"
+          test "$(docker inspect --format '{{.Image}}' "$api")" = "$api_image"
+          docker exec "$api" python -c "$clean_probe"
+          printf 'api %s\nfixture %s\n' "$api_image" "$fixture"
       - name: Reduced backend native PostgreSQL read parity
         run: sh infra/qualification/reduced_native.sh
       - name: Native database tenant privilege and grant locking acceptance

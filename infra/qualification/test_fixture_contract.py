@@ -38,5 +38,22 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn('test "$departmental_fixture_id" != "$api_expected"', harness)
         self.assertIn('test "$departmental_fixture_id" != "$candidate"', harness)
 
+    def test_native_mqtt_uses_external_fixture_without_api_install(self):
+        workflow = (ROOT / ".github/workflows/lab-runtime.yml").read_text()
+        mqtt = workflow.split("      - name: Native TLS MQTT device provisioning, telemetry and review journey", 1)[1].split("      - name:", 1)[0]
+        self.assertNotIn("apt-get", workflow)
+        self.assertNotIn("paho-mqtt", workflow)
+        self.assertIn('docker tag "$api_image" aranya-wolfi-mqtt-client-fixture', mqtt)
+        self.assertIn("Dockerfile.fixture --target mqtt", mqtt)
+        self.assertIn('test "$fixture" != "$api_image"', mqtt)
+        self.assertIn('--network "container:$api"', mqtt)
+        self.assertIn('--entrypoint python "$fixture" -m app.lab_demo --mqtt', mqtt)
+        self.assertEqual(mqtt.count('docker exec "$api" python -c "$clean_probe"'), 2)
+        self.assertIn('find_spec("paho") is None', mqtt)
+        self.assertIn('shutil.which("mosquitto") is None', mqtt)
+        self.assertIn("4/4 passed", mqtt)
+        self.assertIn("SELECT count(*) FROM virtual_signed_events", mqtt)
+        self.assertIn('test "$(docker inspect --format \'{{.Image}}\' "$api")" = "$api_image"', mqtt)
+
 if __name__ == "__main__":
     unittest.main()
