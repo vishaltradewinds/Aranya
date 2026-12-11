@@ -949,6 +949,29 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" = "$api"
           test "$(docker image inspect --format '{{.Id}}' aranya-web-wolfi-diagnostic)" = "$web"
           python3 infra/qualification/release_candidate_evidence.py wolfi-web "$(git rev-parse HEAD)" "$api" "$web" wolfi-node24
+      - name: Review explicit preferred Wolfi laboratory runtime evidence
+        if: matrix.candidate == 'node24'
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r api api_user < wolfi-web/paired-api/image.txt
+          read -r web web_user < wolfi-web/image.txt
+          test "$api_user" = 10001:10001
+          test "$web_user" = 65532:65532
+          source="$(git rev-parse HEAD)"
+          manifest_sha="$(sha256sum wolfi-web/candidate-manifest.json | cut -d' ' -f1)"
+          # Fresh same-job manifest pin, not an independently signed or historical pin.
+          # Log the receipt outside the manifest inventory; do not modify retained evidence.
+          PYTHONPATH=infra/qualification python3 - "$source" "$api" "$web" "$manifest_sha" <<'PY'
+          import json
+          import sys
+          from release_candidate_evidence import verify_preferred_lab_profile
+          source, api, web, manifest_sha = sys.argv[1:]
+          receipt = verify_preferred_lab_profile(
+              "wolfi-web", profile="wolfi-node24", scope="lab",
+              commit=source, api=api, web=web, manifest_sha256=manifest_sha)
+          print("PREFERRED_LAB_RUNTIME_REVIEW " + json.dumps(receipt, sort_keys=True))
+          PY
       - name: Package qualified Wolfi lab images for explicitly requested custody
         if: matrix.candidate == 'node24' && github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
         run: |
