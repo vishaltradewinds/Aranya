@@ -10,7 +10,8 @@ from types import MappingProxyType
 import json
 import re
 
-CONTRACT = "ARANYA-INSTITUTIONAL-FIXTURE/1"
+CONTRACT = "ARANYA-INSTITUTIONAL-FIXTURE/2"
+AUTHORITY_CONTRACT = "ARANYA-INSTITUTIONAL-FIXTURE-AUTHORITY/1"
 MAX_BYTES = 65536
 MAX_HISTORY = 100
 
@@ -34,12 +35,25 @@ SOURCES = MappingProxyType({
     "INT-10": Source("RupayKg / CCTS", "Authorized evidence custodian", "exchange", "ecological-reference"),
 })
 
+# Fictional publisher namespaces, not official identifiers or approved APIs.
+NAMESPACES = MappingProxyType({
+    "SYN-FSI-NRT": "INT-01", "SYN-MP-FAMS": "INT-01", "SYN-VAN-AGNI": "INT-01",
+    "SYN-MP-GIS": "INT-02", "SYN-CG-GIS": "INT-02",
+    "SYN-SACHET": "INT-03", "SYN-MSTRIPES": "INT-04",
+    "SYN-CAMPA": "INT-05", "SYN-EGREENWATCH": "INT-05", "SYN-DIGITAL-APO": "INT-05",
+    "SYN-ANAVARAN": "INT-06", "SYN-MP-FOMS": "INT-06",
+    "SYN-PARIVESH": "INT-07", "SYN-NTPS": "INT-08", "SYN-MP-IFPMS": "INT-08",
+    "SYN-MP-MFP": "INT-09", "SYN-CG-MFP": "INT-09", "SYN-TRIFED": "INT-09",
+})
+PURPOSES = frozenset(("FIXTURE_IMPORT", "FIXTURE_REVIEW"))
+
 def catalog():
     return {"contract": CONTRACT, "sources": [
         {"source": key, **asdict(value), "status": "DISCOVERED_NOT_AUTHORIZED",
          "live_access": False, "writeback": False}
         for key, value in SOURCES.items()
-    ], "production_authorized": False}
+    ], "namespaces": [{"namespace": k, "source": v, "official": False} for k, v in NAMESPACES.items()],
+        "production_authorized": False}
 
 def _synthetic(value):
     return type(value) is str and re.fullmatch(r"SYN-[A-Za-z0-9_-]{1,48}", value) is not None
@@ -61,6 +75,7 @@ def _digest(value):
 @dataclass(frozen=True)
 class Receipt:
     source: str
+    namespace: str
     domain: str
     record_type: str
     organization: str
@@ -77,7 +92,7 @@ class Receipt:
     @property
     def identity(self):
         # Association/scope is not a global source event identity.
-        return (self.source, self.domain, self.record_type, self.organization,
+        return (self.source, self.namespace, self.domain, self.record_type, self.organization,
                 self.jurisdiction, self.reference)
 
     @property
@@ -95,6 +110,8 @@ def _validate(receipt):
         raise ValueError("Invalid fixture receipt")
     if type(receipt.source) is not str or receipt.source not in SOURCES:
         raise ValueError("Unknown source")
+    if type(receipt.namespace) is not str or NAMESPACES.get(receipt.namespace) != receipt.source:
+        raise ValueError("Unknown or mismatched fictional publisher namespace")
     source = SOURCES[receipt.source]
     if source.domain == "exchange" or (receipt.domain, receipt.record_type) != (source.domain, source.record_type):
         raise ValueError("Domain mismatch or conditional exchange held")
@@ -113,12 +130,12 @@ def _validate(receipt):
         raise ValueError("Invalid digest or chronology")
     return receipt
 
-def prepare_fixture(raw, *, source, domain, record_type, organization, jurisdiction,
+def prepare_fixture(raw, *, source, namespace, domain, record_type, organization, jurisdiction,
                     boundary_version, policy_version, reference, revision, supersedes,
                     observed_at, received_at, simulated):
     if simulated is not True or type(raw) is not bytes or not 0 < len(raw) <= MAX_BYTES:
         raise ValueError("Bounded synthetic bytes required")
-    return _validate(Receipt(source, domain, record_type, organization, jurisdiction,
+    return _validate(Receipt(source, namespace, domain, record_type, organization, jurisdiction,
                              boundary_version, policy_version, reference, revision,
                              supersedes, observed_at, received_at, sha256(raw).hexdigest()))
 
@@ -163,3 +180,64 @@ def classify_fixture(receipt, history=()):
             "jurisdiction_verified": False, "live_access_authorized": False,
             "external_transfer_authorized": False, "writeback_authorized": False,
             "production_authorized": False}
+
+@dataclass(frozen=True)
+class FixtureGrant:
+    grant_id: str
+    actor: str
+    organization: str
+    jurisdiction: str
+    source: str
+    namespace: str
+    domain: str
+    record_type: str
+    boundary_version: str
+    policy_version: str
+    purpose: str
+    valid_from: str
+    valid_until: str
+    revoked: bool
+
+    @property
+    def sha256(self):
+        return _digest({"contract": AUTHORITY_CONTRACT, **asdict(self)})
+
+def governed_fixture(receipt, history=(), *, grant, expected_grant_sha256, actor, purpose, now):
+    """A relying-party-pinned fictional grant, never a caller-issued permission.
+
+    The grant, digest, actor and clock must be supplied by a trusted test
+    harness. No real identity, DB grant lookup, durable custody or atomic
+    revocation is implied. Never expose this function as a request endpoint.
+    """
+    _validate(receipt)
+    if type(grant) is not FixtureGrant or not _hash(expected_grant_sha256):
+        raise ValueError("Explicit pinned grant required")
+    if not all(_synthetic(x) for x in (grant.grant_id, grant.actor, actor)):
+        raise ValueError("Fictional actor and grant required")
+    if type(purpose) is not str or purpose not in PURPOSES or grant.purpose != purpose:
+        raise ValueError("Purpose not granted")
+    if grant.actor != actor or grant.revoked is not False:
+        raise ValueError("Actor mismatch or revoked grant")
+    fields = ("organization", "jurisdiction", "source", "namespace", "domain",
+              "record_type", "boundary_version", "policy_version")
+    if any(getattr(grant, field) != getattr(receipt, field) for field in fields):
+        raise ValueError("Grant scope mismatch")
+    if grant.sha256 != expected_grant_sha256:
+        raise ValueError("Grant pin mismatch")
+    instant = _time(now)
+    if not (_time(grant.valid_from) <= instant < _time(grant.valid_until)):
+        raise ValueError("Grant not current")
+    if _time(receipt.received_at) > instant:
+        raise ValueError("Future receipt")
+    if type(history) is not tuple or len(history) > MAX_HISTORY:
+        raise ValueError("Bounded fixture history required")
+    if any(_time(_validate(item).received_at) > instant for item in history):
+        raise ValueError("Future history")
+    result = classify_fixture(receipt, history)
+    decision = {"contract": AUTHORITY_CONTRACT, "actor": actor,
+                "purpose": purpose, "grant_sha256": expected_grant_sha256,
+                "evaluated_at": now, "classification_sha256": _digest(result)}
+    return {**result, "fixture_authority": decision,
+            "fixture_authority_sha256": _digest(decision),
+            "fixture_grant_match": True, "real_actor_authenticated": False,
+            "transaction_authority_verified": False}
