@@ -65,6 +65,13 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Native PostgreSQL/PostGIS spatial geometry and API boundary smoke
+        run: docker compose -f compose.lab.yml exec -T api python -m app.spatial_postgis_probe
+      - name: Frontend synthetic spatial validator tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:spatial
       - name: Native PostgreSQL TLS certificate qualification
         run: sh infra/postgres/tls_acceptance.sh
       - name: Native TLS MQTT device provisioning, telemetry and review journey
