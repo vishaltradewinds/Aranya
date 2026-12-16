@@ -1,7 +1,7 @@
 import styles from "./workspace.module.css"
 
-import type { SpatialSnapshot } from "./spatial-types"
-export type { SpatialSnapshot } from "./spatial-types"
+import type { SpatialSnapshot } from "./spatial-validation"
+export type { SpatialSnapshot } from "./spatial-validation"
 export { validSpatial } from "./spatial-validation"
 
 
