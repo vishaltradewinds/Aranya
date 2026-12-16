@@ -102,9 +102,7 @@ def main():
         assert get(workspace, field_token)[0] == 404
     finally:
         cleanup()
-        print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 16/16 passed")
-    finally:
-        cleanup()
+    print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 16/16 passed")
 
 
 if __name__ == "__main__":
