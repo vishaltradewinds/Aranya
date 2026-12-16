@@ -65,6 +65,8 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Compile native spatial qualification probe
+        run: docker compose -f compose.lab.yml exec -T api python -m py_compile app/spatial_postgis_probe.py
       - name: Native PostgreSQL/PostGIS spatial geometry and API boundary smoke
         run: docker compose -f compose.lab.yml exec -T api python -m app.spatial_postgis_probe
       - name: Set up Node 22 for TypeScript validator tests
