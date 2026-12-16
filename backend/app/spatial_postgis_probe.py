@@ -71,8 +71,8 @@ def main():
         except HTTPError as error:
             return error.code, json.loads(error.read())
 
-    seed()
     try:
+        seed()
         status, _ = get(workspace)
         assert status == 401, status
         status, _ = get(assessment)
