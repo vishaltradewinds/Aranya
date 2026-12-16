@@ -8,7 +8,11 @@ from app.auth import Principal, Role, issue_token
 from app.db import engine
 
 ORG = "__aranya_spatial_probe_org__"
+RESERVE = "__aranya_spatial_probe_reserve__"
+DIVISION = "__aranya_spatial_probe_division__"
+RANGE = "__aranya_spatial_probe_range__"
 UNIT = "__aranya_spatial_probe_unit__"
+SIBLING = "__aranya_spatial_probe_sibling__"
 FIELD = "__aranya_spatial_probe_field__"
 REVIEWER = "__aranya_spatial_probe_reviewer__"
 SET = "__aranya_spatial_probe_set__"
@@ -19,7 +23,10 @@ def seed():
     with engine.begin() as c:
         c.execute(text("INSERT INTO organizations(id,name,org_type,created_at) VALUES (:org,'Disposable spatial qualification','FOREST_DEPARTMENT',:now)"), {"org":ORG,"now":now})
         c.execute(text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:field,:org,'Synthetic field actor','FOREST_FIELD',true,:now),(:reviewer,:org,'Synthetic independent reviewer','FOREST_SUPERVISOR',true,:now)"), {"field":FIELD,"reviewer":REVIEWER,"org":ORG,"now":now})
-        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:unit,NULL,'Disposable synthetic beat','BEAT',true)"), {"org":ORG,"unit":UNIT})
+        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:id,NULL,'Disposable synthetic reserve','RESERVE',true)"), {"org":ORG,"id":RESERVE})
+        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:id,:parent,'Disposable synthetic division','DIVISION',true)"), {"org":ORG,"id":DIVISION,"parent":RESERVE})
+        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:id,:parent,'Disposable synthetic range','RANGE',true)"), {"org":ORG,"id":RANGE,"parent":DIVISION})
+        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:unit,:parent,'Disposable synthetic beat','BEAT',true),(:org,:sibling,:parent,'Unassigned synthetic sibling beat','BEAT',true)"), {"org":ORG,"unit":UNIT,"sibling":SIBLING,"parent":RANGE})
         for actor in (FIELD, REVIEWER):
             c.execute(text("INSERT INTO forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":actor})
         c.execute(text("INSERT INTO forest_review_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":REVIEWER})
@@ -41,7 +48,8 @@ def cleanup():
         c.execute(text("DELETE FROM forest_asu_sets WHERE organization_id=:org"), {"org":ORG})
         c.execute(text("DELETE FROM forest_review_grants WHERE organization_id=:org"), {"org":ORG})
         c.execute(text("DELETE FROM forest_context_grants WHERE organization_id=:org"), {"org":ORG})
-        c.execute(text("DELETE FROM forest_units WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_units WHERE organization_id=:org AND parent_id IS NOT NULL"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_units WHERE organization_id=:org AND parent_id IS NULL"), {"org":ORG})
         c.execute(text("DELETE FROM users WHERE organization_id=:org"), {"org":ORG})
         c.execute(text("DELETE FROM organizations WHERE id=:org"), {"org":ORG})
 
@@ -89,6 +97,9 @@ def main():
         assert result["simulated"] is True and result["operational_incident"] is False
         assert get(f"http://127.0.0.1:8000/api/v1/forest/units/{UNIT}/spatial-workspace", field_token)[0] == 200
         assert get(f"http://127.0.0.1:8000/api/v1/forest/units/__unknown_spatial_unit__/spatial-workspace", field_token)[0] == 404
+        for ancestor in (RESERVE, DIVISION, RANGE):
+            assert get(f"http://127.0.0.1:8000/api/v1/forest/units/{ancestor}/spatial-workspace", field_token)[0] == 404
+        assert get(f"http://127.0.0.1:8000/api/v1/forest/units/{SIBLING}/spatial-workspace", field_token)[0] == 404
         assert get(workspace, issue_token(Principal(FIELD, ORG, Role.ADMIN)))[0] == 403
         with engine.begin() as c:
             c.execute(text("UPDATE forest_synthetic_set_points SET x=101 WHERE organization_id=:org AND unit_id=:unit AND set_id=:set"), {"org":ORG,"unit":UNIT,"set":SET})
@@ -103,7 +114,7 @@ def main():
         assert get(workspace, field_token)[0] == 404
     finally:
         cleanup()
-    print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 22/22 passed")
+    print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation and no inherited hierarchy grants: 26/26 passed")
 
 
 if __name__ == "__main__":
