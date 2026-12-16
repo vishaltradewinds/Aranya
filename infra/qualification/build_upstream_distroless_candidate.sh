@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rebuild the existing synthetic frontend on a refreshed immutable Distroless digest.
 # Diagnostic only: no signature verification, promotion, publication or deployment.
-set -euo pipefail
+set -euxo pipefail
 test -d qualification
 test -s qualification/web-upstream-base.txt
 docker image inspect aranya-web-qualification >/dev/null
@@ -16,12 +16,12 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=source --chown=65532:65532 /app /app
 USER 65532:65532
 EXPOSE 3000
-ENTRYPOINT ["/nodejs/bin/node"]
+ENTRYPOINT ["node"]
 CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
 DOCKERFILE
 docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-upstream-diagnostic > qualification/web-upstream-image.txt
 docker run --rm --network none aranya-web-upstream-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.version!=="v22.23.5"||process.getuid()!==65532||process.getgid()!==65532||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > qualification/web-upstream-runtime.json
-docker run --rm --network none --entrypoint /nodejs/bin/node aranya-web-upstream-diagnostic -e 'process.stdout.write(require("node:fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
+docker run --rm --network none --entrypoint node aranya-web-upstream-diagnostic -e 'process.stdout.write(require("node:fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
 module_hash='const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");const rows=[];function walk(p){for(const e of fs.readdirSync(p,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){const q=path.join(p,e.name),r=path.relative("/app/node_modules",q);if(e.isDirectory())walk(q);else if(e.isSymbolicLink())rows.push(r+" -> "+fs.readlinkSync(q));else if(e.isFile())rows.push(r+" "+crypto.createHash("sha256").update(fs.readFileSync(q)).digest("hex"));else throw Error("unsupported node_modules entry "+r)}}walk("/app/node_modules");process.stdout.write(crypto.createHash("sha256").update(rows.join("\\n")).digest("hex")+"\\n")'
 docker run --rm --network none --entrypoint /usr/local/bin/node aranya-web-qualification -e "$module_hash" > qualification/aranya-web-qualification-node-modules.sha256
 docker run --rm --network none --entrypoint /nodejs/bin/node aranya-web-upstream-diagnostic -e "$module_hash" > qualification/aranya-web-upstream-diagnostic-node-modules.sha256
@@ -30,7 +30,7 @@ cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileg
 trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
 ready=0
 for i in $(seq 1 30); do
-  if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+  if docker exec "$cid" node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
   sleep 1
 done
 test "$ready" = 1
