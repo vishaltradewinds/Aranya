@@ -1,4 +1,5 @@
 name: ARANYA refreshed Distroless frontend qualification
+# Re-run after correcting the Distroless Node entrypoint to the documented `node` executable.
 on:
   pull_request:
   workflow_dispatch:
