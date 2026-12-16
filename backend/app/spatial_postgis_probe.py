@@ -1,4 +1,5 @@
-"""Read-only native PostGIS and route-boundary smoke; requires migrated disposable lab DB."""
+"""Native PostgreSQL/PostGIS route acceptance on disposable migrated lab DB only."""
+from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -6,6 +7,43 @@ from app.auth import Principal, Role, issue_token
 from app.db import engine
 from app.spatial_workspace import make_spatial_router
 from app.spatial_assessment import make_spatial_assessment_router
+
+ORG = "__aranya_spatial_probe_org__"
+UNIT = "__aranya_spatial_probe_unit__"
+FIELD = "__aranya_spatial_probe_field__"
+REVIEWER = "__aranya_spatial_probe_reviewer__"
+SET = "__aranya_spatial_probe_set__"
+
+
+def seed():
+    now = datetime.now(timezone.utc)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO organizations(id,name,org_type,created_at) VALUES (:org,'Disposable spatial qualification','FOREST_DEPARTMENT',:now)"), {"org":ORG,"now":now})
+        c.execute(text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:field,:org,'Synthetic field actor','FOREST_FIELD',true,:now),(:reviewer,:org,'Synthetic independent reviewer','FOREST_SUPERVISOR',true,:now)"), {"field":FIELD,"reviewer":REVIEWER,"org":ORG,"now":now})
+        c.execute(text("INSERT INTO forest_units(organization_id,id,parent_id,name,kind,active) VALUES (:org,:unit,NULL,'Disposable synthetic beat','BEAT',true)"), {"org":ORG,"unit":UNIT})
+        for actor in (FIELD, REVIEWER):
+            c.execute(text("INSERT INTO forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":actor})
+        c.execute(text("INSERT INTO forest_review_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":REVIEWER})
+        c.execute(text("INSERT INTO forest_asu_sets(organization_id,unit_id,id,label,active) VALUES (:org,:unit,:set,'Synthetic PostGIS test set',true)"), {"org":ORG,"unit":UNIT,"set":SET})
+        c.execute(text("INSERT INTO forest_asu_set_grants(organization_id,unit_id,set_id,user_id,active) VALUES (:org,:unit,:set,:actor,true)"), {"org":ORG,"unit":UNIT,"set":SET,"actor":REVIEWER})
+        for actor in (FIELD, REVIEWER):
+            c.execute(text("INSERT INTO forest_spatial_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":actor})
+        c.execute(text("INSERT INTO forest_synthetic_envelopes(organization_id,unit_id,min_x,min_y,max_x,max_y,active) VALUES (:org,:unit,0,0,100,100,true)"), {"org":ORG,"unit":UNIT})
+        c.execute(text("INSERT INTO forest_synthetic_set_points(organization_id,unit_id,set_id,x,y,active) VALUES (:org,:unit,:set,0,100,true)"), {"org":ORG,"unit":UNIT,"set":SET})
+
+
+def cleanup():
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM forest_synthetic_set_points WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_synthetic_envelopes WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_spatial_grants WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_asu_set_grants WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_asu_sets WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_review_grants WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_context_grants WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM forest_units WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM users WHERE organization_id=:org"), {"org":ORG})
+        c.execute(text("DELETE FROM organizations WHERE id=:org"), {"org":ORG})
 
 
 def main():
@@ -19,22 +57,38 @@ def main():
         for x,y,expected in cases:
             actual = c.execute(text(f"SELECT ST_Covers({envelope},ST_SetSRID(ST_MakePoint(:x,:y),0))"),{"x":x,"y":y}).scalar_one()
             assert actual is expected, (x,y,actual,expected)
-        srid = c.execute(text(f"SELECT ST_SRID({envelope})")).scalar_one()
-        assert srid == 0, srid
+        assert c.execute(text(f"SELECT ST_SRID({envelope})")).scalar_one() == 0
 
     app = FastAPI()
     app.include_router(make_spatial_router(engine, simulation=True))
     app.include_router(make_spatial_assessment_router(engine, simulation=True))
-    principal = Principal("spatial-probe-actor", "spatial-probe-org", Role.FOREST_SUPERVISOR)
-    headers = {"Authorization": "Bearer " + issue_token(principal)}
-    with TestClient(app) as client:
-        workspace = "/api/v1/forest/units/__spatial_probe_missing__/spatial-workspace"
-        assessment = "/api/v1/forest/units/__spatial_probe_missing__/asu-sets/__missing__/spatial-assessment?run=probe"
-        assert client.get(workspace).status_code == 401
-        assert client.get(assessment).status_code == 401
-        assert client.get(workspace, headers=headers).status_code == 404
-        assert client.get(assessment, headers=headers).status_code == 404
-    print("Native PostGIS spatial geometry and API auth/scope smoke: 9/9 passed")
+    field_headers = {"Authorization": "Bearer " + issue_token(Principal(FIELD, ORG, Role.FOREST_FIELD))}
+    reviewer_headers = {"Authorization": "Bearer " + issue_token(Principal(REVIEWER, ORG, Role.FOREST_SUPERVISOR))}
+    workspace = f"/api/v1/forest/units/{UNIT}/spatial-workspace"
+    assessment = f"/api/v1/forest/units/{UNIT}/asu-sets/{SET}/spatial-assessment?run=probe"
+    seed()
+    try:
+        with TestClient(app) as client:
+            assert client.get(workspace).status_code == 401
+            assert client.get(assessment).status_code == 401
+            wr = client.get(workspace, headers=field_headers)
+            assert wr.status_code == 200, wr.text
+            data = wr.json()
+            assert data["items"] == [{"id":SET,"label":"Synthetic PostGIS test set","x":0,"y":100}]
+            assert data["simulated"] is True and data["geographic_location_verified"] is False
+            ar = client.get(assessment, headers=reviewer_headers)
+            assert ar.status_code == 200, ar.text
+            result = ar.json()
+            assert result["assessment_state"] == "NO_CANDIDATE_EVIDENCE"
+            assert result["current_set_position"] == {"x":0,"y":100}
+            assert result["simulated"] is True and result["operational_incident"] is False
+            assert client.get(workspace, headers={"Authorization": "Bearer " + issue_token(Principal(FIELD, "__other_org__", Role.FOREST_FIELD))}).status_code == 404
+            with engine.begin() as c:
+                c.execute(text("UPDATE forest_spatial_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor"), {"org":ORG,"unit":UNIT,"actor":FIELD})
+            assert client.get(workspace, headers=field_headers).status_code == 404
+        print("Native PostGIS geometry + authenticated workspace + scoped assessment + org isolation + revocation: 13/13 passed")
+    finally:
+        cleanup()
 
 
 if __name__ == "__main__":
