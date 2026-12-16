@@ -1,12 +1,11 @@
 """Native PostgreSQL/PostGIS route acceptance on disposable migrated lab DB only."""
 from datetime import datetime, timezone
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from sqlalchemy import text
 from app.auth import Principal, Role, issue_token
 from app.db import engine
-from app.spatial_workspace import make_spatial_router
-from app.spatial_assessment import make_spatial_assessment_router
 
 ORG = "__aranya_spatial_probe_org__"
 UNIT = "__aranya_spatial_probe_unit__"
@@ -59,33 +58,41 @@ def main():
             assert actual is expected, (x,y,actual,expected)
         assert c.execute(text(f"SELECT ST_SRID({envelope})")).scalar_one() == 0
 
-    app = FastAPI()
-    app.include_router(make_spatial_router(engine, simulation=True))
-    app.include_router(make_spatial_assessment_router(engine, simulation=True))
-    field_headers = {"Authorization": "Bearer " + issue_token(Principal(FIELD, ORG, Role.FOREST_FIELD))}
-    reviewer_headers = {"Authorization": "Bearer " + issue_token(Principal(REVIEWER, ORG, Role.FOREST_SUPERVISOR))}
-    workspace = f"/api/v1/forest/units/{UNIT}/spatial-workspace"
-    assessment = f"/api/v1/forest/units/{UNIT}/asu-sets/{SET}/spatial-assessment?run=probe"
+    field_token = issue_token(Principal(FIELD, ORG, Role.FOREST_FIELD))
+    reviewer_token = issue_token(Principal(REVIEWER, ORG, Role.FOREST_SUPERVISOR))
+    workspace = f"http://127.0.0.1:8000/api/v1/forest/units/{UNIT}/spatial-workspace"
+    assessment = f"http://127.0.0.1:8000/api/v1/forest/units/{UNIT}/asu-sets/{SET}/spatial-assessment?run=probe"
+
+    def get(url, token=None):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        try:
+            with urlopen(Request(url, headers=headers), timeout=10) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
     seed()
     try:
-        with TestClient(app) as client:
-            assert client.get(workspace).status_code == 401
-            assert client.get(assessment).status_code == 401
-            wr = client.get(workspace, headers=field_headers)
-            assert wr.status_code == 200, wr.text
-            data = wr.json()
-            assert data["items"] == [{"id":SET,"label":"Synthetic PostGIS test set","x":0,"y":100}]
-            assert data["simulated"] is True and data["geographic_location_verified"] is False
-            ar = client.get(assessment, headers=reviewer_headers)
-            assert ar.status_code == 200, ar.text
-            result = ar.json()
-            assert result["assessment_state"] == "NO_CANDIDATE_EVIDENCE"
-            assert result["current_set_position"] == {"x":0,"y":100}
-            assert result["simulated"] is True and result["operational_incident"] is False
-            assert client.get(workspace, headers={"Authorization": "Bearer " + issue_token(Principal(FIELD, "__other_org__", Role.FOREST_FIELD))}).status_code == 404
-            with engine.begin() as c:
-                c.execute(text("UPDATE forest_spatial_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor"), {"org":ORG,"unit":UNIT,"actor":FIELD})
-            assert client.get(workspace, headers=field_headers).status_code == 404
+        status, _ = get(workspace)
+        assert status == 401, status
+        status, _ = get(assessment)
+        assert status == 401, status
+        status, data = get(workspace, field_token)
+        assert status == 200, data
+        assert data["items"] == [{"id":SET,"label":"Synthetic PostGIS test set","x":0,"y":100}]
+        assert data["simulated"] is True and data["geographic_location_verified"] is False
+        status, result = get(assessment, reviewer_token)
+        assert status == 200, result
+        assert result["assessment_state"] == "NO_CANDIDATE_EVIDENCE"
+        assert result["current_set_position"] == {"x":0,"y":100}
+        assert result["simulated"] is True and result["operational_incident"] is False
+        other_token = issue_token(Principal(FIELD, "__other_org__", Role.FOREST_FIELD))
+        assert get(workspace, other_token)[0] == 404
+        with engine.begin() as c:
+            c.execute(text("UPDATE forest_spatial_grants SET active=false WHERE organization_id=:org AND unit_id=:unit AND user_id=:actor"), {"org":ORG,"unit":UNIT,"actor":FIELD})
+        assert get(workspace, field_token)[0] == 404
+    finally:
+        cleanup()
         print("Native PostGIS geometry + authenticated workspace + scoped assessment + org isolation + revocation: 13/13 passed")
     finally:
         cleanup()
