@@ -24,7 +24,8 @@ def seed():
             c.execute(text("INSERT INTO forest_context_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":actor})
         c.execute(text("INSERT INTO forest_review_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":REVIEWER})
         c.execute(text("INSERT INTO forest_asu_sets(organization_id,unit_id,id,label,active) VALUES (:org,:unit,:set,'Synthetic PostGIS test set',true)"), {"org":ORG,"unit":UNIT,"set":SET})
-        c.execute(text("INSERT INTO forest_asu_set_grants(organization_id,unit_id,set_id,user_id,active) VALUES (:org,:unit,:set,:actor,true)"), {"org":ORG,"unit":UNIT,"set":SET,"actor":REVIEWER})
+        for actor in (FIELD, REVIEWER):
+            c.execute(text("INSERT INTO forest_asu_set_grants(organization_id,unit_id,set_id,user_id,active) VALUES (:org,:unit,:set,:actor,true)"), {"org":ORG,"unit":UNIT,"set":SET,"actor":actor})
         for actor in (FIELD, REVIEWER):
             c.execute(text("INSERT INTO forest_spatial_grants(organization_id,unit_id,user_id,active) VALUES (:org,:unit,:actor,true)"), {"org":ORG,"unit":UNIT,"actor":actor})
         c.execute(text("INSERT INTO forest_synthetic_envelopes(organization_id,unit_id,min_x,min_y,max_x,max_y,active) VALUES (:org,:unit,0,0,100,100,true)"), {"org":ORG,"unit":UNIT})
@@ -102,7 +103,7 @@ def main():
         assert get(workspace, field_token)[0] == 404
     finally:
         cleanup()
-    print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 16/16 passed")
+    print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 22/22 passed")
 
 
 if __name__ == "__main__":
