@@ -86,6 +86,15 @@ def main():
         assert result["assessment_state"] == "NO_CANDIDATE_EVIDENCE"
         assert result["current_set_position"] == {"x":0,"y":100}
         assert result["simulated"] is True and result["operational_incident"] is False
+        assert get(f"http://127.0.0.1:8000/api/v1/forest/units/{UNIT}/spatial-workspace", field_token)[0] == 200
+        assert get(f"http://127.0.0.1:8000/api/v1/forest/units/__unknown_spatial_unit__/spatial-workspace", field_token)[0] == 404
+        assert get(workspace, issue_token(Principal(FIELD, ORG, Role.ADMIN)))[0] == 403
+        with engine.begin() as c:
+            c.execute(text("UPDATE forest_synthetic_set_points SET x=101 WHERE organization_id=:org AND unit_id=:unit AND set_id=:set"), {"org":ORG,"unit":UNIT,"set":SET})
+        assert get(workspace, field_token)[0] == 409
+        assert get(assessment, reviewer_token)[0] == 409
+        with engine.begin() as c:
+            c.execute(text("UPDATE forest_synthetic_set_points SET x=0 WHERE organization_id=:org AND unit_id=:unit AND set_id=:set"), {"org":ORG,"unit":UNIT,"set":SET})
         other_token = issue_token(Principal(FIELD, "__other_org__", Role.FOREST_FIELD))
         assert get(workspace, other_token)[0] == 404
         with engine.begin() as c:
@@ -93,7 +102,7 @@ def main():
         assert get(workspace, field_token)[0] == 404
     finally:
         cleanup()
-        print("Native PostGIS geometry + authenticated workspace + scoped assessment + org isolation + revocation: 13/13 passed")
+        print("Native PostGIS geometry + workspace + assessment + malformed geometry + role/scope isolation + revocation: 18/18 passed")
     finally:
         cleanup()
 
