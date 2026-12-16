@@ -21,10 +21,10 @@ CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
 DOCKERFILE
 docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-upstream-diagnostic > qualification/web-upstream-image.txt
 docker run --rm --network none aranya-web-upstream-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.version!=="v22.23.5"||process.getuid()!==65532||process.getgid()!==65532||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > qualification/web-upstream-runtime.json
-docker run --rm --network none --entrypoint cat aranya-web-upstream-diagnostic /app/package-lock.json | cmp frontend/package-lock.json -
-for image in aranya-web-qualification aranya-web-upstream-diagnostic; do
-  docker run --rm --network none --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
-done
+docker run --rm --network none --entrypoint /nodejs/bin/node aranya-web-upstream-diagnostic -e 'process.stdout.write(require("node:fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
+module_hash='const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");const rows=[];function walk(p){for(const e of fs.readdirSync(p,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){const q=path.join(p,e.name),r=path.relative("/app/node_modules",q);if(e.isDirectory())walk(q);else if(e.isSymbolicLink())rows.push(r+" -> "+fs.readlinkSync(q));else if(e.isFile())rows.push(r+" "+crypto.createHash("sha256").update(fs.readFileSync(q)).digest("hex"));else throw Error("unsupported node_modules entry "+r)}}walk("/app/node_modules");process.stdout.write(crypto.createHash("sha256").update(rows.join("\\n")).digest("hex")+"\\n")'
+docker run --rm --network none --entrypoint /usr/local/bin/node aranya-web-qualification -e "$module_hash" > qualification/aranya-web-qualification-node-modules.sha256
+docker run --rm --network none --entrypoint /nodejs/bin/node aranya-web-upstream-diagnostic -e "$module_hash" > qualification/aranya-web-upstream-diagnostic-node-modules.sha256
 cmp qualification/aranya-web-qualification-node-modules.sha256 qualification/aranya-web-upstream-diagnostic-node-modules.sha256
 cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-upstream-diagnostic)
 trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
