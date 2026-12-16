@@ -67,6 +67,10 @@ jobs:
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
       - name: Native PostgreSQL/PostGIS spatial geometry and API boundary smoke
         run: docker compose -f compose.lab.yml exec -T api python -m app.spatial_postgis_probe
+      - name: Set up Node 22 for TypeScript validator tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Frontend synthetic spatial validator tests
         working-directory: frontend
         run: |
