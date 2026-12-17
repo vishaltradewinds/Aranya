@@ -67,6 +67,11 @@ class AlreadyPatchedBaseTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             already_patched_contract(package,ssl(NEW),self.records(package))
 
+    def test_distroless_status_d_record_without_status_field(self):
+        package=ssl(NEW)
+        result=already_patched_contract(package,ssl(NEW),self.records(package))
+        self.assertTrue(result['already_patched_base'])
+
     def test_not_installed_status_rejected(self):
         package={**ssl(NEW),'Status':'deinstall ok config-files'}
         with self.assertRaises(RuntimeError):
