@@ -24,6 +24,14 @@ class FixtureContractTests(unittest.TestCase):
         self.assertNotIn("httpx==", docker)
         self.assertNotIn("paho-mqtt==", docker)
 
+    def test_reduced_api_derivative_supports_prestripped_wolfi(self):
+        recipe = (ROOT / "infra/qualification/Dockerfile.api-reduced").read_text()
+        self.assertIn('importlib.util.find_spec("pip")', recipe)
+        self.assertIn('python -m pip uninstall -y setuptools wheel', recipe)
+        self.assertIn('/opt/aranya/lib/python3.11/ensurepip', recipe)
+        self.assertIn('("pip","setuptools","wheel","ensurepip")', recipe)
+        self.assertIn("USER 10001:10001", recipe)
+
     def test_reduced_frontend_uses_refreshed_immutable_distroless_base(self):
         script = (ROOT / "infra/qualification/build_reduced_web.sh").read_text()
         self.assertIn('docker pull --platform linux/amd64 "$tag"', script)
