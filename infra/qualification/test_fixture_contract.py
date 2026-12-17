@@ -72,6 +72,31 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn('test "$departmental_fixture_id" != "$api_expected"', harness)
         self.assertIn('test "$departmental_fixture_id" != "$candidate"', harness)
 
+    def test_httpx_probes_use_separate_testclient_runtime(self):
+        workflow = (ROOT / ".github/workflows/lab-runtime.yml").read_text()
+        helper = (ROOT / "infra/qualification/run_testclient_probe.sh").read_text()
+        self.assertIn("docker build -f infra/qualification/Dockerfile.fixture --target testclient -t aranya-paired-testclient-fixture .", workflow)
+        self.assertIn('--network "container:$network_container"', helper)
+        self.assertIn("aranya-paired-testclient-fixture -m \"$module\"", helper)
+        self.assertNotIn("api python -m pip install --no-cache-dir httpx", workflow)
+        self.assertNotIn("aranya-epoch-mutation-browser python -m pip install", workflow)
+        for module in (
+            "db_login_probe",
+            "commercial_native_probe",
+            "commercial_read_login_probe",
+            "commercial_handover_native_probe",
+            "commercial_write_probe",
+            "commercial_mediated_api_probe",
+            "commercial_review_write_probe",
+            "commercial_mediated_review_probe",
+            "commercial_handover_write_probe",
+            "commercial_mediated_handover_probe",
+            "commercial_identity_canonical_probe",
+            "commercial_epoch_application_probe",
+            "commercial_epoch_mutation_browser_lab",
+        ):
+            self.assertIn(f"run_testclient_probe.sh app.{module}", workflow)
+
     def test_native_mqtt_uses_external_fixture_without_api_install(self):
         workflow = (ROOT / ".github/workflows/lab-runtime.yml").read_text()
         mqtt = workflow.split("      - name: Native TLS MQTT device provisioning, telemetry and review journey", 1)[1].split("      - name:", 1)[0]
