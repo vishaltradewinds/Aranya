@@ -1,3 +1,7 @@
+PQC-MLDSA-1-r0
+PQC-MLKEM-1-r0
+PQC-RFC-10024-1-r0
+PQC-SLHDSA-1-r0
 apk-tools-2.14.13-r1
 busybox-1.38.0-r4
 ca-certificates-20261118-r0
@@ -22,10 +26,6 @@ ncurses-terminfo-base-6.6.20261212-r0
 openssl-4.0-libcrypto-4.0.4-r5
 openssl-4.0-libssl-4.0.4-r5
 openssl-provider-legacy-allowed-4.1.1-r1
-PQC-MLDSA-1-r0
-PQC-MLKEM-1-r0
-PQC-RFC-10024-1-r0
-PQC-SLHDSA-1-r0
 py3-pip-wheel-26.3.1-r0
 py3-setuptools-wheel-84.2.1-r2
 python-3.11-3.11.18-r2
