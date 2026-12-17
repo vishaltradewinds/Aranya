@@ -82,7 +82,7 @@ for path in ROOT.rglob("*"):
         continue
     if "::add-mask::" in text:
         raise SystemExit(f"Unredacted workflow mask directive remains in {path}")
-    if patterns["postgres_url"].search(text) or patterns["jwt"].search(text) or patterns["bearer"].search(text):
+    if any(pattern.search(text) for pattern in patterns.values()):
         raise SystemExit(f"Unredacted credential pattern remains in {path}")
 
 summary = {
