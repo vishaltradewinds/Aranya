@@ -20,7 +20,16 @@ ENTRYPOINT ["/nodejs/bin/node"]
 CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
 DOCKERFILE
 docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-web-upstream-diagnostic > qualification/web-upstream-image.txt
-docker run --rm --network none aranya-web-upstream-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");if(process.version!=="v22.23.5"||process.getuid()!==65532||process.getgid()!==65532||c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);t.createSecureContext();console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > qualification/web-upstream-runtime.json
+docker run --rm --network none aranya-web-upstream-diagnostic -e 'const c=require("node:crypto");const t=require("node:tls");t.createSecureContext();if(c.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}))' > qualification/web-upstream-runtime.json
+python - <<'PY'
+import json
+from pathlib import Path
+runtime=json.loads(Path("qualification/web-upstream-runtime.json").read_text())
+print("UPSTREAM_DISTROLESS_RUNTIME "+json.dumps(runtime,sort_keys=True))
+assert runtime.get("node") == "v22.23.5", "Distroless Node runtime does not match locked Node v22.23.5"
+assert runtime.get("uid") == 65532 and runtime.get("gid") == 65532, "Distroless runtime is not the expected non-root identity"
+assert runtime.get("production_authorized") is False
+PY
 docker run --rm --network none --entrypoint /nodejs/bin/node aranya-web-upstream-diagnostic -e 'process.stdout.write(require("node:fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
 module_hash='const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");const rows=[];function walk(p){for(const e of fs.readdirSync(p,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){const q=path.join(p,e.name),r=path.relative("/app/node_modules",q);if(e.isDirectory())walk(q);else if(e.isSymbolicLink())rows.push(r+" -> "+fs.readlinkSync(q));else if(e.isFile())rows.push(r+" "+crypto.createHash("sha256").update(fs.readFileSync(q)).digest("hex"));else throw Error("unsupported node_modules entry "+r)}}walk("/app/node_modules");process.stdout.write(crypto.createHash("sha256").update(rows.join("\\n")).digest("hex")+"\\n")'
 docker run --rm --network none --entrypoint /usr/local/bin/node aranya-web-qualification -e "$module_hash" > qualification/aranya-web-qualification-node-modules.sha256
