@@ -78,7 +78,7 @@ Latest completed read-only readiness diagnostic from run `49995849271`:
 - Added a controlled `PYTHON_BASE` build argument while preserving the exact immutable fallback digest.
 - Added workflow resolution and retention of the selected Python base RepoDigest for reproducible diagnostic builds.
 - Updated `infra/qualification/test_fixture_contract.py` to assert the pinned fallback and explicit immutable digest-resolution workflow.
-- Latest CI for commit `7f6acdb613e184f667f5a5e2199dde75c17ad1f3` (actual SHA: `7f6acdb613e184f667f5a5e219a58dea4e9d361a`) passed frontend and backend jobs. The exact SHA above is authoritative.
+- Latest CI for commit `7f6acdb613e184f667f5a5e219a58dea4e9d361a` passed frontend and backend jobs.
 
 ## Resume sequence
 
