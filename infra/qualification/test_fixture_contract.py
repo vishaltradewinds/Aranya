@@ -29,6 +29,7 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn('importlib.util.find_spec("pip")', recipe)
         self.assertIn('python -m pip uninstall -y setuptools wheel', recipe)
         self.assertIn('/opt/aranya/lib/python3.11/ensurepip', recipe)
+        self.assertIn("/usr/lib/python3.11/ensurepip", recipe)
         self.assertIn('("pip","setuptools","wheel","ensurepip")', recipe)
         self.assertIn("USER 10001:10001", recipe)
 
