@@ -104,6 +104,10 @@ class FixtureContractTests(unittest.TestCase):
             "commercial_identity_canonical_probe",
             "commercial_epoch_application_probe",
             "commercial_epoch_mutation_browser_lab",
+            "commercial_source_event_probe",
+            "commercial_source_authority_probe",
+            "commercial_source_attested_probe",
+            "commercial_source_governance_probe",
         ):
             self.assertIn(f"run_testclient_probe.sh app.{module}", workflow)
 
