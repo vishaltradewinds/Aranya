@@ -150,3 +150,34 @@ Captured after completion of the four active workflow runs. Branch at run start:
 The evidence supports retaining two separate diagnostic components: (1) the refreshed Distroless frontend candidate with zero HIGH/CRITICAL findings, and (2) the Wolfi API candidate with zero HIGH/CRITICAL findings and API-only native/TLS checks. The next bounded task is to qualify these exact components as a pair in one isolated workflow, binding both immutable image digests, preserving SBOMs and scan receipts, and running the paired HTTP/Chromium plus departmental/dossier/gateway acceptance. Do not infer pair success from component-only passes. Fix or bypass the stale OpenSSL overlay diagnostic only by recording that the refreshed Distroless base already satisfies the intended OpenSSL floor; never suppress scanner findings.
 
 The institutional governance hold is unchanged: synthetic identity workflows do not establish real Forest Department authority, independent official administrators, statutory acceptance, or field validation. Production remains **HOLD**; PR #3 remains open/draft/unmerged. No merge, deployment, production mutation, procurement, expenditure, hardware activation, or TRL advancement.
+
+
+## Resume checkpoint — 13:17 IST, 17 December 2026
+
+### Current branch and PR
+- Repository: `vishaltradewinds/Aranya`; workstream: PR #3, `cto/spatial-postgis-qualification`.
+- Last confirmed branch head before this checkpoint write: `9e7944ab796668758067c872ec27432d46ec229a`; base: `11a3ec8f09105c16b26c27c34371f3e51bac0900`.
+- PR #3 remains open, draft and unmerged. PR #2 remains unmerged.
+- This checkpoint update is documentation only; it does not authorize merge, deployment, production changes or TRL advancement.
+
+### Latest qualification cycle results
+- ARANYA CI run `50003016250`: backend and frontend jobs both completed successfully. Backend pytest and workflow/fixture contracts passed; frontend npm ci, build-profile tests, adversarial encrypted-draft contract and production build passed.
+- Refreshed Distroless frontend run `50003016235`, job `154133644122`: all qualification steps passed, including exact locked frontend source build, refreshed immutable upstream base strict scan, rebuilt exact frontend candidate and retained base/candidate evidence. This remains a candidate qualification, not release authorization.
+- Artifact security run `50003016282`: failed closed. Default Debian API strict scan failed; reduced backend candidate failed strict qualification; package-managed Debian frontend strict scan failed. Wolfi API-only candidate steps passed exact artifact strict scan/SBOM, Python ABI and existing wheel-lock contract, non-root runtime, isolated readiness, native PostgreSQL/evidence and TLS/MQTT checks; its paired patched-frontend build failed, so paired Chromium and departmental/dossier/gateway checks were skipped. Wolfi Node 22 and Node 24 frontend builds failed before scan because exact pinned packages were unavailable. No component-only result establishes a paired application pass.
+- In the same artifact run, authenticated OpenSSL frontend remediation diagnostic failed, and the refreshed Distroless frontend's separate qualification passed. Do not treat the diagnostic failure as invalidating the independent Distroless pass; retain exact strict scan as mandatory.
+- Native isolated lab run `50003017149`, job `154133647751`: still **in progress** at capture. Steps through governed administrator import qualification passed; step 79, native Chromium real reviewer-grant administration read journey, was running. Subsequent reviewer-grant lifecycle, contention, recovery, live forest identity/recording and cleanup steps were pending. Do not mark this run complete or infer results for pending steps. Previous completed native run `50001652922` remains the verified 90/90-step baseline (89 executed passes; failure-only diagnostics step skipped).
+
+### Engineering interpretation and next work
+1. Preserve the refreshed Distroless frontend candidate and its immutable base/evidence as a frontend-only qualification.
+2. Preserve the Wolfi API candidate as API-only diagnostic evidence. The paired frontend path is still blocked by package identity/runtime compatibility; exact Wolfi Node package pins remain unavailable.
+3. Next engineering gate remains a single isolated workflow that builds/pulls exact immutable Wolfi API and Distroless frontend digests, binds both scan receipts and SBOMs to those digests and source commit, then runs paired HTTP, Chromium, departmental, dossier and gateway acceptance. Do not infer paired success from separate component passes.
+4. Continue finding a genuinely refreshed, supported immutable Python API runtime base or compatible maintained runtime. Keep exact Python wheel lock/ABI, Node pin, npm lock, scanner thresholds and security findings unchanged. Do not suppress or downgrade findings.
+5. Poll native run `50003017149` to completion and append its final conclusion/step counts to the next checkpoint.
+6. Keep institutional dual-control, real administrator authority, epoch binding, grant linkage, documentary receipt, direct-write and durable token-revocation gaps separate from synthetic software tests.
+
+### Status labels and controls
+- **Verified:** CI pass; refreshed Distroless frontend candidate qualification pass; Wolfi API-only strict scan and API-only native/TLS checks pass; prior native isolated 90/90 baseline.
+- **Blocked:** Debian API and package-managed Debian frontend strict scans; Wolfi API+frontend pairing; Wolfi Node 22/24 frontend builds; current native rerun still pending at capture.
+- **Synthetic-only:** native lab, spatial, identity, browser, dossier, gateway, TLS/MQTT and lifecycle workflows.
+- **Not established:** Forest Department institutional/field/statutory acceptance, official boundary accuracy, real dual-control authority, production readiness or TRL advancement.
+- Production remains **HOLD**. PR #3 remains **open, draft and unmerged**. No merge, deployment, production database/service/identity mutation, procurement, expenditure, hardware activation or TRL advancement is authorized.
