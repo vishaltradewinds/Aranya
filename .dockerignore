@@ -1,6 +1,9 @@
 # Explicit backend build inputs only. Exclude local credentials and lab state.
 **
 !Dockerfile
+!infra/
+!infra/qualification/
+!infra/qualification/wolfi-api-os-packages.lock
 !backend/
 !backend/pyproject.toml
 !backend/constraints-qualified.txt
