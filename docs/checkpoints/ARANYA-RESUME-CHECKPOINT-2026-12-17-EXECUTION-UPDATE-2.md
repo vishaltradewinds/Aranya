@@ -94,3 +94,40 @@ Latest completed read-only readiness diagnostic from run `49995849271`:
 ## Explicit non-claims
 
 No production readiness, deployment authorization, field validation, official forest boundary accuracy, departmental acceptance, statutory acceptance, real-world dual-control authority, hardware activation or TRL advancement is established by this checkpoint.
+
+## Execution results after 07:10 UTC checkpoint (17 Dec 2026)
+
+Captured after completion of the four active workflow runs. Branch at run start: `2c581f60eb039e9db54ccbb7b469ca6778c52989`; PR #3 remained open, draft and unmerged; base `11a3ec8f09105c16b26c27c34371f3e51bac0900`; 49 commits ahead, 0 behind.
+
+### Latest workflow evidence
+
+- Native isolated lab run `49999982779`, job `154123650586`: completed successfully. All executed steps passed, including PostgreSQL/PostGIS migrations, spatial probes, tenant/identity privilege controls, rollback/recovery, evidence and dossier workflows, TLS/MQTT, gateway, Chromium browser journeys, synthetic commercial and forest identity workflows, backup/restore and cleanup. Two diagnostic/cleanup-related steps were skipped by workflow conditions; no failed step. This remains disposable synthetic qualification only.
+- ARANYA CI run `49999982777`: backend job `154123650360` passed all steps including pytest; frontend job `154123650753` passed npm ci, profile tests, adversarial encrypted-draft contract and production build.
+- Refreshed Distroless frontend run `49999982688`, job `154123650267`: passed. Resolved immutable amd64 base `gcr.io/distroless/nodejs22-debian13@sha256:985b7a195968208e02e7af9713e0941b395b71a0cc861f218991076a73a28533`; base-only and rebuilt exact frontend candidate strict HIGH/CRITICAL scans passed. Candidate preserved exact Node `v22.23.5`, TLS smoke, UID/GID `65532:65532`, committed package-lock and installed node_modules parity, network-isolated HTTP smoke, SBOM and archive receipt. This is a diagnostic candidate, not a paired application release or signature/institutional authorization.
+- Artifact dependency/security run `49999982660`, job `154123650228`: failed closed. Legacy web image reported 22 findings (1 CRITICAL, 21 HIGH; 10 without a reported fix). Reduced API candidate reported 53 HIGH findings across 15 distinct CVE IDs; filesystem-only diagnostic reported 54 HIGH across 16 IDs. The API image and reduced backend remain unqualified. The refreshed Distroless web candidate scan itself reported zero HIGH/CRITICAL findings, but the paired application gate did not pass.
+- Package-managed Debian frontend job `154123650625`: candidate built, strict scan failed with 51 HIGH findings across 15 distinct IDs, including inherited util-linux, SQLite, systemd, ncurses, dpkg and Perl packages.
+- Wolfi API job `154123650639`: API-only exact artifact strict scan reported zero HIGH/CRITICAL findings; interpreter ABI, exact existing Python wheel lock, non-root contract, isolated API readiness, native PostgreSQL/evidence checks and TLS/MQTT harness passed. Paired frontend step failed with `RuntimeError: Unexpected package identity`; paired Chromium and departmental/dossier/gateway acceptance were skipped. This is not a paired-runtime pass.
+- Wolfi frontend Node 22 and Node 24 jobs `154123650578` and `154123650745`: failed to build exact pinned Node packages; do not change Node pins or relax dependency locks to force a pass.
+- The artifact job's authenticated OpenSSL overlay diagnostic also failed. No finding was suppressed and no threshold was relaxed.
+
+### Engineering interpretation / next gate
+
+- The refreshed Distroless base remediation is now verified for the frontend candidate and should replace the previous stale base pin in the reduced frontend diagnostic path; exact immutable digest and candidate evidence are retained by run `49999982688`.
+- The remaining critical release engineering blocker is the API runtime/base: the Python base still resolves to the old immutable digest `sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`. Its Debian 13.8 package inventory carries multiple HIGH findings; the current reduced API candidate is not clean. Find a genuinely refreshed, supported immutable Python runtime or a minimal maintained runtime, preserve the exact Python wheel lock/ABI, and rerun strict scan + SBOM + native acceptance.
+- Investigate the Wolfi paired frontend failure as a package-identity/Node-runtime compatibility defect without altering the application lock or Node pin. Wolfi API-only success must remain separately labelled.
+- Once API and frontend candidates both independently pass exact-artifact strict scan, rerun paired Chromium, departmental/dossier/gateway and native acceptance against those exact image digests. Do not infer paired acceptance from component-only runs.
+
+### Governance and release status
+
+- Synthetic browser workflows demonstrate software lifecycle behavior only. They do not supply real Forest Department administrators, official authority pairs, legal forest boundaries, field observations, institutional acceptance or statutory approval.
+- The last verified institutional readiness state remains `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`; independent authority, grant authority and durable token revocation remain unqualified. No new evidence in this run establishes real officials or authority.
+- Production remains **HOLD**. PR #3 remains **open, draft and unmerged**. No production service/database/identity changes, merge, deployment, procurement, expenditure, hardware activation or TRL advancement is authorized.
+
+### Resume sequence
+
+1. Continue from PR #3 branch head `2c581f60eb039e9db54ccbb7b469ca6778c52989` (or newer head after this checkpoint commit); reconcile exact head/base and rerun statuses.
+2. Keep the refreshed Distroless frontend candidate evidence and immutable digest; do not treat it as a production release.
+3. Resolve the API base/runtime findings with a genuinely newer immutable maintained base and exact locked wheels; preserve strict HIGH/CRITICAL scan.
+4. Diagnose Wolfi's `Unexpected package identity` paired frontend failure without relaxing Node or dependency pins.
+5. Rerun paired image scans, SBOMs, browser and departmental workflows against the exact immutable API/frontend digests.
+6. Maintain real institutional dual-control, authority, epoch, grant and revocation evidence as separate gates.
