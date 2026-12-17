@@ -138,7 +138,7 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_read_probe
 
       - name: Actual restricted wildfire lifecycle login and actor-bound read
-        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_login_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.lifecycle_login_probe
 
       - name: Networkless restricted verifier container acceptance
         run: python3 infra/qualification/lifecycle_verifier.py
