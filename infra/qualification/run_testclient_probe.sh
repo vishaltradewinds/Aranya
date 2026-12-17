@@ -13,6 +13,7 @@ test -n "${ARANYA_LAB_DB_PASSWORD:-}"
 test -n "${ARANYA_LAB_JWT_SECRET:-}"
 DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
 ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+export DATABASE_URL ARANYA_JWT_SECRET
 echo "::add-mask::$DATABASE_URL"
 echo "::add-mask::$ARANYA_JWT_SECRET"
 docker run --rm --network "container:$network_container" \
