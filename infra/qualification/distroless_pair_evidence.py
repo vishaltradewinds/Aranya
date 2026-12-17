@@ -75,6 +75,8 @@ def main(root, commit):
                          read(root / "base.txt").decode().strip()) is not None,
             "API base is not immutable Wolfi")
     web_root = root / "paired-web"
+    read(root / "wolfi-base-signature-verification.json")
+    read(web_root / "web-upstream-signature-verification.json")
     require(re.fullmatch(r"gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}",
                          read(web_root / "web-upstream-base.txt").decode().strip()) is not None,
             "Frontend base is not immutable Distroless Node 22")
