@@ -16,7 +16,11 @@ ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
 export DATABASE_URL ARANYA_JWT_SECRET
 echo "::add-mask::$DATABASE_URL"
 echo "::add-mask::$ARANYA_JWT_SECRET"
-docker run --rm --network "container:$network_container" \
+set --
+if [ -n "${ARANYA_TESTCLIENT_CONTAINER_NAME:-}" ]; then
+    set -- --name "$ARANYA_TESTCLIENT_CONTAINER_NAME"
+fi
+docker run --rm "$@" --network "container:$network_container" \
     -e DATABASE_URL -e ARANYA_JWT_SECRET \
     -e ARANYA_ENV=test \
     -e ARANYA_APPLICATION_DOMAIN=combined_lab \
