@@ -123,8 +123,10 @@ def already_patched_contract(installed, package, records):
     """Prove the base already contains the exact authenticated package version."""
     fields=('Package','Architecture','Version','Depends','Pre-Depends','Breaks',
             'Conflicts','Replaces','Provides','Multi-Arch','Essential','Protected')
-    require(installed.get('Status')=='install ok installed',
-            'Base OpenSSL package is not marked installed')
+    # Distroless status.d stores one control stanza per installed package;
+    # unlike the monolithic dpkg status file, it omits the Status field.
+    require(installed.get('Status') in (None,'install ok installed'),
+            'Base OpenSSL package has a non-installed dpkg status')
     require(installed.get('Package')==package.get('Package')==PACKAGE
             and installed.get('Architecture')==package.get('Architecture')=='amd64'
             and installed.get('Version')==package.get('Version')==NEW,
@@ -278,8 +280,15 @@ def verify_candidate(candidate,overlay,original):
     with tarfile.open(candidate,'r:') as archive:
         installed_control=control(read_member(archive,STATUS+PACKAGE))
         expected_control=control((metadata/PACKAGE).read_bytes())
-        if installed_control.get('Status')=='install ok installed':
-            already_patched_contract(installed_control,expected_control,[installed_control])
+        records=[]
+        for member in archive.getmembers():
+            if (member.isfile() and member.name.startswith(STATUS)
+                and not member.name.endswith('.md5sums')):
+                record=control(read_member(archive,member.name))
+                if record.get('Package') and record.get('Version'):
+                    records.append(record)
+        if installed_control.get('Version')==NEW:
+            already_patched_contract(installed_control,expected_control,records)
         else:
             require(read_member(archive,STATUS+PACKAGE)==(metadata/PACKAGE).read_bytes(),
                     'Candidate package metadata mismatch')
