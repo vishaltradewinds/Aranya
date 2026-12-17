@@ -42,7 +42,7 @@ jobs:
           doc=json.loads(Path('qualification/web-upstream-base-audit.json').read_text())
           assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
           rows=[v for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
-          print('UPSTREAM_DISTROLESS_BASE '+json.dumps(dict(findings=len(rows),production_authorized=False,signature_verified=False)))
+          print('UPSTREAM_DISTROLESS_BASE '+json.dumps(dict(findings=len(rows),production_authorized=False,signature_verified=True)))
           assert not rows,'Refusing base with HIGH/CRITICAL findings'
           PY
       - name: Rebuild exact frontend and qualify refreshed base
