@@ -3,16 +3,19 @@
 set -euo pipefail
 test -d qualification
 docker image inspect aranya-web-qualification >/dev/null
-base=gcr.io/distroless/nodejs22-debian13:nonroot@sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
-docker pull "$base"
-pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
-printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
-docker build --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
+tag=gcr.io/distroless/nodejs22-debian13:nonroot
+docker pull --platform linux/amd64 "$tag"
+pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+printf '%s\\n' "$pinned" | grep -E '^gcr\\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
+printf '%s\\n' "$pinned" > qualification/web-candidate-base.txt
+docker build --platform linux/amd64 --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
 ARG BASE
 FROM aranya-web-qualification AS source
-FROM $BASE
+FROM ${BASE}
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=source /usr/local/bin/node /nodejs/bin/node
 COPY --from=source --chown=65532:65532 /app /app
 USER 65532:65532
 EXPOSE 3000
