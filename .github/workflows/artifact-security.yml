@@ -930,6 +930,9 @@ jobs:
                       byte_reproducibility_claimed=False,production_authorized=False)
           (root/"checkout-provenance.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           PY
+      - name: Redact ephemeral credentials from Wolfi matrix evidence
+        if: always() && hashFiles('wolfi-web/**') != ''
+        run: python3 infra/qualification/sanitize_artifact_evidence.py wolfi-web
       - name: Verify complete Wolfi evidence without release authorization
         if: matrix.candidate == 'node24'
         shell: bash
@@ -980,9 +983,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-      - name: Redact ephemeral credentials from Wolfi matrix evidence
-        if: always() && hashFiles('wolfi-web/**') != ''
-        run: python3 infra/qualification/sanitize_artifact_evidence.py wolfi-web
       - name: Bind retained Wolfi evidence
         if: matrix.candidate == 'node24' && success()
         run: |
