@@ -6,15 +6,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 class FixtureContractTests(unittest.TestCase):
-    def test_legacy_base_remains_default(self):
+    def test_wolfi_is_default_and_legacy_is_diagnostic_only(self):
         docker = (ROOT / "Dockerfile").read_text()
         stages = re.findall(r"^FROM .+$", docker, re.M)
-        self.assertEqual(len(stages), 1)
+        self.assertEqual(len(stages), 4)
         self.assertRegex(docker.splitlines()[0], r"^ARG PYTHON_BASE=python:3\.11-slim@sha256:[0-9a-f]{64}$")
         self.assertRegex(stages[0], r"^FROM \$\{PYTHON_BASE\} AS legacy$")
+        self.assertEqual(stages[-1], "FROM os")
+        self.assertIn("ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:", docker)
+        self.assertIn("COPY infra/qualification/wolfi-api-os-packages.lock", docker)
+        self.assertIn("USER 10001:10001", docker)
         workflow = (ROOT / ".github/workflows/artifact-security.yml").read_text()
         self.assertIn("docker pull python:3.11.18-slim-trixie", workflow)
-        self.assertIn('docker build --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .', workflow)
+        self.assertIn('docker build --target legacy --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .', workflow)
+        self.assertNotIn("docker build -f infra/qualification/Dockerfile.api-wolfi", workflow)
         self.assertNotIn("httpx==", docker)
         self.assertNotIn("paho-mqtt==", docker)
 
