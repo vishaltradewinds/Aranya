@@ -183,7 +183,7 @@ The institutional governance hold is unchanged: synthetic identity workflows do 
 - Production remains **HOLD**. PR #3 remains **open, draft and unmerged**. No merge, deployment, production database/service/identity mutation, procurement, expenditure, hardware activation or TRL advancement is authorized.
 
 
-## Resume checkpoint — 17 December 2026, 17:xx IST (runtime vulnerability disposition)
+## Resume checkpoint — 17 December 2026 (runtime vulnerability disposition)
 
 ### Exact source and PR state
 - Repository: `vishaltradewinds/Aranya`; PR #3; branch `cto/spatial-postgis-qualification`.
