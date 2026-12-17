@@ -14,7 +14,7 @@ RUN set -eu; \
     else echo "unsupported qualification fixture base" >&2; exit 1; fi; \
     "$system_python" -m venv --without-pip /opt/fixture; \
     "$system_python" -m pip --python /opt/fixture/bin/python install --no-cache-dir paho-mqtt==2.1.0
-ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app
+ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app:/opt/aranya/lib/python3.11/site-packages:/usr/local/lib/python3.11/site-packages
 
 FROM aranya-wolfi-mqtt-client-fixture AS testclient
 USER 0
@@ -25,5 +25,5 @@ RUN set -eu; \
     else system_python="$(command -v python3.11)"; fi; \
     "$system_python" -m venv --without-pip /opt/fixture; \
     "$system_python" -m pip --python /opt/fixture/bin/python install --no-cache-dir httpx==0.28.1
-ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app
+ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app:/opt/aranya/lib/python3.11/site-packages:/usr/local/lib/python3.11/site-packages
 USER 10001:10001
