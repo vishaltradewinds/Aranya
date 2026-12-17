@@ -90,7 +90,7 @@ jobs:
           test -n "$api"
           api_image=$(docker inspect --format '{{.Image}}' "$api")
           test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = 10001:10001
-          # The fixture derives from the exact clean legacy lab image, not the running filesystem.
+          # The fixture derives from the exact clean API image, not the running container filesystem.
           docker tag "$api_image" aranya-wolfi-mqtt-client-fixture
           docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
           fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-broker-fixture)
