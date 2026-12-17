@@ -82,6 +82,7 @@ class FixtureContractTests(unittest.TestCase):
         self.assertNotIn("aranya-epoch-mutation-browser python -m pip install", workflow)
         for module in (
             "db_login_probe",
+            "lifecycle_login_probe",
             "commercial_native_probe",
             "commercial_read_login_probe",
             "commercial_handover_native_probe",
