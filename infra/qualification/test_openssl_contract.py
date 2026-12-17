@@ -4,7 +4,7 @@ import io
 import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from verify_openssl_overlay import OLD,NEW,BREAKS,PROVIDES,contract_check,verify_non_package_payload
+from verify_openssl_overlay import OLD,NEW,BREAKS,PROVIDES,contract_check,already_patched_contract,verify_non_package_payload
 
 def ssl(version):
     return {'Package':'libssl3t64','Architecture':'amd64','Version':version,
@@ -49,6 +49,40 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):self.check(other(),other())
     def test_unknown_arch(self):
         with self.assertRaises(RuntimeError):self.check(other(Architecture='arm64'))
+
+
+class AlreadyPatchedBaseTests(unittest.TestCase):
+    def records(self, package=None, *others):
+        package=package or {**ssl(NEW),'Status':'install ok installed'}
+        return [package,*others]
+
+    def test_authenticated_already_patched_base(self):
+        package={**ssl(NEW),'Status':'install ok installed'}
+        result=already_patched_contract(package,ssl(NEW),self.records(package))
+        self.assertTrue(result['already_patched_base'])
+        self.assertTrue(result['authenticated_package_metadata_matches'])
+
+    def test_already_patched_metadata_mismatch(self):
+        package={**ssl(NEW),'Status':'install ok installed','Depends':'libc6 (>= 2.41)'}
+        with self.assertRaises(RuntimeError):
+            already_patched_contract(package,ssl(NEW),self.records(package))
+
+    def test_not_installed_status_rejected(self):
+        package={**ssl(NEW),'Status':'deinstall ok config-files'}
+        with self.assertRaises(RuntimeError):
+            already_patched_contract(package,ssl(NEW),self.records(package))
+
+    def test_old_version_is_not_already_patched(self):
+        package={**ssl(OLD),'Status':'install ok installed'}
+        with self.assertRaises(RuntimeError):
+            already_patched_contract(package,ssl(NEW),self.records(package))
+
+    def test_alternative_provider_rejected(self):
+        package={**ssl(NEW),'Status':'install ok installed'}
+        with self.assertRaises(RuntimeError):
+            already_patched_contract(package,ssl(NEW),
+                self.records(package,other(Package='foreign-ssl',Provides='libssl3 (= '+NEW+')')))
+
 
 class PayloadTests(unittest.TestCase):
     def archive(self, path, entries):
