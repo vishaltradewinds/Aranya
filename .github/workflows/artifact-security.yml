@@ -23,8 +23,8 @@ jobs:
         run: |
           docker pull python:3.11.18-slim-trixie
           python_base=$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.11.18-slim-trixie)
-          printf '%s\\n' "$python_base" > qualification-python-base.txt
-          printf 'PYTHON_BASE=%s\\n' "$python_base" >> "$GITHUB_ENV"
+          printf '%s\n' "$python_base" > qualification-python-base.txt
+          printf 'PYTHON_BASE=%s\n' "$python_base" >> "$GITHUB_ENV"
       - name: Build isolated qualification images
         run: |
           docker build --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .
