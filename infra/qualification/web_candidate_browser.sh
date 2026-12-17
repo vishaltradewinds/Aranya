@@ -59,6 +59,46 @@ assert runtime["production_authorized"] is False
 assert runtime["diagnostic_runtime_deviation"] is True
 PY
         ;;
+    distroless-node22)
+        test "${GITHUB_ACTIONS:-false}" = true
+        case "${ARANYA_PAIR_WOLFI:-0}" in 1|2) ;; *) exit 1 ;; esac
+        api_receipt_dir=wolfi-qualification
+        web_image=aranya-web-upstream-diagnostic
+        web_identity_file=qualification/web-upstream-image.txt
+        web_browser_prefix=qualification/web-upstream
+        python3 - <<'PY'
+import hashlib,json,re,subprocess
+from pathlib import Path
+commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
+items=(
+    (Path("wolfi-qualification"),"image.txt","scan.json","sbom.cdx.json","scan-archive-receipt.json","10001:10001","wolfi"),
+    (Path("qualification"),"web-upstream-image.txt","web-upstream-scan.json","web-upstream-sbom.cdx.json","web-upstream-scan-receipt.json","65532:65532","debian"),
+)
+for root,image_name,scan_name,sbom_name,receipt_name,user,os_type in items:
+    image,actual_user=(root/image_name).read_text().split()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}",image) and actual_user==user
+    scan_path=root/scan_name
+    sbom_path=root/sbom_name
+    receipt=json.loads((root/receipt_name).read_text())
+    expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,
+        image_id=image,scanner=scanner,scan_sha256=hashlib.sha256(scan_path.read_bytes()).hexdigest(),
+        sbom_sha256=hashlib.sha256(sbom_path.read_bytes()).hexdigest(),
+        archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+    assert set(receipt)==set(expected)|{"archive_sha256"}
+    assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
+    assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
+    scan=json.loads(scan_path.read_text())
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type")==os_type for r in scan["Results"])
+    assert not any(r.get("Vulnerabilities") for r in scan["Results"])
+    assert scan.get("Metadata",{}).get("ImageID") in (None,image)
+    sbom=json.loads(sbom_path.read_text())
+    assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
+runtime=json.loads(Path("qualification/web-upstream-runtime.json").read_text())
+assert runtime["node"]=="v22.23.5" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["production_authorized"] is False
+PY
+        ;;
     *) echo "Unsupported frontend evidence profile" >&2; exit 1 ;;
 esac
 case "${ARANYA_PAIR_WOLFI:-0}" in
