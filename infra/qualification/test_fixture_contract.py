@@ -55,6 +55,7 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn("adduser -S -D -H -G mosquitto mosquitto", mqtt)
         self.assertNotIn("httpx==", mqtt)
         self.assertIn("httpx==0.28.1", client)
+        self.assertIn("openssl", client)
         self.assertNotIn("paho-mqtt==", client)
         self.assertTrue(client.strip().endswith("USER 10001:10001"))
 
