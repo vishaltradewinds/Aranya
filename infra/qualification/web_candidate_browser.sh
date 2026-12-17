@@ -419,7 +419,7 @@ if [ -n "$api_expected" ]; then
             sleep 1
         done
         docker exec "$epoch_runtime_cid" python -c 'from pathlib import Path; Path("/qualification-control/bridge-ready.json").unlink()'
-        grant_cid=aranya-epoch-mutation-browser
+        grant_cid=aranya-epoch-mutation-probe
         docker run -d --name "$grant_cid" --network "container:$epoch_runtime_cid" --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
             --mount "type=bind,src=$control,dst=/qualification-control" -e ARANYA_EPOCH_RUNTIME_BRIDGE=1 \
