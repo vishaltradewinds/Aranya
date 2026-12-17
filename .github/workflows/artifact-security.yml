@@ -30,7 +30,7 @@ jobs:
           printf 'PYTHON_BASE=%s\n' "$python_base" >> "$GITHUB_ENV"
       - name: Build isolated qualification images
         run: |
-          docker build --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .
+          docker build --target legacy --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .
           docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
           docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
       - name: Record exact image and package inventory
@@ -632,7 +632,7 @@ jobs:
           set -euo pipefail
           mkdir -p wolfi-web/paired-api
           base=$(cat wolfi-web/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
           cp wolfi-web/source-commit.txt wolfi-web/paired-api/source-commit.txt
           cp wolfi-web/base.txt wolfi-web/paired-api/base.txt
@@ -1050,7 +1050,7 @@ jobs:
       - name: Build isolated alternative with exact existing Python wheel lock
         run: |
           base=$(cat wolfi-qualification/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-qualification/image.txt
           docker run --rm --network none --entrypoint cat aranya-api-wolfi-diagnostic /etc/os-release > wolfi-qualification/os-release.txt
           docker run --rm --network none --entrypoint apk aranya-api-wolfi-diagnostic info -v > wolfi-qualification/os-packages.txt
