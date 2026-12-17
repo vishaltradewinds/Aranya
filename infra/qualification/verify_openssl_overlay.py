@@ -118,6 +118,40 @@ def contract_check(old,new,records):
     return dict(exact_version_linked_relationships_verified=True,
                 reverse_relationships_checked=checked,installed_packages_checked=len(installed))
 
+
+def already_patched_contract(installed, package, records):
+    """Prove the base already contains the exact authenticated package version."""
+    fields=('Package','Architecture','Version','Depends','Pre-Depends','Breaks',
+            'Conflicts','Replaces','Provides','Multi-Arch','Essential','Protected')
+    require(installed.get('Status')=='install ok installed',
+            'Base OpenSSL package is not marked installed')
+    require(installed.get('Package')==package.get('Package')==PACKAGE
+            and installed.get('Architecture')==package.get('Architecture')=='amd64'
+            and installed.get('Version')==package.get('Version')==NEW,
+            'Base is not already at the authenticated patched package version')
+    for name in fields:
+        require(installed.get(name)==package.get(name),
+                'Installed package differs from authenticated package: '+name)
+    inventory={}
+    for record in records:
+        name,version,arch=record.get('Package'),record.get('Version'),record.get('Architecture')
+        require(name and version and arch in ('amd64','all') and name not in inventory,
+                'Incomplete or ambiguous installed package inventory')
+        inventory[name]=record
+    require(PACKAGE in inventory and inventory[PACKAGE].get('Version')==NEW
+            and 'libssl3' not in inventory,
+            'Unexpected already-patched OpenSSL provider inventory')
+    for name,record in inventory.items():
+        if name==PACKAGE:
+            continue
+        for term in (record.get('Provides') or '').split(','):
+            if re.search(r'(?<![a-z0-9+.-])libssl3(?:t64)?(?![a-z0-9+.-])',term):
+                raise RuntimeError('Alternative OpenSSL provider: '+name)
+    return dict(already_patched_base=True,
+                authenticated_package_metadata_matches=True,
+                installed_packages_checked=len(inventory))
+
+
 def verify_source(original, overlay):
     metadata = overlay / STATUS
     raw = (metadata / PACKAGE).read_bytes()
@@ -146,6 +180,36 @@ def verify_source(original, overlay):
         print('OPENSSL_CONTRACT_DIAGNOSTIC '+json.dumps(dict(changes=changes,
               installed=sorted(inventory,key=lambda x:(x['package'],x['version'])),
               diagnostic_only=True),sort_keys=True),file=sys.stderr,flush=True)
+        if old.get('Version') == NEW:
+            compatibility=already_patched_contract(old,new,records)
+            previous=sums(read_member(archive,STATUS+PACKAGE+'.md5sums'))
+            require(previous==wanted,
+                    'Already-patched base package file inventory differs from authenticated package')
+            names=set(archive.getnames())
+            require(LIBRARIES <= names, 'Already-patched base OpenSSL libraries missing')
+            for name,digest in wanted.items():
+                if name in names:
+                    require(hashlib.md5(read_member(archive,name)).hexdigest()==digest,
+                            'Already-patched base package payload mismatch: '+name)
+                else:
+                    require(name not in LIBRARIES,
+                            'Already-patched base is missing an OpenSSL library')
+            allowed=set(wanted)|{STATUS+PACKAGE,STATUS+PACKAGE+'.md5sums'}
+            for path in overlay.rglob('*'):
+                if path.is_dir() and not path.is_symlink():
+                    continue
+                name=str(path.relative_to(overlay))
+                require(name in allowed, 'Unexpected overlay path: '+name)
+                require(path.is_file() and not path.is_symlink(),
+                        'Non-regular overlay payload: '+name)
+                if name in wanted:
+                    require(hashlib.md5(path.read_bytes()).hexdigest()==wanted[name],
+                            'Authenticated package payload mismatch: '+name)
+            for name in wanted:
+                require((overlay/name).is_file() and not (overlay/name).is_symlink(),
+                        'Missing authenticated package file: '+name)
+            return dict(package=PACKAGE,old=NEW,new=NEW,verified_payload_files=len(wanted),
+                        dependency_contract_unchanged=True,diagnostic_only=True,**compatibility)
         compatibility=contract_check(old,new,records)
         previous = sums(read_member(archive,STATUS+PACKAGE+'.md5sums'))
         require(previous.keys() <= wanted.keys(), 'Package removes existing paths; needs full rebuild')
