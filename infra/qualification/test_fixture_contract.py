@@ -10,7 +10,11 @@ class FixtureContractTests(unittest.TestCase):
         docker = (ROOT / "Dockerfile").read_text()
         stages = re.findall(r"^FROM .+$", docker, re.M)
         self.assertEqual(len(stages), 1)
-        self.assertRegex(stages[0], r"^FROM python:3\.11-slim@sha256:[0-9a-f]{64} AS legacy$")
+        self.assertRegex(docker.splitlines()[0], r"^ARG PYTHON_BASE=python:3\\.11-slim@sha256:[0-9a-f]{64}$")
+        self.assertRegex(stages[0], r"^FROM \\${PYTHON_BASE} AS legacy$")
+        workflow = (ROOT / ".github/workflows/artifact-security.yml").read_text()
+        self.assertIn("docker pull python:3.11.18-slim-trixie", workflow)
+        self.assertIn('docker build --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .', workflow)
         self.assertNotIn("httpx==", docker)
         self.assertNotIn("paho-mqtt==", docker)
 
