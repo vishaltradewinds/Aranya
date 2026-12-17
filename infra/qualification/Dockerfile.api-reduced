@@ -1,7 +1,13 @@
-# Qualification-only derivative of the exact hash-locked API image.
+# Qualification-only derivative of the exact API image.
+# Debian legacy diagnostics remove build tools; Wolfi is already pip-free.
 # The caller must tag the already-built image locally. No registry fallback is intended.
 FROM aranya-api-qualification
 USER 0
-RUN python -m pip uninstall -y setuptools wheel && python -m pip uninstall -y pip \
-    && rm -rf /usr/local/lib/python3.11/ensurepip
+RUN set -eu; \
+    if python -c 'import importlib.util; raise SystemExit(0 if importlib.util.find_spec("pip") else 1)'; then \
+      python -m pip uninstall -y setuptools wheel; \
+      python -m pip uninstall -y pip; \
+    fi; \
+    rm -rf /usr/local/lib/python3.11/ensurepip /opt/aranya/lib/python3.11/ensurepip; \
+    python -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("pip","setuptools","wheel","ensurepip"))'
 USER 10001:10001
