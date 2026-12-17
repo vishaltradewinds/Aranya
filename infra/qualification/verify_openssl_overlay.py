@@ -276,9 +276,16 @@ def verify_candidate(candidate,overlay,original):
     metadata=overlay/STATUS
     wanted=sums((metadata/(PACKAGE+'.md5sums')).read_bytes())
     with tarfile.open(candidate,'r:') as archive:
-        for suffix in (PACKAGE,PACKAGE+'.md5sums'):
-            require(read_member(archive,STATUS+suffix)==(metadata/suffix).read_bytes(),
+        installed_control=control(read_member(archive,STATUS+PACKAGE))
+        expected_control=control((metadata/PACKAGE).read_bytes())
+        if installed_control.get('Status')=='install ok installed':
+            already_patched_contract(installed_control,expected_control,[installed_control])
+        else:
+            require(read_member(archive,STATUS+PACKAGE)==(metadata/PACKAGE).read_bytes(),
                     'Candidate package metadata mismatch')
+        require(read_member(archive,STATUS+PACKAGE+'.md5sums')==
+                (metadata/(PACKAGE+'.md5sums')).read_bytes(),
+                'Candidate package checksum metadata mismatch')
         for name,digest in wanted.items():
             require(hashlib.md5(read_member(archive,name)).hexdigest()==digest,
                     'Candidate package payload mismatch: '+name)
