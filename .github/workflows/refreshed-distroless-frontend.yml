@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Install pinned Cosign verifier
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4; installs Cosign v3.1.5
       - name: Build exact locked frontend source
         run: |
           set -euo pipefail
@@ -27,6 +29,8 @@ jobs:
           printf '%s\n' "$base" | grep -E '^gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
           printf '%s\n' "$base" > qualification/web-upstream-base.txt
+          cosign verify "$base" --certificate-oidc-issuer=https://accounts.google.com --certificate-identity=keyless@distroless.iam.gserviceaccount.com > qualification/web-upstream-signature-verification.json
+          test -s qualification/web-upstream-signature-verification.json
           docker save "$tag" -o "$RUNNER_TEMP/aranya-upstream-base.tar"
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           mkdir -p "$RUNNER_TEMP/aranya-upstream-cache"
