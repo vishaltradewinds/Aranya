@@ -8,6 +8,6 @@ RUN set -eu; \
       python -m pip uninstall -y setuptools wheel; \
       python -m pip uninstall -y pip; \
     fi; \
-    rm -rf /usr/local/lib/python3.11/ensurepip /opt/aranya/lib/python3.11/ensurepip; \
+    rm -rf /usr/local/lib/python3.11/ensurepip /usr/lib/python3.11/ensurepip /opt/aranya/lib/python3.11/ensurepip; \
     python -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("pip","setuptools","wheel","ensurepip"))'
 USER 10001:10001
