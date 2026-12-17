@@ -42,6 +42,8 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn('"$system_python" -m venv --without-pip /opt/fixture', mqtt)
         self.assertIn('"$system_python" -m pip --python /opt/fixture/bin/python', mqtt)
         self.assertIn("PYTHONPATH=/app:/opt/aranya/lib/python3.11/site-packages:/usr/local/lib/python3.11/site-packages", recipe)
+        self.assertIn("addgroup -S mosquitto", mqtt)
+        self.assertIn("adduser -S -D -H -G mosquitto mosquitto", mqtt)
         self.assertNotIn("httpx==", mqtt)
         self.assertIn("httpx==0.28.1", client)
         self.assertNotIn("paho-mqtt==", client)
