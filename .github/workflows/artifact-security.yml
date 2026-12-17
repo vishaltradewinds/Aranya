@@ -147,7 +147,8 @@ jobs:
           # Diagnostic only: original image scan remains mandatory.
           cid=$(docker create aranya-api-qualification)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
-          docker export "$cid" | docker import - aranya-api-filesystem-diagnostic >/dev/null          docker save aranya-api-filesystem-diagnostic -o "$RUNNER_TEMP/aranya-api-flat.tar"
+          docker export "$cid" | docker import - aranya-api-filesystem-diagnostic >/dev/null
+          docker save aranya-api-filesystem-diagnostic -o "$RUNNER_TEMP/aranya-api-flat.tar"
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker run --rm -v "$RUNNER_TEMP/aranya-api-flat.tar:/image.tar:ro" \
             -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
@@ -296,7 +297,8 @@ jobs:
           assert isinstance(doc.get('Results'),list) and doc['Results'],'Missing upstream scan results'
           rows=[dict(id=v['VulnerabilityID'],package=v['PkgName'],version=v['InstalledVersion'],
                      severity=v['Severity'],fixed=v.get('FixedVersion',''))
-                for r in doc['Results'] for v in r.get('Vulnerabilities') or []]          print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
+                for r in doc['Results'] for v in r.get('Vulnerabilities') or []]
+          print('UPSTREAM_BASE_DIAGNOSTIC '+json.dumps(dict(findings=len(rows),rows=rows[:150],
                 diagnostic_only=True,signature_verified=False),sort_keys=True))
           PY
           fi
@@ -448,7 +450,8 @@ jobs:
               test "$(dpkg-query -W -f='${Version}' libc-bin)" = 2.41-12+deb13u6; \
               test "$(dpkg-query -W -f='${Version}' libssl3t64)" = 3.5.10-1~deb13u1; \
               rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm; \
-              rm -f /usr/local/bin/npm /usr/local/bin/npx; \              groupadd -g 65532 aranyaweb; useradd -u 65532 -g 65532 -M -s /usr/sbin/nologin aranyaweb
+              rm -f /usr/local/bin/npm /usr/local/bin/npx; \
+              groupadd -g 65532 aranyaweb; useradd -u 65532 -g 65532 -M -s /usr/sbin/nologin aranyaweb
           WORKDIR /app
           ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
           COPY --from=source --chown=65532:65532 /app /app
@@ -600,7 +603,8 @@ jobs:
           results=scan["Results"]
           assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in results)
           rows=[v for r in results for v in r.get("Vulnerabilities") or []]
-          print("WOLFI_WEB_SCAN "+json.dumps(dict(findings=len(rows),ids=sorted({v["VulnerabilityID"] for v in rows}),production_authorized=False)))          for v in rows:
+          print("WOLFI_WEB_SCAN "+json.dumps(dict(findings=len(rows),ids=sorted({v["VulnerabilityID"] for v in rows}),production_authorized=False)))
+          for v in rows:
               print("WOLFI_WEB_FINDING "+json.dumps({k:v.get(k) for k in ("VulnerabilityID","PkgName","InstalledVersion","FixedVersion","Severity","Status")}))
           PY
           test "$scan" = 0
@@ -749,7 +753,8 @@ jobs:
           trap cleanup EXIT
           cat > "$work/override.yml" <<'YAML'
           services:
-            api:              image: aranya-api-wolfi-diagnostic
+            api:
+              image: aranya-api-wolfi-diagnostic
               pull_policy: never
               read_only: true
               tmpfs:
@@ -898,7 +903,8 @@ jobs:
       - name: Exact Wolfi pair targeted browser regression
         if: matrix.candidate == 'node24'
         run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
-      - name: Exact Wolfi pair full departmental and commercial regression        if: matrix.candidate == 'node24'
+      - name: Exact Wolfi pair full departmental and commercial regression
+        if: matrix.candidate == 'node24'
         run: ARANYA_WEB_PROFILE=wolfi-node24 ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
       - name: Record checkout provenance and packaging boundaries
         if: matrix.candidate == 'node24'
@@ -1050,7 +1056,8 @@ jobs:
           import psycopg
           import pydantic_core
           import sqlalchemy
-          import uvloop          import httptools
+          import uvloop
+          import httptools
           import watchfiles
           assert sys.version_info[:2] == (3,11) and platform.machine() == 'x86_64'
           assert os.confstr('CS_GNU_LIBC_VERSION').startswith('glibc ')
@@ -1199,7 +1206,8 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' aranya-api-candidate)" = "$candidate"
           bash infra/postgres/tls_acceptance.sh | tee wolfi-qualification/native-tls.txt
           bash infra/qualification/reduced_restricted.sh | tee wolfi-qualification/native-restricted-read.txt
-          "${compose[@]}" exec -T api python -m app.fsi_acceptance | tee wolfi-qualification/native-satellite.json          "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-qualification/native-advisory.json
+          "${compose[@]}" exec -T api python -m app.fsi_acceptance | tee wolfi-qualification/native-satellite.json
+          "${compose[@]}" exec -T api python -m app.advisory_native_probe | tee wolfi-qualification/native-advisory.json
           "${compose[@]}" exec -T api python -m app.advisory_write_probe | tee wolfi-qualification/native-advisory-write.json
           "${compose[@]}" exec -T api python -m app.advisory_task_native_probe | tee wolfi-qualification/native-advisory-task.json
           "${compose[@]}" exec -T api python -m app.incident_native_probe | tee wolfi-qualification/native-incident.txt
@@ -1351,7 +1359,8 @@ jobs:
         with:
           name: aranya-qualified-lab-images
           path: qualified-lab-images/
-          if-no-files-found: error          compression-level: 0
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7
       - name: Bind and retain diagnostic evidence
         if: always()
