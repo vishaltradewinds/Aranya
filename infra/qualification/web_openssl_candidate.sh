@@ -48,12 +48,20 @@ cp "$work/package-contents.txt" qualification/openssl-package-contents.txt
 basecid=$(docker create aranya-web-candidate)
 docker export "$basecid" -o "$work/original.tar"
 python infra/qualification/verify_openssl_overlay.py source "$work/original.tar" "$work/context/overlay" | tee qualification/openssl-source-verification.json
-cat > "$work/context/Dockerfile" <<'DOCKERFILE'
+if python -c 'import json,sys; d=json.load(open(sys.argv[1])); raise SystemExit(0 if d.get("already_patched_base") is True else 1)' qualification/openssl-source-verification.json; then
+    # The authenticated package is already installed in the exact base image.
+    # Reuse it unchanged; do not copy an overlay or manufacture a new image layer.
+    docker tag aranya-web-candidate aranya-web-openssl-diagnostic
+    printf 'AUTHENTICATED_BASE_ALREADY_PATCHED_NO_OVERLAY\n' > qualification/openssl-base-state.txt
+else
+    cat > "$work/context/Dockerfile" <<'DOCKERFILE'
 FROM aranya-web-candidate
 COPY --chown=0:0 overlay/ /
 USER 65532:65532
 DOCKERFILE
-docker build --network none -t aranya-web-openssl-diagnostic "$work/context"
+    docker build --network none -t aranya-web-openssl-diagnostic "$work/context"
+    printf 'AUTHENTICATED_PACKAGE_OVERLAY_APPLIED\n' > qualification/openssl-base-state.txt
+fi
 newcid=$(docker create aranya-web-openssl-diagnostic)
 docker export "$newcid" -o "$work/candidate.tar"
 python infra/qualification/verify_openssl_overlay.py candidate "$work/candidate.tar" "$work/context/overlay" "$work/original.tar" | tee qualification/openssl-candidate-verification.json
