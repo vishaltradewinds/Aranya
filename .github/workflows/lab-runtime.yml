@@ -266,9 +266,9 @@ jobs:
       - name: Native Chromium scoped operational mutation and immutable receipt acceptance
         run: |
           docker compose -f compose.lab.yml stop api
-          trap 'docker rm -f aranya-epoch-mutation-browser >/dev/null 2>&1 || true' EXIT
+          trap 'docker rm -f aranya-epoch-mutation-browser aranya-epoch-mutation-probe >/dev/null 2>&1 || true' EXIT
           docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-mutation-browser api sleep 600
-          sh infra/qualification/run_testclient_probe.sh app.commercial_epoch_mutation_browser_lab aranya-epoch-mutation-browser &
+          ARANYA_TESTCLIENT_CONTAINER_NAME=aranya-epoch-mutation-probe sh infra/qualification/run_testclient_probe.sh app.commercial_epoch_mutation_browser_lab aranya-epoch-mutation-browser &
           fixture_pid=$!
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_mutation_live_browser.py
           wait "$fixture_pid"
