@@ -6,9 +6,9 @@ docker image inspect aranya-web-qualification >/dev/null
 tag=gcr.io/distroless/nodejs22-debian13:nonroot
 docker pull --platform linux/amd64 "$tag"
 pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
-printf '%s\\n' "$pinned" | grep -E '^gcr\\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
+printf '%s\n' "$pinned" | grep -E '^gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
 test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
-printf '%s\\n' "$pinned" > qualification/web-candidate-base.txt
+printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
 docker build --platform linux/amd64 --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
 ARG BASE
 FROM aranya-web-qualification AS source
