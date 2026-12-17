@@ -1,0 +1,96 @@
+# ARANYA Resume Checkpoint — 17 December 2026 (Execution Update 2)
+
+Captured: 2026-12-17 07:10 UTC
+Repository: `vishaltradewinds/Aranya`
+Workstream: PR #3 — `cto/spatial-postgis-qualification`
+
+## Release authority and controls
+
+- Production remains **HOLD**.
+- PR #3 remains **open, draft and unmerged**. PR #2 remains unmerged.
+- No merge, deployment, production database mutation, hardware activation, procurement, expenditure, production identity changes or TRL advancement is authorized.
+- Keep all current work in disposable/synthetic qualification. No synthetic boundary or administrator evidence may be described as official or field-verified.
+
+## Branch reconciliation at checkpoint capture
+
+- Feature branch observed head: `7f6acdb613e184f667f5a5e219a58dea4e9d361a`.
+- PR #3 base: `11a3ec8f09105c16b26c27c34371f3e51bac0900`.
+- Compare: 43 commits ahead, 0 behind.
+- PR #3 latest observed metadata: open, draft=true, merged=false. No submitted PR reviews were returned.
+- Workflow runs triggered for the observed head:
+  - ARANYA isolated runtime acceptance: `49997646568` — running.
+  - ARANYA CI: `49997647067` — frontend success; backend success (12/12).
+  - Refreshed Distroless frontend qualification: `49997646704` — running.
+  - Artifact dependency qualification: `49997646959` — running.
+
+## Confirmed native-lab and spatial acceptance
+
+- Completed run `49995849271`: native-lab job completed successfully, 89/89 steps; no failed steps.
+- Native PostGIS geometry/workspace/assessment/invalid geometry/role-scope isolation/revocation probe: 26/26 passed.
+- Frontend synthetic spatial validator tests passed.
+- Browser-based synthetic dual-administrator enrollment, reviewer-grant administration and lifecycle workflows passed.
+- Synthetic forest identity contention, populated recovery/immutability, authenticated provenance recovery, live identity administration and governed forest recording acceptance passed.
+- The later rerun `49997646568` is in progress (28/89 at last observation), with no failures reported. Preserve the completed 89/89 run as the verified baseline; do not represent the rerun as complete until it finishes.
+
+## Distroless frontend
+
+- Completed run `49995851984`: refreshed Distroless candidate passed the exact Node `v22.23.5` lock, OpenSSL/TLS runtime check, UID/GID `65532:65532`, package-lock parity, node_modules digest parity, network-isolated smoke, strict HIGH/CRITICAL scan and SBOM/receipt checks.
+- Latest rerun `49997646704` was in progress at the last observation (5/7 steps).
+- This is diagnostic qualification only. Signature verification, institutional acceptance, promotion and release authorization remain false.
+
+## API security candidate and remaining security work
+
+- Run `49997425679`, job `154115313035`, Wolfi API alternative:
+  - Exact existing Python wheel lock and Python 3.11 ABI verified.
+  - Non-root UID/GID `10001:10001`, read-only/runtime import contract passed.
+  - Network-isolated synthetic API readiness passed.
+  - Exact candidate strict HIGH/CRITICAL scan and CycloneDX SBOM passed.
+  - Native PostgreSQL/evidence acceptance and separate TLS/MQTT harness passed.
+  - At checkpoint capture, the paired patched frontend build step was running; paired Chromium and departmental/dossier/gateway acceptance had not yet completed.
+- Latest repeat `49997646959` was running; Wolfi API job was at 7/19 steps and had not yet completed strict scan/native acceptance.
+- Wolfi frontend candidates still fail: exact pinned Node 22.23.5-r0 and Node 24.24.0-r0 packages are unavailable in the current Wolfi package index. Do not downgrade Node or change the application lock to force a pass.
+- Package-managed Debian frontend candidate still fails its strict exact-artifact scan.
+- Legacy artifact-security run `49997425679` completed **FAILURE**:
+  - API image: 54 HIGH findings (16 distinct CVE IDs).
+  - Legacy web image: 22 findings (1 CRITICAL, 21 HIGH; 10 findings without a reported fix).
+  - Reduced API candidate: 53 HIGH findings (15 distinct IDs).
+  - Reduced web candidate: 3 HIGH findings.
+  - Authenticated OpenSSL overlay diagnostic did not pass the strict scan.
+  - Do not suppress, ignore or downgrade findings.
+- The new workflow resolves `python:3.11.18-slim-trixie` and records the exact RepoDigest. The observed resolved digest was `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, identical to the previously pinned base. Therefore this experiment did **not** refresh the Python base or remediate the 54 API findings. Do not claim otherwise.
+- The default Python base remains immutable through the `PYTHON_BASE` ARG fallback. The workflow records the resolved base digest in its retained artifact. The fixture contract test now validates this contract; latest ARANYA CI passed.
+
+## Governance readiness — still a real institutional blocker
+
+Latest completed read-only readiness diagnostic from run `49995849271`:
+- `readiness=HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`.
+- 6 active commercial identities; all 6 missing epoch binding.
+- 2 commercial organisations; 1 eligible administrator candidate.
+- 0 organisations with two administrator candidates; 0 current authority-pair groups for ACTIVATE/INVITE/REVOKE.
+- Independent administrator authority and grant authority not verified.
+- 8 documentary receipts; 0 linked current grants.
+- 16 identity write dependencies and 7 canonical tables with direct write privilege.
+- Durable token revocation not qualified; production authorization false.
+- The synthetic dual-administrator and reviewer-grant browser tests validate software workflow only. They do not create real institutional administrators or verify Forest Department authority.
+
+## Changes made in this continuation
+
+- Added a controlled `PYTHON_BASE` build argument while preserving the exact immutable fallback digest.
+- Added workflow resolution and retention of the selected Python base RepoDigest for reproducible diagnostic builds.
+- Updated `infra/qualification/test_fixture_contract.py` to assert the pinned fallback and explicit immutable digest-resolution workflow.
+- Latest CI for commit `7f6acdb613e184f667f5a5e2199dde75c17ad1f3` (actual SHA: `7f6acdb613e184f667f5a5e219a58dea4e9d361a`) passed frontend and backend jobs. The exact SHA above is authoritative.
+
+## Resume sequence
+
+1. Reconcile PR head/base and workflow run SHAs after this checkpoint commit.
+2. Finish latest native-lab rerun and confirm all 89 steps; preserve prior successful 89/89 run.
+3. Finish Distroless rerun and retain exact candidate scan/SBOM/archive receipt.
+4. Finish Wolfi API + patched frontend paired Chromium and departmental/dossier/gateway qualification. Retain separate artifact identities and scan receipts; no promotion.
+5. Inspect latest API Wolfi artifact for full SBOM, scan receipt, runtime lock and image digest. Do not conflate its successful API-only acceptance with a paired application pass.
+6. Find a genuinely newer, immutable Python runtime base or another maintained runtime candidate; current resolved tag was the same old digest. Keep strict vulnerability thresholds unchanged.
+7. Continue resolving the real dual-administrator, authority, epoch, grant, documentary receipt, direct-write and token-revocation gaps through the approved institutional process.
+8. Update this checkpoint/register with evidence and verified/intended/blocked/synthetic-only labels.
+
+## Explicit non-claims
+
+No production readiness, deployment authorization, field validation, official forest boundary accuracy, departmental acceptance, statutory acceptance, real-world dual-control authority, hardware activation or TRL advancement is established by this checkpoint.
