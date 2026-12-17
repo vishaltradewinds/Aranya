@@ -2,19 +2,28 @@
 # The source may be the selected Wolfi API image or the Debian legacy diagnostic.
 FROM aranya-wolfi-mqtt-client-fixture AS mqtt
 USER 0
-RUN if command -v apk >/dev/null 2>&1; then \
+RUN set -eu; \
+    if command -v apk >/dev/null 2>&1; then \
       apk add --no-cache mosquitto openssl py3.11-pip; \
+      system_python=/usr/bin/python3.11; \
     elif command -v apt-get >/dev/null 2>&1; then \
-      apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl && rm -rf /var/lib/apt/lists/*; \
-    else echo "unsupported qualification fixture base" >&2; exit 1; fi \
-    && python3.11 -m venv --without-pip /opt/fixture \
-    && python3.11 -m pip --python /opt/fixture/bin/python install --no-cache-dir paho-mqtt==2.1.0
+      apt-get update; \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mosquitto openssl; \
+      rm -rf /var/lib/apt/lists/*; \
+      system_python="$(command -v python3.11)"; \
+    else echo "unsupported qualification fixture base" >&2; exit 1; fi; \
+    "$system_python" -m venv --without-pip /opt/fixture; \
+    "$system_python" -m pip --python /opt/fixture/bin/python install --no-cache-dir paho-mqtt==2.1.0
 ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app
 
 FROM aranya-wolfi-mqtt-client-fixture AS testclient
 USER 0
-RUN if command -v apk >/dev/null 2>&1; then apk add --no-cache py3.11-pip; fi \
-    && python3.11 -m venv --without-pip /opt/fixture \
-    && python3.11 -m pip --python /opt/fixture/bin/python install --no-cache-dir httpx==0.28.1
+RUN set -eu; \
+    if command -v apk >/dev/null 2>&1; then \
+      apk add --no-cache py3.11-pip; \
+      system_python=/usr/bin/python3.11; \
+    else system_python="$(command -v python3.11)"; fi; \
+    "$system_python" -m venv --without-pip /opt/fixture; \
+    "$system_python" -m pip --python /opt/fixture/bin/python install --no-cache-dir httpx==0.28.1
 ENV PATH=/opt/fixture/bin:$PATH PYTHONPATH=/app
 USER 10001:10001
