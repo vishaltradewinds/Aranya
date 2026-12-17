@@ -83,6 +83,12 @@ class FixtureContractTests(unittest.TestCase):
         for module in (
             "db_login_probe",
             "lifecycle_login_probe",
+            "gateway_workspace_probe",
+            "gateway_write_probe",
+            "gateway_native_probe",
+            "restricted_observation_probe",
+            "restricted_numeric_probe",
+            "restricted_runtime_probe",
             "commercial_native_probe",
             "commercial_read_login_probe",
             "commercial_handover_native_probe",
