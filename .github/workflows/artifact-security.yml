@@ -1272,7 +1272,8 @@ jobs:
       - name: Build and strictly qualify refreshed Distroless frontend candidate
         run: |
           set -euo pipefail
-          mkdir -p qualification
+          mkdir -p wolfi-qualification/paired-web
+          ln -s "$PWD/wolfi-qualification/paired-web" qualification
           docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
           docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
           docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json | cmp frontend/package-lock.json -
@@ -1324,10 +1325,7 @@ jobs:
       - name: Verify exact paired artifact evidence and generate candidate manifest
         run: |
           set -euo pipefail
-          python -m unittest discover -s infra/qualification -p test_release_candidate_evidence.py -v
-          python infra/qualification/release_candidate_evidence.py wolfi-qualification "$(git rev-parse HEAD)" \
-            "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" \
-            "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)"
+          python infra/qualification/distroless_pair_evidence.py wolfi-qualification "$(git rev-parse HEAD)"
       - name: Package qualified lab images for explicitly requested custody
         if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
         run: |
