@@ -211,7 +211,13 @@ jobs:
       - name: Actual restricted handover acknowledgement HTTP mediation
         run: sh infra/qualification/run_testclient_probe.sh app.commercial_mediated_handover_probe
       - name: Networkless commercial documentary integrity verifier
-        run: python3 infra/qualification/commercial_verifier.py
+        run: |
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          export ARANYA_COMMERCIAL_FIELD_FIXTURE_IMAGE="$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)"
+          echo "::add-mask::$DATABASE_URL"
+          echo "::add-mask::$ARANYA_JWT_SECRET"
+          python3 infra/qualification/commercial_verifier.py
       - name: Transactional documentary attestation challenge consumption
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
       - name: Transactional signed measurement source event qualification
