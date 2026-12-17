@@ -181,3 +181,35 @@ The institutional governance hold is unchanged: synthetic identity workflows do 
 - **Synthetic-only:** native lab, spatial, identity, browser, dossier, gateway, TLS/MQTT and lifecycle workflows.
 - **Not established:** Forest Department institutional/field/statutory acceptance, official boundary accuracy, real dual-control authority, production readiness or TRL advancement.
 - Production remains **HOLD**. PR #3 remains **open, draft and unmerged**. No merge, deployment, production database/service/identity mutation, procurement, expenditure, hardware activation or TRL advancement is authorized.
+
+
+## Resume checkpoint — 17 December 2026, 17:xx IST (runtime vulnerability disposition)
+
+### Exact source and PR state
+- Repository: `vishaltradewinds/Aranya`; PR #3; branch `cto/spatial-postgis-qualification`.
+- Source head inspected: `6b7d17d65c95a7fe279e83af04bb2bc260729438`; base `11a3ec8f09105c16b26c27c34371f3e51bac0900`.
+- PR remains open, draft, and unmerged. No merge, deployment, production change, or release authorization.
+
+### Debian frontend scan — exact finding
+- Artifact `17111755067` (`aranya-package-managed-web-diagnostic`) was independently downloaded and parsed.
+- Its strict Trivy 0.69.3 HIGH/CRITICAL scan reports 51 HIGH findings across 15 CVE IDs; no CRITICAL findings in this report.
+- Affected package families include ncurses/tinfo, SQLite, util-linux/bsdutils and related libraries, dpkg, passwd/login, systemd/libudev, ACL, zstd, and perl-base. Several CVEs have no fixed version reported in the scan; only CVE-2026-124851 and CVE-2026-150246 in this report include explicit fixed versions. Do not infer that a blanket apt upgrade resolves the full set.
+- The artifact runtime metadata records Node v22.23.5, OpenSSL 3.5.9, UID/GID 65532. This is a Debian package-managed diagnostic image, not the selected qualified frontend candidate.
+- No scanner thresholds, dependency locks, or Node pins were changed.
+
+### Qualified alternative — exact immutable Distroless candidate
+- Refreshed Distroless run `50044562776`, artifact `17110434217` (`aranya-refreshed-distroless-frontend`), was downloaded and independently inspected.
+- Base: `gcr.io/distroless/nodejs22-debian13@sha256:985b7a195968208e02e7af9713e0941b395b71a0cc861f218991076a73a28533`.
+- Candidate image: `sha256:aeff50d1978d486ad92641885e86f94cb13fef92b3a8c66af31b9a5c566fcb94`; runtime Node v22.23.5, OpenSSL 3.5.9, UID/GID 65532.
+- Both the exact upstream-base Trivy report and exact candidate Trivy report contain zero HIGH/CRITICAL vulnerability objects. The artifact also includes CycloneDX SBOM, exact scan receipt, source/runtime identity, and module-hash comparison. This is verified isolated synthetic qualification, not production approval.
+- The separate parent qualification run `50044562749` completed success, including the selected Wolfi API + Distroless frontend paired acceptance; the Debian package-managed image remains a diagnostic baseline and is not that qualified pair.
+
+### Engineering disposition
+- Do not attempt an unbounded Debian package refresh or hard-code guessed package versions to clear a diagnostic-only image. The strict scanner remains fail-closed, and the Debian result remains explicitly failed/unqualified.
+- Preserve the immutable, zero-HIGH/CRITICAL Distroless frontend candidate and the separately qualified Wolfi API + Distroless paired evidence as the only current synthetic qualification path.
+- If Debian becomes a required runtime, it must receive a separate package-index/fixed-version investigation, full rebuild, exact archive scan, SBOM, and application acceptance. No Debian runtime adoption is inferred from the Distroless result.
+- Old artifact `17110582658` from run `50042278445` remains a separate exposure: prior inspection found credential-like synthetic fixture values. It was not sanitized by the newer artifact redaction work and still requires manual deletion in the GitHub Actions run's Artifacts section. No connected GitHub artifact-delete action is available; do not claim deletion.
+
+### Governance
+- Synthetic qualification only; no Forest Department institutional, field, statutory, or real dual-control acceptance.
+- Production remains HOLD. PR #3 remains open/draft/unmerged. No merge, deployment, production mutation, procurement, expenditure, hardware activation, or TRL advancement.
