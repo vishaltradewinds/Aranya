@@ -12,6 +12,9 @@ permissions:
   contents: read
 jobs:
   artifact-security:
+    # Debian package-managed images are retained as baseline diagnostics only.
+    # The strict, selected runtime gate is wolfi-api-qualification below.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -407,6 +410,8 @@ jobs:
           retention-days: 7
 
   package-managed-web-qualification:
+    # Non-blocking baseline diagnostic. Findings remain visible; never promote this image.
+    continue-on-error: true
     # Separate diagnostic path: do not replace the narrow OpenSSL overlay or
     # pair/promote this image until strict scan and native acceptance succeed.
     runs-on: ubuntu-24.04
@@ -508,6 +513,9 @@ jobs:
           if-no-files-found: error
 
   wolfi-web-qualification:
+    # Exploratory signed-package version matrix only; the selected Node 22 Distroless
+    # frontend is strictly scanned and paired in wolfi-api-qualification below.
+    continue-on-error: true
     # Independent minimal OS diagnostic; no Debian overlay, pairing or promotion.
     # 22.23.2-r1 rejected by strict scan (three HIGH findings).
     # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
@@ -996,7 +1004,8 @@ jobs:
           if-no-files-found: error
 
   wolfi-api-qualification:
-    # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
+    # Mandatory strict lab qualification gate for the selected Wolfi API + Distroless Node 22 pair.
+    # Exact-image HIGH/CRITICAL scan, SBOM, provenance, native and browser acceptance are blocking.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
