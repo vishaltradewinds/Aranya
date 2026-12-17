@@ -221,13 +221,13 @@ jobs:
       - name: Transactional documentary attestation challenge consumption
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
       - name: Transactional signed measurement source event qualification
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_event_probe
       - name: Restricted relying-party and source revocation authority
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_authority_probe
       - name: Independently attested restricted source receipt execution
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_attested_probe
       - name: Governed dual-authority source policy lifecycle
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_governance_probe
       - name: Native Chromium authenticated commercial workflow
         run: |
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
