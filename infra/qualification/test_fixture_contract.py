@@ -11,7 +11,7 @@ class FixtureContractTests(unittest.TestCase):
         stages = re.findall(r"^FROM .+$", docker, re.M)
         self.assertEqual(len(stages), 4)
         python_base = next(line for line in docker.splitlines() if line.startswith("ARG PYTHON_BASE="))
-        self.assertRegex(python_base, r"^ARG PYTHON_BASE=python:3\\.11-slim@sha256:[0-9a-f]{64}$")
+        self.assertRegex(python_base, r"^ARG PYTHON_BASE=python:3\.11-slim@sha256:[0-9a-f]{64}$")
         self.assertRegex(stages[0], r"^FROM \$\{PYTHON_BASE\} AS legacy$")
         self.assertEqual(stages[-1], "FROM os")
         self.assertIn("ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:", docker)
