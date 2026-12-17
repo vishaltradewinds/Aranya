@@ -22,7 +22,7 @@ class FixtureContractTests(unittest.TestCase):
         script = (ROOT / "infra/qualification/build_reduced_web.sh").read_text()
         self.assertIn('docker pull --platform linux/amd64 "$tag"', script)
         self.assertIn("gcr.io/distroless/nodejs22-debian13:nonroot", script)
-        self.assertIn("grep -E '^gcr\\\\.io/distroless/nodejs22-debian13@sha256:", script)
+        self.assertIn("grep -E '^gcr\\.io/distroless/nodejs22-debian13@sha256:", script)
         self.assertIn("COPY --from=source /usr/local/bin/node /nodejs/bin/node", script)
         self.assertIn('docker build --platform linux/amd64 --build-arg BASE="$pinned"', script)
         self.assertIn("qualification/web-candidate-base.txt", script)
