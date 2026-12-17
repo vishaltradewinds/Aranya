@@ -1030,7 +1030,11 @@ jobs:
           git rev-parse HEAD > wolfi-qualification/source-commit.txt
           docker pull --platform linux/amd64 cgr.dev/chainguard/wolfi-base:latest
           docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest > wolfi-qualification/base.txt
-          grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}      - name: Build isolated alternative with exact existing Python wheel lock
+          grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$' wolfi-qualification/base.txt
+          base=$(cat wolfi-qualification/base.txt)
+          cosign verify --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main "$base" > wolfi-qualification/wolfi-base-signature-verification.json
+          test -s wolfi-qualification/wolfi-base-signature-verification.json
+      - name: Build isolated alternative with exact existing Python wheel lock
         run: |
           base=$(cat wolfi-qualification/base.txt)
           docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
