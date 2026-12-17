@@ -18,6 +18,15 @@ class FixtureContractTests(unittest.TestCase):
         self.assertNotIn("httpx==", docker)
         self.assertNotIn("paho-mqtt==", docker)
 
+    def test_reduced_frontend_uses_refreshed_immutable_distroless_base(self):
+        script = (ROOT / "infra/qualification/build_reduced_web.sh").read_text()
+        self.assertIn('docker pull --platform linux/amd64 "$tag"', script)
+        self.assertIn("gcr.io/distroless/nodejs22-debian13:nonroot", script)
+        self.assertIn("grep -E '^gcr\\\\.io/distroless/nodejs22-debian13@sha256:", script)
+        self.assertIn("COPY --from=source /usr/local/bin/node /nodejs/bin/node", script)
+        self.assertIn('docker build --platform linux/amd64 --build-arg BASE="$pinned"', script)
+        self.assertIn("qualification/web-candidate-base.txt", script)
+
     def test_fixture_targets_are_separate(self):
         recipe = (ROOT / "infra/qualification/Dockerfile.fixture").read_text()
         mqtt, client = recipe.split("FROM aranya-wolfi-mqtt-client-fixture AS testclient")
