@@ -34,6 +34,7 @@ jobs:
         id: inventory
         run: |
           mkdir -p qualification
+          cp qualification-python-base.txt qualification/python-base.txt
           git rev-parse HEAD > qualification/source-commit.txt
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-qualification aranya-web-qualification > qualification/images.txt
           docker run --rm --entrypoint python aranya-api-qualification -m pip list --format=freeze > qualification/python-installed.txt
