@@ -254,12 +254,25 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            running=$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || printf false)
+            if [ "$running" != true ]; then
+              break
+            fi
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            # Preserve failure diagnostics without printing environment or credentials.
+            docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$cid" > qualification/api-candidate-container-state.txt
+            docker logs "$cid" > qualification/api-candidate-container.log 2>&1 || true
+            printf 'Candidate readiness failed; startup diagnostics retained in qualification artifact\\n' >&2
+            exit 1
+          fi
           docker exec "$cid" python -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/openapi.json",timeout=5)); assert s["paths"].get("/health/ready"); assert len(s["paths"])>20'
-          printf 'Non-root read-only synthetic SQLite startup and API schema passed; not integrated or release approved\n' > qualification/api-candidate-smoke.txt
+          printf 'Non-root read-only synthetic SQLite startup and API schema passed; not integrated or release approved\\n' > qualification/api-candidate-smoke.txt
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker save aranya-api-candidate -o "$RUNNER_TEMP/aranya-api-candidate.tar"
           docker run --rm -v "$RUNNER_TEMP/aranya-api-candidate.tar:/image.tar:ro" \
