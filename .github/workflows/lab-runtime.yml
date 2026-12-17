@@ -148,7 +148,7 @@ jobs:
       - name: Populated canonical identity backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/identity_recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_runtime_probe
       - name: Reduced backend actor-bound dossier HTTP acceptance
         run: sh infra/qualification/reduced_dossier.sh
       - name: Install isolated Chromium acceptance tools
@@ -160,13 +160,13 @@ jobs:
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_browser.py
       - name: Restricted ASU numeric telemetry acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_numeric_probe
       - name: Restricted atomic observation lifecycle acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_observation_probe
       - name: Native gateway lifecycle and restricted diagnostic receipt isolation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_native_probe
       - name: Restricted gateway receipt write mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_write_probe
       - name: Native Chromium forest identity administration read-only contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_browser.py
@@ -177,7 +177,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
       - name: Restricted gateway workspace read and revocation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_workspace_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_workspace_probe
       - name: Reinitialize isolated commercial qualification database
         run: |
           # Departmental probes intentionally retain fixture RLS until stack
