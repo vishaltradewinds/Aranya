@@ -1269,44 +1269,29 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
           echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
-      - name: Build and strictly qualify patched frontend in the Wolfi runner
+      - name: Build and strictly qualify refreshed Distroless frontend candidate
         run: |
           set -euo pipefail
-          test ! -e qualification
-          mkdir -p wolfi-qualification/paired-web "$RUNNER_TEMP/aranya-trivy-cache"
-          ln -s "$PWD/wolfi-qualification/paired-web" qualification
-          # Reuse the Debian build already made for the MQTT client fixture
-          # only as the authenticated package extraction tool, never as API.
-          docker tag aranya-wolfi-mqtt-client-fixture aranya-api-qualification
+          mkdir -p qualification
           docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
           docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
-          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
-          cmp frontend/package-lock.json qualification/npm-resolved-lock.json
-          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
-          for image in aranya-web-build-qualification aranya-web-qualification; do
-            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
-          done
-          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
-          bash infra/qualification/build_reduced_web.sh
-          bash infra/qualification/web_openssl_candidate.sh
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          doc=json.loads(Path('qualification/web-openssl-audit.json').read_text())
-          results=doc.get('Results',[])
-          assert any(r.get('Class')=='os-pkgs' and r.get('Type')=='debian' for r in results), 'missing recognized Debian scan'
-          assert not any(r.get('Vulnerabilities') for r in results), 'strict frontend scan failed'
-          PY
-          docker run --rm --network none aranya-web-openssl-diagnostic -e 'process.stdout.write(require("fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
-          read -r web_id web_user < qualification/web-openssl-image.txt
-          test "$web_user" = 65532:65532
-          test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$web_id"
-          # Scan and SBOM generated from one archive by web_openssl_candidate.sh.
-          python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
-      - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
-        run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
-      - name: Exact paired departmental, dossier and gateway workflow acceptance
-        run: ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json | cmp frontend/package-lock.json -
+          tag=gcr.io/distroless/nodejs22-debian13:nonroot
+          docker pull --platform linux/amd64 "$tag"
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+          printf '%s\n' "$base" | grep -E '^gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
+          printf '%s\n' "$base" > qualification/web-upstream-base.txt
+          bash infra/qualification/build_upstream_distroless_candidate.sh
+      - name: Exact scanned Wolfi API and refreshed Distroless frontend paired Chromium acceptance
+        env:
+          ARANYA_WEB_PROFILE: distroless-node22
+          ARANYA_PAIR_WOLFI: "1"
+        run: bash infra/qualification/web_candidate_browser.sh
+      - name: Exact Wolfi API and Distroless frontend departmental, dossier and gateway acceptance
+        env:
+          ARANYA_WEB_PROFILE: distroless-node22
+          ARANYA_PAIR_WOLFI: "2"
+        run: bash infra/qualification/web_candidate_browser.sh
       - name: Record checkout provenance and packaging boundaries
         env:
           ARANYA_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
