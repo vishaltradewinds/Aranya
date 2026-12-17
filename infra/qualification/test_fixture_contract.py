@@ -81,6 +81,8 @@ class FixtureContractTests(unittest.TestCase):
         self.assertIn("aranya-paired-testclient-fixture -m \"$module\"", helper)
         self.assertNotIn("api python -m pip install --no-cache-dir httpx", workflow)
         self.assertNotIn("aranya-epoch-mutation-browser python -m pip install", workflow)
+        self.assertIn("ARANYA_COMMERCIAL_FIELD_FIXTURE_IMAGE", workflow)
+        self.assertIn("aranya-paired-testclient-fixture", workflow)
         for module in (
             "db_login_probe",
             "lifecycle_login_probe",
