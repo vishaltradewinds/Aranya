@@ -13,6 +13,7 @@ FROM aranya-web-qualification AS source
 FROM ${BASE}
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=source /usr/local/bin/node /nodejs/bin/node
 COPY --from=source --chown=65532:65532 /app /app
 USER 65532:65532
 EXPOSE 3000
