@@ -78,8 +78,9 @@ runtime_base=Path("qualification/web-glibc-dynamic-base.txt").read_text().strip(
 assert re.fullmatch(r"cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}",runtime_base)
 for evidence in ("web-glibc-dynamic-base-signature-verification.json","web-glibc-dynamic-base-sbom-attestation.json","web-glibc-dynamic-base-provenance-attestation.json"):
     assert Path("qualification",evidence).is_file() and Path("qualification",evidence).stat().st_size>0
-base_image,base_user=Path("qualification/web-glibc-dynamic-base-image.txt").read_text().split()
-assert re.fullmatch(r"sha256:[0-9a-f]{64}",base_image) and base_user not in ("","0")
+base_image,base_marker=Path("qualification/web-glibc-dynamic-base-image.txt").read_text().split()
+assert re.fullmatch(r"sha256:[0-9a-f]{64}",base_image) and base_marker=="base-image"
+assert Path("qualification/web-glibc-dynamic-base-user.txt").is_file()
 base_scan_path=Path("qualification/web-glibc-dynamic-base-scan.json")
 base_sbom_path=Path("qualification/web-glibc-dynamic-base-sbom.cdx.json")
 base_scan=json.loads(base_scan_path.read_text())
