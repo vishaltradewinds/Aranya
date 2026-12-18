@@ -1310,7 +1310,7 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
           echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
-      - name: Build and strictly qualify official Node 22 frontend on signed Wolfi
+      - name: Build and strictly qualify official Node 22 frontend on signed Chainguard glibc-dynamic
         run: |
           set -euo pipefail
           mkdir -p wolfi-qualification/paired-web
