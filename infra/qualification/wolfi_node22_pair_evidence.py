@@ -84,8 +84,13 @@ def main(root, commit):
             and release.get("npm_version") == "10.9.9"
             and release.get("expected_signed_sha256") == "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
             and release.get("release_keys_commit") == "aa9c60e03ede6da1e133786ee621a6083b3a5e71"
+            and release.get("release_keys_commit_verified") is True
+            and release.get("archive_sha256") == release.get("expected_signed_sha256")
             and release.get("production_authorized") is False,
             "Official Node release verification evidence mismatch")
+    signature_status = read(web_root / "web-wolfi-node-signature-verification.txt").decode()
+    require("[GNUPG:] VALIDSIG " in signature_status,
+            "Node release PGP signature status is missing")
 
     api = verify_image(root, "image.txt", "scan.json", "sbom.cdx.json",
                        "scan-archive-receipt.json", "10001:10001", commit)
