@@ -1310,30 +1310,20 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
           echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
-      - name: Build and strictly qualify refreshed Distroless frontend candidate
+      - name: Build and strictly qualify official Node 22 frontend on signed Wolfi
         run: |
           set -euo pipefail
           mkdir -p wolfi-qualification/paired-web
           ln -s "$PWD/wolfi-qualification/paired-web" qualification
-          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
-          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
-          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json | cmp frontend/package-lock.json -
-          tag=gcr.io/distroless/nodejs22-debian13:nonroot
-          docker pull --platform linux/amd64 "$tag"
-          base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
-          printf '%s\n' "$base" | grep -E '^gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
-          printf '%s\n' "$base" > qualification/web-upstream-base.txt
-          cosign verify "$base" --certificate-oidc-issuer=https://accounts.google.com --certificate-identity=keyless@distroless.iam.gserviceaccount.com > qualification/web-upstream-signature-verification.json
-          test -s qualification/web-upstream-signature-verification.json
-          bash infra/qualification/build_upstream_distroless_candidate.sh
-      - name: Exact scanned Wolfi API and refreshed Distroless frontend paired Chromium acceptance
+          bash infra/qualification/build_wolfi_node22_candidate.sh
+      - name: Exact scanned Wolfi API and official Node 22 frontend paired Chromium acceptance
         env:
-          ARANYA_WEB_PROFILE: distroless-node22
+          ARANYA_WEB_PROFILE: wolfi-node22
           ARANYA_PAIR_WOLFI: "1"
         run: bash infra/qualification/web_candidate_browser.sh
-      - name: Exact Wolfi API and Distroless frontend departmental, dossier and gateway acceptance
+      - name: Exact Wolfi API and official Node 22 frontend departmental, dossier and gateway acceptance
         env:
-          ARANYA_WEB_PROFILE: distroless-node22
+          ARANYA_WEB_PROFILE: wolfi-node22
           ARANYA_PAIR_WOLFI: "2"
         run: bash infra/qualification/web_candidate_browser.sh
       - name: Record checkout provenance and packaging boundaries
@@ -1371,7 +1361,7 @@ jobs:
       - name: Verify exact paired artifact evidence and generate candidate manifest
         run: |
           set -euo pipefail
-          python infra/qualification/distroless_pair_evidence.py wolfi-qualification "$(git rev-parse HEAD)"
+          python infra/qualification/wolfi_node22_pair_evidence.py wolfi-qualification "$(git rev-parse HEAD)"
       - name: Package qualified lab images for explicitly requested custody
         if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
         run: |
