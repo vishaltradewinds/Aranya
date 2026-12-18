@@ -5,7 +5,7 @@ ARG RUNTIME_BASE
 FROM ${BUILD_BASE} AS build
 USER root
 RUN apk add --no-cache build-base python-3.11
-RUN apk info -v | sort > /tmp/aranya-node22-build-packages.lock
+RUN apk info -v | sort > /tmp/aranya-node22-build-packages.lock && mkdir -m 1777 /runtime-tmp
 WORKDIR /app
 COPY .aranya-node-runtime /opt/node
 ENV PATH=/opt/node/bin:$PATH
@@ -28,6 +28,7 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
 COPY --from=build --chown=65532:65532 /opt/node/bin/node /opt/node/bin/node
 COPY --from=build --chown=65532:65532 /app /app
+COPY --from=build --chown=0:0 /runtime-tmp /tmp
 USER 65532:65532
 EXPOSE 3000
 ENTRYPOINT ["/opt/node/bin/node"]
