@@ -131,6 +131,8 @@ assert release["production_authorized"] is False
 assert Path("qualification/web-glibc-dynamic-base.txt").read_text().strip()==runtime_base
 runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
 assert runtime["node"]=="v22.23.5" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["base_digest"]==runtime_base
+assert runtime["node_archive_sha256"]==release["archive_sha256"]
 assert runtime["production_authorized"] is False
 assert Path("qualification/web-wolfi-node-modules-build.sha256").read_bytes()==Path("qualification/web-wolfi-node-modules-runtime.sha256").read_bytes()
 PY
