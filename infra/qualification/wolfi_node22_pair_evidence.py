@@ -76,9 +76,20 @@ def main(root, commit):
     read(root / "wolfi-base-signature-verification.json")
 
     web_root = root / "paired-web"
-    require(read(web_root / "web-wolfi-base.txt").decode().strip() == BASE,
-            "Frontend base digest does not match the selected API base")
-    read(web_root / "web-wolfi-base-signature-verification.json")
+    runtime_base = read(web_root / "web-glibc-dynamic-base.txt").decode().strip()
+    require(re.fullmatch(r"cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}", runtime_base) is not None,
+            "Frontend base is not immutable Chainguard glibc-dynamic")
+    require(runtime_base != BASE, "API and frontend runtime bases must remain distinct")
+    for name in ("web-glibc-dynamic-base-signature-verification.json",
+                 "web-glibc-dynamic-base-sbom-attestation.json",
+                 "web-glibc-dynamic-base-provenance-attestation.json"):
+        read(web_root / name)
+    base_image_file = read(web_root / "web-glibc-dynamic-base-image.txt").decode().split()
+    require(len(base_image_file) == 2 and base_image_file[1] not in ("", "0"),
+            "Frontend runtime base is not non-root")
+    verify_image(web_root, "web-glibc-dynamic-base-image.txt",
+                 "web-glibc-dynamic-base-scan.json", "web-glibc-dynamic-base-sbom.cdx.json",
+                 "web-glibc-dynamic-base-scan-receipt.json", base_image_file[1], commit)
     release = document(web_root / "web-wolfi-node-release.json")
     require(release.get("version") == "v22.23.5"
             and release.get("npm_version") == "10.9.9"
@@ -152,7 +163,8 @@ def main(root, commit):
         "api_image_id": api,
         "web_image_id": web,
         "api_runtime": "Wolfi / Python 3.11 / non-root 10001",
-        "frontend_runtime": "Wolfi glibc / official Node 22.23.5 / non-root 65532",
+        "frontend_runtime": "Chainguard glibc-dynamic / official Node 22.23.5 / non-root 65532",
+        "frontend_base_digest": runtime_base,
         "frontend_node_release_keys_commit": release["release_keys_commit"],
         "frontend_node_archive_sha256": release["archive_sha256"],
         "artifact_evidence_sha256": hashes,
