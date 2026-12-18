@@ -72,7 +72,7 @@ from pathlib import Path
 commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
 scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
 base=Path("wolfi-qualification/base.txt").read_text().strip()
-assert re.fullmatch(r"cgr\\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",base)
+assert re.fullmatch(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",base)
 assert Path("wolfi-qualification/wolfi-base-signature-verification.json").is_file()
 items=(
     (Path("wolfi-qualification"),"image.txt","scan.json","sbom.cdx.json","scan-archive-receipt.json","10001:10001"),
