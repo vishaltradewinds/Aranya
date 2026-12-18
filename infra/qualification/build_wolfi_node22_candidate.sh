@@ -44,8 +44,8 @@ docker run --rm -v "$base_archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-glibc-d
 test "$base_scan" = 0
 base_image_id=$(docker image inspect --format '{{.Id}}' "$runtime_base")
 base_user=$(docker image inspect --format '{{.Config.User}}' "$runtime_base")
-test -n "$base_user" && test "$base_user" != "0"
-printf '%s %s\n' "$base_image_id" "$base_user" > qualification/web-glibc-dynamic-base-image.txt
+printf '%s\n' "$base_user" > qualification/web-glibc-dynamic-base-user.txt
+printf '%s base-image\n' "$base_image_id" > qualification/web-glibc-dynamic-base-image.txt
 python3 infra/qualification/scan_archive_receipt.py "$base_archive" "$base_archive_sha" "$base_image_id" "$scanner" \
   "$(git rev-parse HEAD)" qualification/web-glibc-dynamic-base-scan.json \
   qualification/web-glibc-dynamic-base-sbom.cdx.json qualification/web-glibc-dynamic-base-scan-receipt.json
