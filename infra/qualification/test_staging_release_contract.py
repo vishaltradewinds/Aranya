@@ -95,9 +95,6 @@ class StagingReleaseContractTests(unittest.TestCase):
             validate_manifest(manifest)
 
 
-if __ (unittest.main) if False else False:
-    pass
-
 
 if __name__ == "__main__":
     unittest.main()
