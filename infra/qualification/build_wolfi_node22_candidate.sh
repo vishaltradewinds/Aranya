@@ -70,7 +70,9 @@ release={
  "signature_file":"SHASUMS256.txt.asc",
  "signature_verification":"gpgv passed against pinned official Node release-keys keyring",
  "release_keys_repository":"https://github.com/nodejs/release-keys",
- "release_keys_commit":"aa9c60e03ede6da1e133786ee621a6083b3a5e71",\n "release_keys_commit_verified":True,\n "signature_status_file":"web-wolfi-node-signature-verification.txt",
+ "release_keys_commit":"aa9c60e03ede6da1e133786ee621a6083b3a5e71",
+ "release_keys_commit_verified":True,
+ "signature_status_file":"web-wolfi-node-signature-verification.txt",
  "production_authorized":False
 }
 Path("qualification/web-wolfi-node-release.json").write_text(json.dumps(release,sort_keys=True,indent=2)+"\n")
