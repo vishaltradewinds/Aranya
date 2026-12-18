@@ -159,3 +159,21 @@ A new frontend runtime candidate has been implemented on the authorized PR #3 br
 - PR #3 remains open, draft and unmerged. Production HOLD. No Render/Vercel, DNS, secrets, DB, identity, registry, branch-protection, deployment, merge, procurement, field activation or TRL change is authorized by this candidate work.
 
 Checkpoint: `ARANYA-2026-12-18-SIGNED-GLIBC-DYNAMIC-NODE22-CANDIDATE`
+
+
+## Security hardening checkpoint — 18 Dec 2026 (PR #3)
+
+Follow-up static review of the signed Node 22 frontend candidate found two evidence-integrity gaps. Both were corrected on the authorized PR #3 branch:
+
+- The base-image scan archive is now exported from the resolved immutable `cgr.dev/chainguard/glibc-dynamic@sha256:...` reference, not from the mutable discovery tag. The build and scan therefore refer to the same resolved digest.
+- The paired evidence validator now rejects a frontend runtime base whose declared default user is empty or root (`0`, `0:0`, or `root`). The final application image independently enforces UID/GID 65532.
+
+Commits:
+- `6b7748d122e521d464e27289e12860491eed127a` — scan exact resolved frontend base digest.
+- `84b8a1e894594b8fe38b2b7f459ba6850448b5e3` — reject root-default frontend runtime base.
+
+The four earlier workflows for candidate commit `93be2ee0bd0b54468025c8db09b4f10ea18989e6` remain queued and are not validation of the hardened head. At this checkpoint, no workflow runs had yet appeared for current head `84b8a1e894594b8fe38b2b7f459ba6850448b5e3`. No candidate build or strict scan pass is claimed.
+
+PR #3 remains open, draft and unmerged. Production HOLD and all prior restrictions remain unchanged.
+
+Checkpoint: `ARANYA-2026-12-18-NODE22-CANDIDATE-BASE-IDENTITY-HARDENING`
