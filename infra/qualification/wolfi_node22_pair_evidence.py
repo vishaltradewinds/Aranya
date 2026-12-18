@@ -87,7 +87,9 @@ def main(root, commit):
     base_image_file = read(web_root / "web-glibc-dynamic-base-image.txt").decode().split()
     require(len(base_image_file) == 2 and base_image_file[1] == "base-image",
             "Frontend base image identity marker mismatch")
-    read(web_root / "web-glibc-dynamic-base-user.txt")
+    base_user = read(web_root / "web-glibc-dynamic-base-user.txt").decode().strip()
+    require(base_user not in ("", "0", "0:0", "root"),
+            "Frontend base image defaults to root or has no declared runtime user")
     verify_image(web_root, "web-glibc-dynamic-base-image.txt",
                  "web-glibc-dynamic-base-scan.json", "web-glibc-dynamic-base-sbom.cdx.json",
                  "web-glibc-dynamic-base-scan-receipt.json", "base-image", commit)
