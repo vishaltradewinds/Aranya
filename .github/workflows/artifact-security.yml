@@ -1045,7 +1045,13 @@ jobs:
           # The API OS package lock is evidence-bound to the immutable BASE
           # digest in Dockerfile.api-wolfi. Never silently refresh to :latest.
           base=$(sed -n 's/^ARG BASE=//p' infra/qualification/Dockerfile.api-wolfi | head -n1)
-          grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}
+          printf '%s\\n' "$base" | grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}'
+          docker pull --platform linux/amd64 "$base"
+          printf '%s\\n' "$base" > wolfi-qualification/base.txt
+          resolved=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+          test "$resolved" = "$base"
+          cosign verify --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main "$base" > wolfi-qualification/wolfi-base-signature-verification.json
+          test -s wolfi-qualification/wolfi-base-signature-verification.json
       - name: Build isolated alternative with exact existing Python wheel lock
         run: |
           base=$(cat wolfi-qualification/base.txt)
