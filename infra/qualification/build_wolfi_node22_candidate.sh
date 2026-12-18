@@ -9,9 +9,33 @@ test -s wolfi-qualification/wolfi-base-signature-verification.json
 runtime_tag=cgr.dev/chainguard/glibc-dynamic:latest
 docker pull --platform linux/amd64 "$runtime_tag"
 runtime_base=$(docker image inspect --format '{{index .RepoDigests 0}}' "$runtime_tag")
-printf '%s\n' "$runtime_base" | grep -E '^cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}
-release_dir="$RUNNER_TEMP/aranya-node-release"
-keys_dir="$RUNNER_TEMP/aranya-node-release-keys"
+printf '%s\n' "$runtime_base" | grep -E '^cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}' >/dev/null
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$runtime_base")" = "linux/amd64"
+cosign verify "$runtime_base" --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main > qualification/web-glibc-dynamic-base-signature-verification.json
+cosign verify-attestation --type https://spdx.dev/Document --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main "$runtime_base" > qualification/web-glibc-dynamic-base-sbom-attestation.json
+cosign verify-attestation --type https://slsa.dev/provenance/v1 --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main "$runtime_base" > qualification/web-glibc-dynamic-base-provenance-attestation.json
+test -s qualification/web-glibc-dynamic-base-signature-verification.json
+test -s qualification/web-glibc-dynamic-base-sbom-attestation.json
+test -s qualification/web-glibc-dynamic-base-provenance-attestation.json
+printf '%s\n' "$runtime_base" > qualification/web-glibc-dynamic-base.txt
+base_archive="$RUNNER_TEMP/aranya-glibc-dynamic-base.tar"
+docker save "$runtime_tag" -o "$base_archive"
+base_archive_sha=$(sha256sum "$base_archive" | cut -d' ' -f1)
+scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+mkdir -p "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache"
+base_scan=0
+docker run --rm -v "$base_archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache:/root/.cache/trivy" \
+  "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > qualification/web-glibc-dynamic-base-scan.json || base_scan=$?
+docker run --rm -v "$base_archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache:/root/.cache/trivy" \
+  "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-glibc-dynamic-base-sbom.cdx.json
+test "$base_scan" = 0
+base_image_id=$(docker image inspect --format '{{.Id}}' "$runtime_base")
+base_user=$(docker image inspect --format '{{.Config.User}}' "$runtime_base")
+test -n "$base_user" && test "$base_user" != "0"
+printf '%s %s\n' "$base_image_id" "$base_user" > qualification/web-glibc-dynamic-base-image.txt
+python3 infra/qualification/scan_archive_receipt.py "$base_archive" "$base_archive_sha" "$base_image_id" "$scanner" "$(git rev-parse HEAD)" qualification/web-glibc-dynamic-base-scan.json qualification/web-glibc-dynamic-base-sbom.cdx.json qualification/web-glibc-dynamic-base-scan-receipt.json
+mkdir -p qualification/node-release
+release_dir="$RUNNER_TEMP/aranya-node-release"keys_dir="$RUNNER_TEMP/aranya-node-release-keys"
 node_context=frontend/.aranya-node-runtime
 cleanup() { rm -rf "$node_context" "$release_dir" "$keys_dir"; }
 trap cleanup EXIT
