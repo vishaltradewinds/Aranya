@@ -25,6 +25,16 @@ git -C "$keys_dir" remote add origin https://github.com/nodejs/release-keys.git
 git -C "$keys_dir" fetch --depth=1 origin "$keys_commit"
 git -C "$keys_dir" checkout --detach FETCH_HEAD
 test "$(git -C "$keys_dir" rev-parse HEAD)" = "$keys_commit"
+curl --fail --location --retry 3 --retry-all-errors \
+  "https://api.github.com/repos/nodejs/release-keys/commits/$keys_commit" \
+  -o qualification/web-wolfi-release-keys-commit.json
+python3 - <<'PY'
+import json
+from pathlib import Path
+doc=json.loads(Path("qualification/web-wolfi-release-keys-commit.json").read_text())
+assert doc.get("sha")=="aa9c60e03ede6da1e133786ee621a6083b3a5e71"
+assert doc.get("commit",{}).get("verification",{}).get("verified") is True
+PY
 keyring="$keys_dir/gpg-only-active-keys/pubring.kbx"
 test -s "$keyring"
 
@@ -60,7 +70,7 @@ release={
  "signature_file":"SHASUMS256.txt.asc",
  "signature_verification":"gpgv passed against pinned official Node release-keys keyring",
  "release_keys_repository":"https://github.com/nodejs/release-keys",
- "release_keys_commit":"aa9c60e03ede6da1e133786ee621a6083b3a5e71",
+ "release_keys_commit":"aa9c60e03ede6da1e133786ee621a6083b3a5e71",\n "release_keys_commit_verified":True,\n "signature_status_file":"web-wolfi-node-signature-verification.txt",
  "production_authorized":False
 }
 Path("qualification/web-wolfi-node-release.json").write_text(json.dumps(release,sort_keys=True,indent=2)+"\n")
