@@ -85,11 +85,12 @@ def main(root, commit):
                  "web-glibc-dynamic-base-provenance-attestation.json"):
         read(web_root / name)
     base_image_file = read(web_root / "web-glibc-dynamic-base-image.txt").decode().split()
-    require(len(base_image_file) == 2 and base_image_file[1] not in ("", "0"),
-            "Frontend runtime base is not non-root")
+    require(len(base_image_file) == 2 and base_image_file[1] == "base-image",
+            "Frontend base image identity marker mismatch")
+    read(web_root / "web-glibc-dynamic-base-user.txt")
     verify_image(web_root, "web-glibc-dynamic-base-image.txt",
                  "web-glibc-dynamic-base-scan.json", "web-glibc-dynamic-base-sbom.cdx.json",
-                 "web-glibc-dynamic-base-scan-receipt.json", base_image_file[1], commit)
+                 "web-glibc-dynamic-base-scan-receipt.json", "base-image", commit)
     release = document(web_root / "web-wolfi-node-release.json")
     require(release.get("version") == "v22.23.5"
             and release.get("npm_version") == "10.9.9"
