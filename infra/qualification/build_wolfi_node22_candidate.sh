@@ -31,7 +31,7 @@ printf '%s\n' "$runtime_base" > qualification/web-glibc-dynamic-base.txt
 
 scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
 base_archive="$RUNNER_TEMP/aranya-glibc-dynamic-base.tar"
-docker save "$runtime_tag" -o "$base_archive"
+docker save "$runtime_base" -o "$base_archive"
 base_archive_sha=$(sha256sum "$base_archive" | cut -d' ' -f1)
 mkdir -p "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache"
 base_scan=0
