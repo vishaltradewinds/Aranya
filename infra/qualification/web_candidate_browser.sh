@@ -71,9 +71,28 @@ import hashlib,json,re,subprocess
 from pathlib import Path
 commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
 scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
-base=Path("wolfi-qualification/base.txt").read_text().strip()
-assert re.fullmatch(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",base)
+api_base=Path("wolfi-qualification/base.txt").read_text().strip()
+assert re.fullmatch(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",api_base)
 assert Path("wolfi-qualification/wolfi-base-signature-verification.json").is_file()
+runtime_base=Path("qualification/web-glibc-dynamic-base.txt").read_text().strip()
+assert re.fullmatch(r"cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}",runtime_base)
+for evidence in ("web-glibc-dynamic-base-signature-verification.json","web-glibc-dynamic-base-sbom-attestation.json","web-glibc-dynamic-base-provenance-attestation.json"):
+    assert Path("qualification",evidence).is_file() and Path("qualification",evidence).stat().st_size>0
+base_image,base_user=Path("qualification/web-glibc-dynamic-base-image.txt").read_text().split()
+assert re.fullmatch(r"sha256:[0-9a-f]{64}",base_image) and base_user not in ("","0")
+base_scan_path=Path("qualification/web-glibc-dynamic-base-scan.json")
+base_sbom_path=Path("qualification/web-glibc-dynamic-base-sbom.cdx.json")
+base_scan=json.loads(base_scan_path.read_text())
+assert any(r.get("Class")=="os-pkgs" and r.get("Type") in ("wolfi","chainguard") for r in base_scan["Results"])
+assert not any(r.get("Vulnerabilities") for r in base_scan["Results"])
+base_sbom=json.loads(base_sbom_path.read_text())
+assert base_sbom.get("bomFormat")=="CycloneDX" and base_sbom.get("components")
+base_receipt=json.loads(Path("qualification/web-glibc-dynamic-base-scan-receipt.json").read_text())
+base_expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,image_id=base_image,scanner=scanner,
+    scan_sha256=hashlib.sha256(base_scan_path.read_bytes()).hexdigest(),sbom_sha256=hashlib.sha256(base_sbom_path.read_bytes()).hexdigest(),
+    archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+assert set(base_receipt)==set(base_expected)|{"archive_sha256"}
+assert all(base_receipt[k] is v if type(v) is bool else base_receipt[k]==v for k,v in base_expected.items())
 items=(
     (Path("wolfi-qualification"),"image.txt","scan.json","sbom.cdx.json","scan-archive-receipt.json","10001:10001"),
     (Path("qualification"),"web-wolfi-image.txt","web-wolfi-scan.json","web-wolfi-sbom.cdx.json","web-wolfi-scan-receipt.json","65532:65532"),
@@ -109,7 +128,7 @@ assert "[GNUPG:] VALIDSIG " in status
 commit=json.loads(Path("qualification/web-wolfi-release-keys-commit.json").read_text())
 assert commit["sha"]==release["release_keys_commit"] and commit["commit"]["verification"]["verified"] is True
 assert release["production_authorized"] is False
-assert Path("qualification/web-wolfi-base.txt").read_text().strip()==base
+assert Path("qualification/web-glibc-dynamic-base.txt").read_text().strip()==runtime_base
 runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
 assert runtime["node"]=="v22.23.5" and runtime["uid"]==runtime["gid"]==65532
 assert runtime["production_authorized"] is False
