@@ -24,6 +24,11 @@ ENV NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true
 RUN npm run build
 
 FROM ${RUNTIME_BASE} AS runtime
+ARG RUNTIME_BASE
+ARG NODE_ARCHIVE_SHA256
+LABEL org.opencontainers.image.base.ref=${RUNTIME_BASE} \
+      org.opencontainers.image.node.release=v22.23.5 \
+      org.opencontainers.image.node.archive.sha256=${NODE_ARCHIVE_SHA256}
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
 COPY --from=build --chown=65532:65532 /opt/node/bin/node /opt/node/bin/node
