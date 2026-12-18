@@ -38,7 +38,7 @@ def verify_image(root, image_file, scan_file, sbom_file, receipt_file, user, com
     scan = document(scan_path)
     results = scan.get("Results")
     require(isinstance(results, list) and results, "Missing scan results: " + scan_file)
-    require(any(r.get("Class") == "os-pkgs" and r.get("Type") == "wolfi" for r in results),
+    require(any(r.get("Class") == "os-pkgs" and r.get("Type") in ("wolfi", "chainguard") for r in results),
             "Missing Wolfi OS package scan: " + scan_file)
     require(not any(r.get("Vulnerabilities") for r in results),
             "HIGH/CRITICAL vulnerability gate failed: " + scan_file)
