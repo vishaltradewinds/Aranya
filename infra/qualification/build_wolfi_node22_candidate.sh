@@ -131,6 +131,8 @@ docker run --rm --entrypoint cat aranya-web-wolfi-node22-build /tmp/aranya-node2
   > qualification/web-wolfi-build-packages.lock
 docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" --build-arg NODE_ARCHIVE_SHA256="$node_archive_sha" \
   -t aranya-web-wolfi-node22-diagnostic -f frontend/Dockerfile.wolfi-node22 frontend
+test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.base.ref"}}' aranya-web-wolfi-node22-diagnostic)" = "$runtime_base"
+test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.node.archive.sha256"}}' aranya-web-wolfi-node22-diagnostic)" = "$node_archive_sha"
 
 runtime=/opt/node/bin/node
 docker run --rm --network none --entrypoint "$runtime" aranya-web-wolfi-node22-build --version \
@@ -142,8 +144,8 @@ tls.createSecureContext();
 if(crypto.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);
 console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),base_digest:process.env.ARANYA_RUNTIME_BASE,node_archive_sha256:process.env.ARANYA_NODE_ARCHIVE_SHA256,production_authorized:false}));
 ' > qualification/web-wolfi-runtime.json
-python3 - <<'PY'
-import json
+ARANYA_RUNTIME_BASE="$runtime_base" ARANYA_NODE_ARCHIVE_SHA256="$node_archive_sha" python3 - <<'PY'
+import json,os
 from pathlib import Path
 runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
 assert runtime.get("node")=="v22.23.5"
