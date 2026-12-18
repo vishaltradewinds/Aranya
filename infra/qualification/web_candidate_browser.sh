@@ -48,7 +48,7 @@ for root,user in ((Path("wolfi-web"),"65532:65532"),(Path("wolfi-web/paired-api"
     assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
     assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
     scan=json.loads(scan_path.read_text())
-    assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in scan["Results"])
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type") in ("wolfi","chainguard") for r in scan["Results"])
     assert not any(r.get("Vulnerabilities") for r in scan["Results"])
     assert scan.get("Metadata",{}).get("ImageID") in (None,image)
     sbom=json.loads(sbom_path.read_text())
