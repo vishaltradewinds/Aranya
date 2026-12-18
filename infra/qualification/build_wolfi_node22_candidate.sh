@@ -95,6 +95,7 @@ gpgv --status-fd 1 --keyring="$keyring" --output "$release_dir/SHASUMS256.txt" \
 test -s qualification/web-wolfi-node-signature-verification.txt
 grep -F "$expected  $archive" "$release_dir/SHASUMS256.txt"
 printf '%s  %s\n' "$expected" "$release_dir/$archive" | sha256sum --check -
+node_archive_sha=$(sha256sum "$release_dir/$archive" | cut -d' ' -f1)
 
 tar -xJf "$release_dir/$archive" -C "$release_dir"
 node_root="$release_dir/node-v22.23.5-linux-x64"
@@ -124,22 +125,22 @@ release={
 Path("qualification/web-wolfi-node-release.json").write_text(json.dumps(release,sort_keys=True,indent=2)+"\n")
 PY
 
-docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" \
+docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" --build-arg NODE_ARCHIVE_SHA256="$node_archive_sha" \
   --target build -t aranya-web-wolfi-node22-build -f frontend/Dockerfile.wolfi-node22 frontend
 docker run --rm --entrypoint cat aranya-web-wolfi-node22-build /tmp/aranya-node22-build-packages.lock \
   > qualification/web-wolfi-build-packages.lock
-docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" \
+docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" --build-arg NODE_ARCHIVE_SHA256="$node_archive_sha" \
   -t aranya-web-wolfi-node22-diagnostic -f frontend/Dockerfile.wolfi-node22 frontend
 
 runtime=/opt/node/bin/node
 docker run --rm --network none --entrypoint "$runtime" aranya-web-wolfi-node22-build --version \
   | tee qualification/web-wolfi-build-node-version.txt
 test "$(cat qualification/web-wolfi-build-node-version.txt)" = "$version"
-docker run --rm --network none --entrypoint "$runtime" aranya-web-wolfi-node22-diagnostic -e '
+docker run --rm --network none -e ARANYA_RUNTIME_BASE="$runtime_base" -e ARANYA_NODE_ARCHIVE_SHA256="$node_archive_sha" --entrypoint "$runtime" aranya-web-wolfi-node22-diagnostic -e '
 const crypto=require("node:crypto"),tls=require("node:tls");
 tls.createSecureContext();
 if(crypto.createHash("sha256").update("ARANYA").digest("hex").length!==64)process.exit(1);
-console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),production_authorized:false}));
+console.log(JSON.stringify({node:process.version,openssl:process.versions.openssl,uid:process.getuid(),gid:process.getgid(),base_digest:process.env.ARANYA_RUNTIME_BASE,node_archive_sha256:process.env.ARANYA_NODE_ARCHIVE_SHA256,production_authorized:false}));
 ' > qualification/web-wolfi-runtime.json
 python3 - <<'PY'
 import json
@@ -147,6 +148,8 @@ from pathlib import Path
 runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
 assert runtime.get("node")=="v22.23.5"
 assert runtime.get("uid")==65532 and runtime.get("gid")==65532
+assert runtime.get("base_digest")==os.environ.get("ARANYA_RUNTIME_BASE")
+assert runtime.get("node_archive_sha256")==os.environ.get("ARANYA_NODE_ARCHIVE_SHA256")
 assert runtime.get("production_authorized") is False
 PY
 
