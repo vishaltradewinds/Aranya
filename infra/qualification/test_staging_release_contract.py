@@ -73,7 +73,7 @@ class StagingReleaseContractTests(unittest.TestCase):
     def test_rejects_stale_evidence(self):
         manifest = self.manifest()
         manifest["evidence"][REQUIRED_GATES[0]]["source_commit"] = "f" * 40
-        with self.assertRaisesRegex(ValueError, "stale gate source commit"):
+        with self.assertRaisesRegex(ValueError, "[Ss]tale gate source commit"):
             validate_manifest(manifest)
 
     def test_rejects_any_unpassed_gate(self):
