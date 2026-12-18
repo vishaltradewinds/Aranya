@@ -101,6 +101,13 @@ release=json.loads(Path("qualification/web-wolfi-node-release.json").read_text()
 assert release["version"]=="v22.23.5" and release["npm_version"]=="10.9.9"
 assert release["release_keys_commit"]=="aa9c60e03ede6da1e133786ee621a6083b3a5e71"
 assert release["expected_signed_sha256"]=="cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
+assert release["archive_sha256"]==release["expected_signed_sha256"]
+assert release["release_keys_commit_verified"] is True
+assert release["signature_status_file"]=="web-wolfi-node-signature-verification.txt"
+status=Path("qualification/web-wolfi-node-signature-verification.txt").read_text()
+assert "[GNUPG:] VALIDSIG " in status
+commit=json.loads(Path("qualification/web-wolfi-release-keys-commit.json").read_text())
+assert commit["sha"]==release["release_keys_commit"] and commit["commit"]["verification"]["verified"] is True
 assert release["production_authorized"] is False
 assert Path("qualification/web-wolfi-base.txt").read_text().strip()==base
 runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
