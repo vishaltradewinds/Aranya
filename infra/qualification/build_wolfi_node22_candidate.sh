@@ -80,8 +80,6 @@ release={
 }
 Path("qualification/web-wolfi-node-release.json").write_text(json.dumps(release,sort_keys=True,indent=2)+"\n")
 PY
-cp wolfi-qualification/wolfi-base-signature-verification.json qualification/web-wolfi-base-signature-verification.json
-printf '%s\n' "$base" > qualification/web-wolfi-base.txt
 
 docker build --platform linux/amd64 --build-arg BUILD_BASE="$base" --build-arg RUNTIME_BASE="$runtime_base" \
   --target build -t aranya-web-wolfi-node22-build -f frontend/Dockerfile.wolfi-node22 frontend
@@ -165,6 +163,22 @@ test -s qualification/web-glibc-dynamic-base-signature-verification.json
 test -s qualification/web-glibc-dynamic-base-sbom-attestation.json
 test -s qualification/web-glibc-dynamic-base-provenance-attestation.json
 printf '%s\n' "$runtime_base" > qualification/web-glibc-dynamic-base.txt
+base_archive="$RUNNER_TEMP/aranya-glibc-dynamic-base.tar"
+docker save "$runtime_base" -o "$base_archive"
+base_archive_sha=$(sha256sum "$base_archive" | cut -d' ' -f1)
+scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+mkdir -p "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache"
+base_scan=0
+docker run --rm -v "$base_archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache:/root/.cache/trivy" \
+  "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --format json --exit-code 1 --timeout 5m > qualification/web-glibc-dynamic-base-scan.json || base_scan=$?
+docker run --rm -v "$base_archive:/image.tar:ro" -v "$RUNNER_TEMP/aranya-glibc-dynamic-trivy-cache:/root/.cache/trivy" \
+  "$scanner" image --input /image.tar --format cyclonedx --output /dev/stdout > qualification/web-glibc-dynamic-base-sbom.cdx.json
+test "$base_scan" = 0
+base_image_id=$(docker image inspect --format '{{.Id}}' "$runtime_base")
+base_user=$(docker image inspect --format '{{.Config.User}}' "$runtime_base")
+test -n "$base_user" && test "$base_user" != "0"
+printf '%s %s\n' "$base_image_id" "$base_user" > qualification/web-glibc-dynamic-base-image.txt
+python3 infra/qualification/scan_archive_receipt.py "$base_archive" "$base_archive_sha" "$base_image_id" "$scanner" "$(git rev-parse HEAD)" qualification/web-glibc-dynamic-base-scan.json qualification/web-glibc-dynamic-base-sbom.cdx.json qualification/web-glibc-dynamic-base-scan-receipt.json
 mkdir -p qualification/node-release
 release_dir="$RUNNER_TEMP/aranya-node-release"
 keys_dir="$RUNNER_TEMP/aranya-node-release-keys"
