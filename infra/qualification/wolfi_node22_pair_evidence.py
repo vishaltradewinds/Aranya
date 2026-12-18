@@ -118,6 +118,8 @@ def main(root, commit):
     web_runtime = document(web_root / "web-wolfi-runtime.json")
     require(web_runtime.get("node") == "v22.23.5"
             and web_runtime.get("uid") == 65532 and web_runtime.get("gid") == 65532
+            and web_runtime.get("base_digest") == runtime_base
+            and web_runtime.get("node_archive_sha256") == release.get("archive_sha256")
             and web_runtime.get("production_authorized") is False,
             "Wolfi frontend runtime contract mismatch")
     require(read(web_root / "web-wolfi-node-modules-build.sha256")
