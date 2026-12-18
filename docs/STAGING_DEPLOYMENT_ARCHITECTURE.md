@@ -136,3 +136,26 @@ No registry push, service creation/update, DNS/TLS change, secret creation/rotat
 - Keep this as a separate diagnostic candidate until it passes: exact Node/npm version, runtime shared-library resolution, TLS, non-root UID/GID 65532, no npm/npx in final runtime, package-lock and node_modules parity, production server smoke, strict HIGH/CRITICAL scan of the exact image archive, CycloneDX SBOM from that same archive, archive/image/source receipt, exact API-image pairing, live Chromium, and the full departmental/dossier/gateway/commercial acceptance. Do not replace the existing gate before all these steps pass.
 - The musl binary remains a secondary option only if a supported signed musl runtime base and all native Node dependencies can be established. The signed Wolfi/glibc route is preferred because the API's exact Wolfi base is already qualified and its package inventory includes the standard glibc runtime dependencies.
 - No code, runtime pin, lockfile, scanner threshold, managed service, database, identity provider, DNS, secret, registry, or production setting was changed in this checkpoint. PR remains draft/open/unmerged; production HOLD; no staging deployment, merge, production mutation, procurement, field activation or TRL advancement.
+
+
+## Candidate implementation checkpoint — 18 Dec 2026 (PR #3 head e5dff412)
+
+A new frontend runtime candidate has been implemented on the authorized PR #3 branch. It is **not yet built or qualified**; all acceptance claims below are implementation intent until the current-head workflow passes.
+
+- `frontend/Dockerfile.wolfi-node22`: two-stage build. Build stage uses the already pinned/signature-verified Wolfi base; runtime stage uses a separately resolved, immutable `cgr.dev/chainguard/glibc-dynamic` digest. The final image copies only the official Node executable and built application, sets UID/GID 65532, and has no global npm/npx installation. A controlled `/tmp` directory is copied in for runtime use.
+- Runtime image labels bind the exact Chainguard base digest, Node.js v22.23.5 release and official Node archive SHA-256.
+- `infra/qualification/build_wolfi_node22_candidate.sh` is the candidate qualification entrypoint. It resolves the runtime base to a digest; verifies its Chainguard signature, SPDX SBOM attestation and SLSA provenance attestation; scans the exact base archive with the strict HIGH/CRITICAL gate; and retains a same-archive CycloneDX SBOM and scan receipt.
+- The script fetches Node.js v22.23.5 from the official release archive, pins the Node release-keys repository commit `aa9c60e03ede6da1e133786ee621a6083b3a5e71`, checks the commit's GitHub signature-verification result, verifies the signed `SHASUMS256.txt.asc` using the pinned active-key keyring, and checks the official glibc archive SHA-256 `cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8`. It then checks Node/npm versions, dynamic libraries, lockfile parity, build/runtime `node_modules` hashes, non-root runtime identity, TLS initialization and a synthetic `/forest` HTTP smoke.
+- `infra/qualification/web_candidate_browser.sh` now has a `wolfi-node22` paired profile. `infra/qualification/wolfi_node22_pair_evidence.py` validates exact API/frontend image IDs, source commit, scan receipts, SBOMs, Node release evidence, base signature/attestations, browser evidence and synthetic-only authorization flags. The existing selected Wolfi API qualification job now invokes this candidate path; the separate refreshed Distroless workflow remains diagnostic.
+- `frontend/.dockerignore` explicitly permits the candidate Dockerfile and the transient verified Node runtime build context. The transient extracted Node directory is removed by the qualification script's exit cleanup.
+
+### Current verification state
+
+- Latest native isolated runtime run `50317915279` completed successfully: all 85 acceptance steps passed, failure diagnostics were skipped, and disposable lab cleanup passed. This includes the fresh disposable live governed forest-recording acceptance. Synthetic isolated evidence only.
+- Standard CI run `50317915558` passed on its source revision.
+- The current-head candidate implementation has **not yet been executed by GitHub Actions**. Workflow runs observed for the prior candidate head `c811af41` were queued; they do not qualify the later glibc-dynamic implementation. No current-head pass is claimed.
+- The previous refreshed Distroless route remains blocked by HIGH `CVE-2026-146838` in Debian `libc6 2.41-12+deb13u6`; it has not been suppressed or bypassed.
+- Next gate is a current-head run of `wolfi-api-qualification`. It must verify the Chainguard base signature/attestations, Node release signature/checksum, base and final-image strict scans, runtime smoke, exact paired Chromium, and the full departmental/dossier/gateway acceptance. Any missing attestation, CVE, ABI mismatch, build failure or pairing mismatch is a fail-closed result.
+- PR #3 remains open, draft and unmerged. Production HOLD. No Render/Vercel, DNS, secrets, DB, identity, registry, branch-protection, deployment, merge, procurement, field activation or TRL change is authorized by this candidate work.
+
+Checkpoint: `ARANYA-2026-12-18-SIGNED-GLIBC-DYNAMIC-NODE22-CANDIDATE`
