@@ -35,7 +35,8 @@ test -n "$base_user" && test "$base_user" != "0"
 printf '%s %s\n' "$base_image_id" "$base_user" > qualification/web-glibc-dynamic-base-image.txt
 python3 infra/qualification/scan_archive_receipt.py "$base_archive" "$base_archive_sha" "$base_image_id" "$scanner" "$(git rev-parse HEAD)" qualification/web-glibc-dynamic-base-scan.json qualification/web-glibc-dynamic-base-sbom.cdx.json qualification/web-glibc-dynamic-base-scan-receipt.json
 mkdir -p qualification/node-release
-release_dir="$RUNNER_TEMP/aranya-node-release"keys_dir="$RUNNER_TEMP/aranya-node-release-keys"
+release_dir="$RUNNER_TEMP/aranya-node-release"
+keys_dir="$RUNNER_TEMP/aranya-node-release-keys"
 node_context=frontend/.aranya-node-runtime
 cleanup() { rm -rf "$node_context" "$release_dir" "$keys_dir"; }
 trap cleanup EXIT
