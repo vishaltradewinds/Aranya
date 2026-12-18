@@ -34,8 +34,9 @@ curl --fail --location --retry 3 --retry-all-errors \
 curl --fail --location --retry 3 --retry-all-errors \
   "https://nodejs.org/download/release/$version/$archive" \
   -o "$release_dir/$archive"
-gpgv --keyring="$keyring" --output "$release_dir/SHASUMS256.txt" \
-  < "$release_dir/SHASUMS256.txt.asc"
+gpgv --status-fd 1 --keyring="$keyring" --output "$release_dir/SHASUMS256.txt" \
+  < "$release_dir/SHASUMS256.txt.asc" > qualification/web-wolfi-node-signature-verification.txt 2>&1
+test -s qualification/web-wolfi-node-signature-verification.txt
 grep -F "$expected  $archive" "$release_dir/SHASUMS256.txt"
 printf '%s  %s\n' "$expected" "$release_dir/$archive" | sha256sum --check -
 
@@ -97,7 +98,7 @@ docker run --rm --network none --entrypoint "$runtime" aranya-web-wolfi-node22-d
 cmp qualification/web-wolfi-node-modules-build.sha256 qualification/web-wolfi-node-modules-runtime.sha256
 
 cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-node22-diagnostic)
-trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; cleanup' EXIT
+trap 'if [ -n "$cid" ]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi; cleanup' EXIT
 ready=0
 for i in $(seq 1 30); do
   if docker exec "$cid" "$runtime" -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
