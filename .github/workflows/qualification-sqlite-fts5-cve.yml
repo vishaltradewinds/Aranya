@@ -30,6 +30,8 @@ jobs:
           cd sqlite-source
           git checkout --detach version-3.55.0
           test "$(git rev-parse HEAD)" = "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+          git config user.name "ARANYA Qualification Bot"
+          git config user.email "aranya-qualification@users.noreply.github.com"
           apply_fix() {
             if ! git cherry-pick "$1"; then
               # SQLite's Git mirror metadata files can conflict across Fossil commits.
