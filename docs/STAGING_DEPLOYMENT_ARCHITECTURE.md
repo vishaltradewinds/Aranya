@@ -4,7 +4,7 @@ Status: **design and acceptance contract only**. This document does not authoriz
 
 ## 1. Decision
 
-The next target is an isolated, synthetic-data staging environment built only from an exact API + frontend image pair that passes the current-head qualification workflow. **No current-head pair is accepted yet.** A previously passing pair from an earlier source revision is historical evidence only and must not be reused as if it matched the current PR head:
+The next target is an isolated, synthetic-data staging environment built only from an exact API + frontend image pair that passes the current-head qualification workflow. **No current-head pair is accepted yet.** A previously passing pair from an earlier source revision is historical evidence only and must not be reused as if it matched the current PR head. The later exact-head qualification recorded in the dated checkpoint below supersedes the initial no-pair status:
 
 - API: root `Dockerfile` default target, immutable Wolfi base, Python 3.11, UID/GID 10001.
 - Web: `infra/qualification/build_upstream_distroless_candidate.sh`, immutable Distroless Node 22 base, Node 22.23.5, UID/GID 65532.
@@ -177,3 +177,44 @@ The four earlier workflows for candidate commit `93be2ee0bd0b54468025c8db09b4f10
 PR #3 remains open, draft and unmerged. Production HOLD and all prior restrictions remain unchanged.
 
 Checkpoint: `ARANYA-2026-12-18-NODE22-CANDIDATE-BASE-IDENTITY-HARDENING`
+
+
+## Current-head qualification checkpoint — 19 Dec 2026 (PR #3)
+
+Source branch: `cto/spatial-postgis-qualification`  
+PR head: `162a678ea202c24464e8195e5037ae3731239b21`  
+PR #3: open, draft, unmerged.  
+Qualification workflow: [run 50466471288](https://github.com/vishaltradewinds/Aranya/actions/runs/50466471288)  
+Native isolated runtime: [run 50466471421](https://github.com/vishaltradewinds/Aranya/actions/runs/50466471421)  
+CI: [run 50466471286](https://github.com/vishaltradewinds/Aranya/actions/runs/50466471286)  
+Refreshed Distroless diagnostic: [run 50466471467](https://github.com/vishaltradewinds/Aranya/actions/runs/50466471467)
+
+### Exact-head evidence
+
+- ARANYA CI completed successfully. Backend pytest reported **2,002 passed**; frontend CI/build passed.
+- Native isolated runtime completed successfully: **89 successful steps, zero failed steps, one skipped step**. This includes synthetic PostGIS/spatial, identity lifecycle, governed forest recording, authenticated provenance recovery, reviewer-grant lifecycle, revocation, contention, rollback, browser and restore journeys. Disposable lab resources were removed.
+- Mandatory `wolfi-api-qualification` completed successfully on this PR head. The exact Wolfi API scan reported zero HIGH/CRITICAL findings; native PostgreSQL/evidence and TLS/MQTT harness checks passed.
+- The official Node.js v22.23.5 frontend candidate was built against the signed, immutable Chainguard `glibc-dynamic` base `cgr.dev/chainguard/glibc-dynamic@sha256:1b4cf2ab0f4b5757fa656026cc2aec75a823fd535f22aca7dc55249ffc3ed4d2`. Its exact-image strict scan reported zero HIGH/CRITICAL findings. Node release signature/checksum, runtime identity, paired Chromium and synthetic departmental/dossier/gateway acceptance passed.
+- The paired evidence verifier checked the source checkout against PR head `162a678...`, verified the PR base/head relationship, and validated scan receipts, SBOMs and evidence hashes. The retained artifact is `aranya-wolfi-runtime-diagnostic`, artifact ID `17301686433`, SHA-256 `cbd6e77a3ac5ba9d8763754653be37274a46dd557066a6fbd2f6c9eae85f08ae`, retained until 26 Dec 2026. It is diagnostic evidence, not a registry image or durable image custody.
+
+### Failures retained as diagnostics
+
+The overall artifact dependency workflow completed successfully because the Debian baseline and exploratory package-matrix jobs are configured as non-blocking diagnostics. Their individual failures remain real and visible:
+
+- The default Debian API image scan reported **52 HIGH findings across 16 CVE IDs**; its reduced API candidate reported **51 HIGH findings across 15 CVE IDs**. The reduced candidate build/readiness also failed.
+- The default Debian frontend scan reported **22 findings (1 CRITICAL, 21 HIGH) across 10 CVE IDs**. The package-managed Trixie frontend diagnostic reported **53 findings across 17 CVE IDs**.
+- Wolfi Node 22 and Node 24 package-matrix diagnostics could not resolve the exact pinned package versions from the current signed package index. The pins were not changed.
+- These failures do not negate the separately mandatory, passing Wolfi API + signed official Node 22 frontend candidate. Conversely, the passing candidate does not remediate the Debian diagnostic images or prove that any managed deployment is using this pair.
+
+### Remaining release and institutional blockers
+
+- The selected pair is a **synthetic qualification candidate**, not a published or deployed staging pair. Registry custody, staging provisioning, migration execution in a staging environment, secret/configuration readiness, operational rehearsal and separate staging approval remain outstanding.
+- Commercial identity readiness remains `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`: one eligible administrator candidate, zero organizations with two candidates, zero current authority-pair groups, no verified independent administration and no durable token-revocation qualification.
+- Statutory authority, institutional acceptance, field evidence, physical calibration/outcomes and Forest Department approval are not established by these CI results.
+- The separate native isolated runtime run is a synthetic lab result only; it is not an operational field pilot.
+
+### Decision
+
+The current-head selected image-pair qualification gate is passed for this synthetic candidate. The broader Debian diagnostic findings remain unresolved and visible. **Do not infer staging or production readiness from this result.** No image was pushed to a registry; no staging or production service, database, DNS, secret, identity or configuration was changed; no merge, deployment, procurement, field activation or TRL advancement occurred.
+
+Checkpoint: `ARANYA-2026-12-19-EXACT-HEAD-WOLFI-NODE22-PAIR-PASSED`
