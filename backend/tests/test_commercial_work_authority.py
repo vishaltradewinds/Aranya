@@ -538,8 +538,10 @@ def test_commercial_identity_lifecycle_readiness(api):
         s.commit()
     with engine.connect() as conn:
         report=assess(conn)
-    assert report["eligible_admin_candidates"]==1
-    assert report["organizations_with_two_admin_candidates"]==0
+    assert report["active_commercial_admin_records"]==1
+    assert report["active_commercial_admins_with_epoch"]==0
+    assert report["active_commercial_admins_with_current_authority_record"]==0
+    assert report["organizations_with_current_authority_pair"]==0
     assert report["readiness"]=="HOLD_NO_EXISTING_DUAL_CONTROL_PAIR"
     assert report["active_review_grants"]==2 and report["ineligible_active_review_grants"]==1
     assert report["identity_write_dependencies"]==16
@@ -550,7 +552,10 @@ def test_commercial_identity_lifecycle_readiness(api):
         conn.execute(text("UPDATE users SET role='ADMIN' WHERE id='foreign'"))
         conn.execute(text("UPDATE users SET role='FOREST_FIELD' WHERE id='peer'"))
         report=assess(conn)
-        assert report["eligible_admin_candidates"]==2 and report["organizations_with_two_admin_candidates"]==1
+        assert report["active_commercial_admin_records"]==2
+        assert report["active_commercial_admins_with_epoch"]==0
+        assert report["active_commercial_admins_with_current_authority_record"]==0
+        assert report["organizations_with_current_authority_pair"]==0
         assert report["ineligible_active_review_grants"]==2 and report["active_domain_role_mismatches"]==1
-        assert report["readiness"]=="HOLD_LIFECYCLE_AUTHORITY_NOT_QUALIFIED"
+        assert report["readiness"]=="HOLD_NO_EXISTING_DUAL_CONTROL_PAIR"
         assert not report["independent_admin_authority_verified"] and not report["production_authorized"]
