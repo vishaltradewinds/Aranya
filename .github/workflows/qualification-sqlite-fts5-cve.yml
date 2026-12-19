@@ -1,0 +1,76 @@
+name: ARANYA disposable SQLite FTS5 CVE qualification
+
+on:
+  push:
+    branches:
+      - qualification/sqlite-fts5-cve-2026-12-19
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aranya-sqlite-fts5-cve-qualification
+  cancel-in-progress: false
+
+jobs:
+  sqlite-fts5-regressions:
+    name: Build patched SQLite and run upstream FTS5 regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install isolated build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential tcl-dev
+
+      - name: Fetch pinned SQLite source and apply upstream fixes
+        run: |
+          set -euxo pipefail
+          git clone https://github.com/sqlite/sqlite.git sqlite-source
+          cd sqlite-source
+          git checkout --detach version-3.55.0
+          test "$(git rev-parse HEAD)" = "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+          git cherry-pick 2f98790dd224128726c92a5771334d50fbab5f3a
+          git cherry-pick 2e21a28e8d6f579abceae3e995797a866e83356e
+          {
+            echo "SQLite base: $(git rev-parse 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473)"
+            echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
+            echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
+            echo "Patched tree: $(git rev-parse HEAD)"
+          } | tee ../sqlite-provenance.txt
+
+      - name: Build SQLite testfixture with FTS5
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./configure --enable-fts5
+          make -j2 testfixture
+          test -x ./testfixture
+          ./testfixture -version || true
+
+      - name: Run CVE-2026-154739 upstream regression
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./testfixture ext/fts5/test/fts5corruptD.test
+
+      - name: Run CVE-2026-154740 upstream regression cases
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./testfixture ext/fts5/test/fts5misc.test
+
+      - name: Publish qualification summary
+        if: always()
+        run: |
+          {
+            echo "## Disposable SQLite FTS5 qualification"
+            echo ""
+            echo "- Repository PR #3 was not modified."
+            echo "- No production services, databases, identities, or secrets were accessed."
+            echo "- Source base: SQLite 3.55.0 tag."
+            echo "- Fixes under test: CVE-2026-154739 and CVE-2026-154740 upstream commits."
+            echo "- Test files: `fts5corruptD.test` and `fts5misc.test`."
+            echo "- This job tests upstream source regressions; it does not certify the previously built APK, package signature, Python linkage, or full ARANYA runtime."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f sqlite-provenance.txt ]; then cat sqlite-provenance.txt >> "$GITHUB_STEP_SUMMARY"; fi
