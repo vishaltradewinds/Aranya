@@ -1,0 +1,40 @@
+# Candidate frontend runtime: official Node 22.23.5 glibc binary, verified by the workflow.
+# BUILD_BASE supplies apk/build tooling; RUNTIME_BASE is a separately signed minimal runtime.
+ARG BUILD_BASE=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
+ARG RUNTIME_BASE
+FROM ${BUILD_BASE} AS build
+USER root
+RUN apk add --no-cache build-base python-3.11
+RUN apk info -v | sort > /tmp/aranya-node22-build-packages.lock && mkdir -m 1777 /runtime-tmp
+WORKDIR /app
+COPY .aranya-node-runtime /opt/node
+ENV PATH=/opt/node/bin:$PATH
+RUN test "$(node --version)" = "v22.23.5" && test "$(npm --version)" = "10.9.9"
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY app ./app
+COPY public ./public
+COPY tsconfig.json ./tsconfig.json
+COPY next.config.mjs ./next.config.mjs
+COPY scripts/build-profile.mjs scripts/check-build-profile.mjs ./scripts/
+ENV ARANYA_WEB_PROFILE=lab
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_ARANYA_API_URL=http://127.0.0.1:8000
+ENV NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true
+RUN npm run build
+
+FROM ${RUNTIME_BASE} AS runtime
+ARG RUNTIME_BASE
+ARG NODE_ARCHIVE_SHA256
+LABEL org.opencontainers.image.base.ref="${RUNTIME_BASE}" \
+      org.opencontainers.image.node.release="v22.23.5" \
+      org.opencontainers.image.node.archive.sha256="${NODE_ARCHIVE_SHA256}"
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
+COPY --from=build --chown=65532:65532 /opt/node/bin/node /opt/node/bin/node
+COPY --from=build --chown=65532:65532 /app /app
+COPY --from=build --chown=0:0 /runtime-tmp /tmp
+USER 65532:65532
+EXPOSE 3000
+ENTRYPOINT ["/opt/node/bin/node"]
+CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]

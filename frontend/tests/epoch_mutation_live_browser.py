@@ -2,7 +2,7 @@
 import hashlib,json,subprocess,time
 from playwright.sync_api import sync_playwright,expect
 
-CONTAINER="aranya-epoch-mutation-browser"
+CONTAINER="aranya-epoch-mutation-probe"
 ROOT="/tmp/aranya-epoch-mutation-browser"
 WEB="http://127.0.0.1:3000/economy"
 API="http://127.0.0.1:8000"

@@ -65,6 +65,19 @@ jobs:
         run: |
           docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
           docker compose -f compose.lab.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+      - name: Compile native spatial qualification probe
+        run: docker compose -f compose.lab.yml exec -T api python -c 'from pathlib import Path; p=Path("app/spatial_postgis_probe.py"); compile(p.read_text(), str(p), "exec")'
+      - name: Native PostgreSQL/PostGIS spatial geometry and API boundary smoke
+        run: docker compose -f compose.lab.yml exec -T api python -m app.spatial_postgis_probe
+      - name: Set up Node 22 for TypeScript validator tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Frontend synthetic spatial validator tests
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:spatial
       - name: Native PostgreSQL TLS certificate qualification
         run: sh infra/postgres/tls_acceptance.sh
       - name: Native TLS MQTT device provisioning, telemetry and review journey
@@ -77,7 +90,7 @@ jobs:
           test -n "$api"
           api_image=$(docker inspect --format '{{.Image}}' "$api")
           test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = 10001:10001
-          # The fixture derives from the exact clean legacy lab image, not the running filesystem.
+          # The fixture derives from the exact clean API image, not the running container filesystem.
           docker tag "$api_image" aranya-wolfi-mqtt-client-fixture
           docker build -f infra/qualification/Dockerfile.fixture --target mqtt -t aranya-wolfi-mqtt-broker-fixture .
           fixture=$(docker image inspect --format '{{.Id}}' aranya-wolfi-mqtt-broker-fixture)
@@ -107,8 +120,8 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.evidence_guard_probe
       - name: Actual restricted database login and read-router acceptance
         run: |
-          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
-          docker compose -f compose.lab.yml exec -T api python -m app.db_login_probe
+          docker build -f infra/qualification/Dockerfile.fixture --target testclient -t aranya-paired-testclient-fixture .
+          sh infra/qualification/run_testclient_probe.sh app.db_login_probe
       - name: Reduced backend actual restricted login HTTP acceptance
         run: sh infra/qualification/reduced_restricted.sh
       - name: Native synthetic satellite evidence acceptance
@@ -125,7 +138,7 @@ jobs:
         run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_read_probe
 
       - name: Actual restricted wildfire lifecycle login and actor-bound read
-        run: docker compose -f compose.lab.yml exec -T api python -m app.lifecycle_login_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.lifecycle_login_probe
 
       - name: Networkless restricted verifier container acceptance
         run: python3 infra/qualification/lifecycle_verifier.py
@@ -135,7 +148,7 @@ jobs:
       - name: Populated canonical identity backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/identity_recovery_acceptance.sh
       - name: Restricted dossier write and review acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_runtime_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_runtime_probe
       - name: Reduced backend actor-bound dossier HTTP acceptance
         run: sh infra/qualification/reduced_dossier.sh
       - name: Install isolated Chromium acceptance tools
@@ -147,13 +160,13 @@ jobs:
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_browser.py
       - name: Restricted ASU numeric telemetry acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_numeric_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_numeric_probe
       - name: Restricted atomic observation lifecycle acceptance
-        run: docker compose -f compose.lab.yml exec -T api python -m app.restricted_observation_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.restricted_observation_probe
       - name: Native gateway lifecycle and restricted diagnostic receipt isolation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_native_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_native_probe
       - name: Restricted gateway receipt write mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_write_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_write_probe
       - name: Native Chromium forest identity administration read-only contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_admin_browser.py
@@ -164,7 +177,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/gateway_browser.py
       - name: Restricted gateway workspace read and revocation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.gateway_workspace_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.gateway_workspace_probe
       - name: Reinitialize isolated commercial qualification database
         run: |
           # Departmental probes intentionally retain fixture RLS until stack
@@ -176,39 +189,45 @@ jobs:
           test "$(docker compose -f compose.lab.yml exec -T db psql -U aranya_lab -d aranya_lab -At -v ON_ERROR_STOP=1 -c 'SELECT version_num FROM alembic_version')" = '0033_forest_identity_consent'
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 api
           curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
-          docker compose -f compose.lab.yml exec -T -u 0 api python -m pip install --no-cache-dir httpx==0.28.1
+          # HTTP-enabled qualification probes use the separate testclient image.
       - name: Native commercial evidence and concurrent documentary review
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_native_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_native_probe
       - name: Actual restricted commercial owner login and revocation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_read_login_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_read_login_probe
       - name: Actual independent commercial reviewer login and revocation
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_reviewer_login_probe
       - name: Commercial handover packet and concurrent acknowledgement
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_native_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_handover_native_probe
       - name: Actual restricted commercial writer logins and dedicated definer mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_write_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_write_probe
       - name: Real HTTP actor-bound commercial task write mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_api_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_mediated_api_probe
       - name: Restricted documentary review receipt write mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_review_write_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_review_write_probe
       - name: Actual restricted documentary review HTTP mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_review_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_mediated_review_probe
       - name: Restricted handover receipt execution and dedicated definer
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_handover_write_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_handover_write_probe
       - name: Actual restricted handover acknowledgement HTTP mediation
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_mediated_handover_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_mediated_handover_probe
       - name: Networkless commercial documentary integrity verifier
-        run: python3 infra/qualification/commercial_verifier.py
+        run: |
+          export DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_LAB_DB_PASSWORD@db:5432/aranya_lab"
+          export ARANYA_JWT_SECRET="$ARANYA_LAB_JWT_SECRET"
+          export ARANYA_COMMERCIAL_FIELD_FIXTURE_IMAGE="$(docker image inspect --format '{{.Id}}' aranya-paired-testclient-fixture)"
+          echo "::add-mask::$DATABASE_URL"
+          echo "::add-mask::$ARANYA_JWT_SECRET"
+          python3 infra/qualification/commercial_verifier.py
       - name: Transactional documentary attestation challenge consumption
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_challenge_probe
       - name: Transactional signed measurement source event qualification
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_event_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_event_probe
       - name: Restricted relying-party and source revocation authority
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_authority_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_authority_probe
       - name: Independently attested restricted source receipt execution
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_attested_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_attested_probe
       - name: Governed dual-authority source policy lifecycle
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_source_governance_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_source_governance_probe
       - name: Native Chromium authenticated commercial workflow
         run: |
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
@@ -218,11 +237,11 @@ jobs:
       - name: Rollback-only native restricted commercial identity execution
         run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_native_probe
       - name: Canonical identity executor rollback and direct-login qualification
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_identity_canonical_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_identity_canonical_probe
       - name: Populated reviewer grant backup and restore acceptance
         run: docker compose -f compose.lab.yml exec -T db sh -s < infra/postgres/reviewer_grant_recovery_acceptance.sh
       - name: Real HTTP epoch-aware commercial application read qualification
-        run: docker compose -f compose.lab.yml exec -T api python -m app.commercial_epoch_application_probe
+        run: sh infra/qualification/run_testclient_probe.sh app.commercial_epoch_application_probe
       - name: Native Chromium epoch session dashboard contract (intercepted API)
         run: |
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_dashboard_browser.py
@@ -247,10 +266,9 @@ jobs:
       - name: Native Chromium scoped operational mutation and immutable receipt acceptance
         run: |
           docker compose -f compose.lab.yml stop api
-          trap 'docker rm -f aranya-epoch-mutation-browser >/dev/null 2>&1 || true' EXIT
+          trap 'docker rm -f aranya-epoch-mutation-browser aranya-epoch-mutation-probe >/dev/null 2>&1 || true' EXIT
           docker compose -f compose.lab.yml run -d --no-deps --service-ports --name aranya-epoch-mutation-browser api sleep 600
-          docker exec -u 0 aranya-epoch-mutation-browser python -m pip install --no-cache-dir httpx==0.28.1
-          docker exec aranya-epoch-mutation-browser python -m app.commercial_epoch_mutation_browser_lab &
+          ARANYA_TESTCLIENT_CONTAINER_NAME=aranya-epoch-mutation-probe sh infra/qualification/run_testclient_probe.sh app.commercial_epoch_mutation_browser_lab aranya-epoch-mutation-browser &
           fixture_pid=$!
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/epoch_mutation_live_browser.py
           wait "$fixture_pid"

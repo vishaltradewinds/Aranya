@@ -1,5 +1,8 @@
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS legacy
-# Upgrade OS packages with available security fixes in the retained scan.
+# Debian baseline retained only for diagnostic comparisons and test fixtures.
+ARG PYTHON_BASE=python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
+
+FROM ${PYTHON_BASE} AS legacy
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libssl3t64 openssl openssl-provider-legacy libzstd1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -9,7 +12,6 @@ COPY backend/requirements-qualified-linux-x86_64.txt ./requirements-qualified-li
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-# Fetch and install only the hash-verified Linux x86_64 CPython wheels.
 RUN test "$(uname -m)" = x86_64 \
     && python -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/aranya-wheels \
     && python -m pip install --no-index --find-links=/tmp/aranya-wheels --require-hashes --force-reinstall --no-deps -r requirements-qualified-linux-x86_64.txt \
@@ -17,10 +19,43 @@ RUN test "$(uname -m)" = x86_64 \
     && rm -rf /tmp/aranya-wheels \
     && python -m pip check \
     && rm -f /usr/local/lib/python3.11/ensurepip/_bundled/setuptools-*.whl
-# Application code and installed packages remain root-owned and read-only
-# to the runtime user. Local development SQLite needs an explicit writable path.
 RUN groupadd --gid 10001 aranya && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin aranya
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
+
+# Selected API runtime: immutable Wolfi base and evidence-locked OS package inventory.
+FROM ${BASE} AS os
+USER 0
+COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
+RUN set -eux; \
+    apk add --no-cache python-3.11=3.11.18-r2 ca-certificates=20261118-r0; \
+    apk info -v | sort > /tmp/wolfi-api-os-packages.actual; \
+    diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual; \
+    python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
+    rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual
+FROM os AS build
+RUN apk add --no-cache py3.11-pip
+WORKDIR /app
+COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
+COPY backend/app ./app
+COPY backend/alembic ./alembic
+RUN python3.11 -m venv --without-pip /opt/aranya \
+  && python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels \
+  && python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt \
+  && /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps . \
+  && /opt/aranya/bin/python -m pip check \
+  && /opt/aranya/bin/python -m pip uninstall -y setuptools wheel \
+  && /opt/aranya/bin/python -m pip uninstall -y pip \
+  && python3.11 -c 'import sys,ssl,sqlite3; print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' > /app/builder-runtime.txt
+FROM os
+WORKDIR /app
+COPY --from=build /opt/aranya /opt/aranya
+COPY --from=build /app/app /app/app
+COPY --from=build /app/alembic /app/alembic
+COPY --from=build /app/alembic.ini /app/constraints-qualified.txt /app/requirements-qualified-linux-x86_64.txt /app/pyproject.toml /app/builder-runtime.txt /app/
+ENV PATH=/opt/aranya/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 10001:10001
+EXPOSE 8000
+CMD ["python","-m","uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]

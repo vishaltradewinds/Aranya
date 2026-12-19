@@ -1,0 +1,85 @@
+# ARANYA identity lifecycle code-to-control map
+
+Status: **source-level engineering map and synthetic test plan**. This is not an identity authority register, a production authorization, or evidence that the Forest Department has enrolled administrators.
+
+Record date: 19 December 2026  
+Branch: `cto/spatial-postgis-qualification`
+
+## 1. Scope and evidence boundary
+
+The repository contains separate forest-domain and commercial-domain identity lifecycle work. They must not be collapsed into one authority domain.
+
+The current forest implementation is explicitly a synthetic reference/lab design:
+- `forest_identity_lifecycle.plan()` is a pure policy planner. It requires `synthetic=True` and returns `execution_authorized=False`, `statutory_authority_verified=False`, `grants_changed=False`, and `token_issued=False`.
+- `forest_identity_dual_session.review()` validates two current managed sessions, rechecks them, and invokes the pure planner. It explicitly returns `persisted_approval_authenticated=False`, `transaction_bound=False`, and `production_authorized=False`.
+- `forest_identity_executor_lab.execute()` is constrained to the integrated disposable test lab, PostgreSQL, and a caller-owned transaction.
+- `forest_identity_admin_lab` is an isolated fixture API and is not mounted in the main application.
+- `managed_identity_token.verify_session()` checks the signed managed-token claims against a currently resolved active identity and matching epoch. This is not proof that a durable approval record has been authenticated or that a session is revoked in every deployed service.
+
+Accordingly, these modules demonstrate bounded synthetic behaviour; they do not establish a production lifecycle executor or real departmental identity authority.
+
+## 2. Eight control domains mapped to code
+
+| Control domain | Current code surface | Existing evidence / test surface | Remaining qualification |
+|---|---|---|---|
+| 1. Identity enrollment / invitation | `forest_identity_lifecycle.Action.ENROLL`; `forest_identity_executor_lab`; commercial counterpart `commercial_identity_lifecycle.Action.INVITE` | `test_forest_identity_lifecycle.py`; commercial lifecycle tests; native disposable forest acceptance | Institution-owned identity proofing, binding provenance, and approved canonical write path |
+| 2. Activation / reactivation | Forest `Action.REACTIVATE`; commercial `Action.ACTIVATE`; target epoch and active-state checks | Forest lifecycle and dual-session tests; commercial lifecycle tests | Live policy owner, atomic lifecycle mediation, and real account lifecycle evidence |
+| 3. Revocation / suspension | Forest `Action.REVOKE`; `forest_identity_write_lab`; commercial lifecycle version transition | Forest lifecycle, execution and native database acceptance; managed token tests | Durable revocation propagation to all sessions, caches, workers and relying services; measured revocation latency |
+| 4. Authority delegation and scope | Forest `Delegation` checks in `forest_identity_lifecycle.plan()`; commercial `AuthoritySnapshot`; readiness inventory | Forest lifecycle denial matrix; commercial lifecycle and readiness tests | Real appointment/delegation evidence, validity, scope, independent verification and periodic recertification |
+| 5. Independent two-person approval | Forest `Approval`, `forest_identity_dual_session.review()`, isolated admin request/approve handlers | `test_forest_identity_dual_session.py`; new `test_forest_identity_dual_session_controls.py`; live synthetic admin browser acceptance | Authenticate persisted approval against canonical storage in one locked transaction; prevent requester self-approval; prove two independently enrolled humans |
+| 6. Session and token lifecycle | `managed_identity_token.verify_session()`; `auth.py` domain separation | `test_managed_identity_token.py`; forest dual-session tests | Production issuer/key governance, rotation/revocation operations, session invalidation across all services, and operational recovery |
+| 7. Canonical persistence and atomic execution | Forest request/approval/receipt/epoch/binding/proof tables; `forest_identity_executor_lab.execute()`; commercial canonical tables | Alembic identity migrations; native PostgreSQL contention, recovery, and recording acceptance | A supported, mounted, policy-mediated production service; serializable/locked transaction semantics and least-privilege role grants |
+| 8. Audit, evidence, recovery and readiness | Forest receipt/history checks; commercial `commercial_identity_readiness.assess()`; recovery scripts | Readiness tests; recovery orchestration tests; native evidence/recovery acceptance | Independent evidence custodian/reviewer, institutional retention policy, durable revocation proof and signed custody records |
+
+### Important code-to-control distinction
+
+The current readiness file `backend/app/commercial_identity_readiness.py` declares **16 explicit database column/operation privilege dependencies** in `WRITE_DEPENDENCIES`: nine user-table insert/update dependencies and seven commercial task-review-grant insert/update dependencies. These are privilege checks, not sixteen implemented production lifecycle services and not the eight logical control domains above. Its readiness assessment is read-only and returns `production_authorized=False`.
+
+The earlier diagnostic label of eight identity-lifecycle write dependencies is retained as a historical diagnostic observation; it must not be substituted for the current source inventory. The two counts describe different inventories and are not reconciled by assumption.
+
+## 3. Existing synthetic negative-test coverage
+
+The current tests already exercise important denial cases:
+
+- **Forest policy:** wrong actor/approver, self-approval, target-as-actor, inactive or wrong-role delegation, wrong organisation/domain, expired or future delegation, mismatched digest, stale epoch, wrong binding, invalid proof, invalid target state, and request expiry.
+- **Dual sessions:** same session, swapped sessions, expired token, invalid audience/signature, missing account, inactive account, changed epoch, changed organisation, wrong role/domain and target identity misuse.
+- **Managed tokens:** strict EdDSA header/issuer/audience/claim set, current active identity/epoch, no legacy fallback and invalid trust snapshots.
+- **Commercial policy/readiness:** independent actors, authority reference/scope, active state, target version, canonical epoch, paired authority groups and enrollment binding reconciliation.
+- **Native isolated acceptance:** disposable PostgreSQL request/approval/receipt flows, role separation, contention and recovery. These are lab results, not real-user or institutional acceptance.
+
+New test file `backend/tests/test_forest_identity_dual_session_controls.py` adds focused regression cases for:
+1. explicit synthetic-scope requirement;
+2. reuse of one session for both actors;
+3. target identity attempting to act as approver;
+4. identity/epoch change between the two session verification passes;
+5. expired approver session;
+6. receipts that must never claim persisted-approval authentication, transaction binding, execution or production authority.
+
+These tests are pure synthetic tests. They do not connect to a live database or create accounts.
+
+## 4. Residual control gaps — do not mark passed
+
+1. **Canonical approval authentication:** the pure dual-session review explicitly says persisted approval is not authenticated. Bind the approval digest, approver, authority, target, organisation, scope and time to canonical rows under the same database transaction and locks as execution.
+2. **Atomic two-person transaction:** the two session lookups are rechecked, but the reference reviewer explicitly says it is not transaction-bound. Prevent TOCTOU between identity resolution, approval validation and mutation.
+3. **Real administrator pair:** no synthetic account, test fixture, CI actor or code owner may count as a real institutional administrator. Two separately enrolled and independently verified human administrators remain a governance prerequisite.
+4. **Revocation propagation:** epoch comparison is a useful fail-closed mechanism, but deployed services must demonstrate that every request path resolves current identity state and that caches, sessions, jobs and downstream relying parties cannot continue using revoked authority.
+5. **Production route boundary:** fixture routes and executors must remain unmounted from the main application. Any future production service requires a separately reviewed route, policy, database role, migration, audit and threat model.
+6. **Commercial/forest domain isolation:** commercial ADMIN authority must not imply Forest Department authority. Domain, organisation type, role, scope and issuer/audience remain independently enforced.
+7. **Evidence provenance:** approval evidence, appointment/delegation evidence and custody receipts require independent source verification. A self-asserted JSON snapshot or synthetic digest is not proof of appointment.
+
+## 5. Next test and engineering sequence
+
+1. Run the new test file and existing forest lifecycle, dual-session, managed-token, commercial lifecycle and readiness tests in CI.
+2. Add a test harness around a single transaction-scoped reviewer that reads canonical request, approval, authority, target and epoch rows under locks; it must remain disposable-lab-only until separately authorised.
+3. Add negative tests for approval-row tampering, wrong target/organisation/scope, duplicate approval, replay, stale authority, concurrent revocation and rollback on partial write.
+4. Add an end-to-end revocation propagation test across every supported relying service, with an explicit measured upper bound; do not claim revocation until the full path is proven.
+5. Preserve route non-mounting and database least-privilege tests. Do not add real identity records or change production grants.
+6. Obtain institution-owned administrator enrollment and independent review outside the engineering repository before reconsidering the dual-control HOLD.
+
+## 6. Governance state
+
+`HOLD_NO_EXISTING_DUAL_CONTROL_PAIR` remains in force.
+
+No production identity provisioning, live grants, identity-provider mutation, route activation, deployment, merge, procurement, field activation, statutory submission or TRL advancement is authorised by this mapping or its tests.
+
+Checkpoint: `ARANYA-2026-12-19-IDENTITY-CODE-CONTROL-MAP`
