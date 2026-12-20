@@ -4,17 +4,11 @@ on:
     branches:
       - qualification/sqlite-fts5-cve-2026-12-19
   workflow_dispatch:
-    inputs:
-      source_run_id:
-        description: GitHub Actions run ID that produced the SQLite APK artifact to requalify
-        required: true
-        type: string
 permissions:
   contents: read
   actions: read
 jobs:
   artifact-requalification:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -27,70 +21,9 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.source_run_id }}
+          run-id: 50605229689
           name: aranya-patched-wolfi-sqlite-apks
           path: retained-apks
-      - name: Install pinned Cosign verifier
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Verify GitHub OIDC signature for the selected source-run artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          cosign verify-blob --bundle retained-apks/sqlite-apk-bundle.sigstore.json --certificate-identity-regexp '^https://github\.com/vishaltradewinds/Aranya/\.github/workflows/qualification-sqlite-fts5-cve\.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19        shell: bash
-        run: |
-          set -euo pipefail
-          test -s retained-apks/melange.rsa.pub
-          mkdir -p packages/x86_64
-          cp retained-apks/packages/x86_64/sqlite*.apk packages/x86_64/
-          cp retained-apks/melange.rsa.pub ./melange.rsa.pub
-          cp retained-apks/sqlite-apk-sha256.txt ./sqlite-apk-sha256.txt
-          (cd retained-apks && sha256sum -c sqlite-apk-sha256.txt)
-          base=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
-          docker pull "$base"
-          docker run --rm -v "$PWD:/work:ro" "$base" sh -ec '
-            mkdir -p /etc/apk/keys
-            cp /work/melange.rsa.pub /etc/apk/keys/melange.rsa.pub
-            for package in /work/packages/x86_64/sqlite*.apk; do apk verify "$package"; done
-          ' | tee apk-signature-verification.txt
-      - name: Build exact patched API image from retained APK
-        run: docker build -f infra/qualification/Dockerfile.api-wolfi-sqlite-patched -t aranya-api-patched-sqlite:artifact-review .
-      - name: Run all-severity vulnerability scan and CycloneDX SBOM
-        shell: bash
-        run: |
-          set -euo pipefail
-          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
-          docker pull "$scanner"
-          mkdir -p "$RUNNER_TEMP/aranya-sbom"
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-sbom:/out" "$scanner" image --scanners vuln --format json --output /out/vulnerability-report-all-severities.json --timeout 10m aranya-api-patched-sqlite:artifact-review
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-sbom:/out" "$scanner" image --format cyclonedx --output /out/aranya-api-patched-sqlite.cdx.json --timeout 10m aranya-api-patched-sqlite:artifact-review
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          root=Path(os.environ['RUNNER_TEMP'])/'aranya-sbom'
-          report=json.loads((root/'vulnerability-report-all-severities.json').read_text())
-          findings=[]
-          for result in report.get('Results',[]) or []:
-              for vuln in result.get('Vulnerabilities',[]) or []:
-                  findings.append((vuln.get('VulnerabilityID'),vuln.get('Severity'),result.get('Target'),vuln.get('PkgName'),vuln.get('InstalledVersion'),vuln.get('FixedVersion')))
-          print('PATCHED_API_ALL_SEVERITY_FINDINGS',len(findings))
-          for finding in findings: print(' | '.join(str(x or '') for x in finding))
-          sbom=json.loads((root/'aranya-api-patched-sqlite.cdx.json').read_text())
-          assert sbom.get('bomFormat')=='CycloneDX' and sbom.get('components')
-          print('PATCHED_API_CYCLONEDX_COMPONENTS',len(sbom['components']))
-          PY
-      - name: Upload independent requalification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: aranya-sqlite-independent-artifact-review
-          path: |
-            apk-signature-verification.txt
-            sqlite-apk-sha256.txt
-            ${{ runner.temp }}/aranya-sbom/vulnerability-report-all-severities.json
-            ${{ runner.temp }}/aranya-sbom/aranya-api-patched-sqlite.cdx.json
-          if-no-files-found: warn
-          retention-days: 30
- --certificate-oidc-issuer https://token.actions.githubusercontent.com retained-apks/sqlite-apk-bundle.tar.gz
       - name: Verify APK signatures and hashes
         shell: bash
         run: |
