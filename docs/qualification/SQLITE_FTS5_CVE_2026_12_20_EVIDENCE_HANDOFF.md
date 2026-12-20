@@ -122,3 +122,20 @@ The isolated native-lab workflow now adds a machine-readable paired candidate ma
 Implementation commit: `249cef97dc68da9198660d5f3a186270e69fb7dd`. Fresh workflow run: [50622291753](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753). **Pending:** the new run must complete successfully before the manifest is accepted. Prior successful pair evidence remains run [50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888), but it predates the aggregate manifest.
 
 This workflow remains isolated to the qualification branch and is not yet a required check in PR #3. No PR #3 changes, merge, deployment, production changes or field activation are authorized.
+
+
+## Exact paired-candidate manifest — completed verification, 20 December 2026
+
+**Workflow:** [50622291753](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753) — **PASS** (both jobs succeeded).  
+**Tested source/workflow commit:** `249cef97dc68da9198660d5f3a186270e69fb7dd`.  
+**Retained manifest artifact:** [aranya-qualified-paired-candidate-manifest, artifact 17365042239](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753/artifacts/17365042239).  
+**Artifact SHA-256:** `f03950bbcd90e18ebd359ec7157c3ea9d1d801c71a6e00cc85aaaa63e13a1223`.
+
+The artifact ZIP was downloaded and its contents inspected. The manifest schema is `ARANYA-QUALIFIED-PAIRED-CANDIDATE/1`, qualification value `PASS_CONFIGURED_SYNTHETIC_NATIVE_LAB_GATES`, run ID `50622291753`, attempt `1`. It binds the same source commit to these exact Linux/amd64 images:
+
+- API: `sha256:1691cccea838615e4b318f92e4236059313204550c1cccf2519347db94d1e89b`, non-root user `10001:10001`, Dockerfile `infra/qualification/Dockerfile.api-wolfi-sqlite-patched`.
+- Frontend: `sha256:3c8a6347e13f40d8276e3a91c00cb68f288d77640c5f00ccb893ae8f9c63aebf`, non-root user `65532:65532`, immutable base `gcr.io/distroless/nodejs22-debian13@sha256:985b7a195968208e02e7af9713e0941b395b71a0cc861f218991076a73a28533`.
+
+Both scan reports were inspected from the retained ZIP: 2 scan result entries each and zero vulnerabilities at every severity in both reports. API CycloneDX SBOM: 81 components; frontend SBOM: 36 components. Manifest scan/SBOM hashes match the actual retained files, and both scan receipts bind the exact image IDs and source commit with archive verification true. The disposable native lab cleanup completed successfully. Companion API security scan artifact: [17365530046](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753/artifacts/17365530046).
+
+**Strict scope:** this is a successful configured synthetic qualification of the isolated candidate, not production approval, a release decision, statutory acceptance, department acceptance, or evidence of field outcomes. The manifest explicitly keeps `production_authorized`, `release_authorized`, `deployment_authorized`, `field_activation_authorized`, `dual_control_pair_verified` and `statutory_acceptance_verified` false. PR #3 remains open/draft/unmerged and its head is unchanged; this workflow is still isolated on the qualification branch and is not a required PR #3 check. Production remains HOLD, including `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`. No merge, deployment, production mutation, identity activation or field operation is authorized.
