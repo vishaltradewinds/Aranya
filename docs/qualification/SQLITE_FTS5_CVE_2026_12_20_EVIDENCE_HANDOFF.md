@@ -88,3 +88,26 @@ Review this isolated SQLite/FTS5 remediation evidence as a candidate technical r
 ### Release interpretation
 
 The 304 upstream regression tests and the bounded zero-finding scan are positive technical evidence. They do not clear the wider PR #3 security gate, the exact paired frontend/API gate, the administrator dual-control blocker, statutory/departmental acceptance, Render exposure/autodeploy governance, or production release authorization. Keep PR #3 draft and production HOLD. No merge, deployment, rollback, environment change, production data operation, field activation or TRL advancement is authorized by this checkpoint.
+
+
+## Final fresh requalification outcome — 20 December 2026
+
+**Tested code/workflow head:** `d6cd86c064a3da114bcec047c70cb681e85095b4`. This documentation-only update is not part of the tested runtime code.  
+**CVE qualification:** [workflow 50620166883](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883) — **PASS**.  
+**Full paired native lab:** [workflow 50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888) — **PASS**.
+
+### Fresh current-run evidence
+
+1. **Upstream regressions and patched shared-library runtime — PASS.** The fresh FTS5 job applied the pinned upstream fixes for CVE-2026-154739 and CVE-2026-154740 to the pinned SQLite 3.55.0 source. The `fts5misc.test` suite reported 0 errors out of 300 tests; the `fts5corruptD.test` cases completed successfully; the patched shared-library FTS5 runtime smoke passed. Runtime evidence: [artifact 17364075599](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883/artifacts/17364075599).
+2. **Current-run OIDC provenance and APK signatures — PASS.** Cosign independently verified the APK bundle using the exact GitHub Actions workflow certificate identity for this qualification branch and issuer `https://token.actions.githubusercontent.com`; log output: `Verified OK`. All four generated APK package signatures were verified. This closes the earlier historical-artifact provenance gap for this run.
+3. **Fresh all-severity API image scan — PASS.** The exact API image rebuilt from this run's signed APKs was scanned with pinned Trivy 0.69.3. The log reports `CURRENT_RUN_API_ALL_SEVERITY_FINDINGS 0`. Its CycloneDX SBOM contains 81 components. Evidence: [artifact 17363238894](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883/artifacts/17363238894).
+4. **Patched API runtime — PASS.** The same workflow successfully verified the package artifact, built the API image, migrated a disposable PostgreSQL database and started/probed the non-root API runtime. Evidence: [artifact 17364345566](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883/artifacts/17364345566).
+5. **Paired API + Distroless frontend — PASS for the configured native-lab gates.** The native lab verified the signed immutable Distroless base, built the paired runtime, and emitted the marker `ARANYA_PAIRED_PATCHED_API_DISTROLESS_FRONTEND_STRICT_SCANS_PASSED`. The exact patched API image HIGH/CRITICAL scan reported `PATCHED_API_HIGH_CRITICAL_FINDINGS 0`. The workflow completed all native-lab jobs successfully and removed its disposable containers, network and database volume. Evidence: [artifact 17363907670](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888/artifacts/17363907670) and [APK artifact 17363955478](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888/artifacts/17363955478).
+
+### Interpretation and remaining HOLDs
+
+These results qualify the isolated patched SQLite/API candidate and the configured paired synthetic runtime tests. They do **not** establish production readiness or clear the broader PR #3 release gate. The native-lab logs explicitly retain unresolved governance/readiness evidence: `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`; no organization had a current eligible administrator authority pair; independent administration and production identity qualification were not established. Some commercial role/write, backup/restore, attestation custody, physical calibration/outcome and offline-login checks also remain unqualified or explicitly false in the synthetic evidence. Statutory authority and field outcomes were not verified.
+
+The native-lab output consistently records `production_authorized: false`. Keep PR #3 draft/open/unmerged and production HOLD. The earlier PR #3 diagnostic failures for artifact-security, package-managed frontend and exact-version Wolfi frontend remain separate unresolved issues; this isolated candidate pass does not override them. Existing Render public access/autodeploy governance findings remain untouched.
+
+No merge, deployment, production data or secret change, identity activation, field operation, procurement, statutory approval or TRL advancement is authorized by these qualification results.
