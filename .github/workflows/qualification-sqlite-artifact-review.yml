@@ -1,5 +1,8 @@
 name: ARANYA SQLite artifact signature and SBOM requalification
 on:
+  push:
+    branches:
+      - qualification/sqlite-fts5-cve-2026-12-19
   workflow_dispatch:
     inputs:
       source_run_id:
