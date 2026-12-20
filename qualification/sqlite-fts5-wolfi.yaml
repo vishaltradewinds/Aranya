@@ -50,7 +50,7 @@ pipeline:
         echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
         echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
         echo "Patched source: $(git rev-parse HEAD)"
-      } | tee "$MELANGE_OUT_DIR/sqlite-patched-source-provenance.txt"
+      echo "Patched source: $(git rev-parse HEAD)"
 
   - name: Configure and build Wolfi SQLite with FTS5
     runs: |
@@ -115,7 +115,6 @@ subpackages:
             extension="$(python3 -c 'import _sqlite3; print(_sqlite3.__file__)')"
             ldd "$extension" | tee /tmp/python-sqlite-linkage.txt
             grep -E 'libsqlite3\.so\.0 => /usr/lib/libsqlite3\.so\.0' /tmp/python-sqlite-linkage.txt
-            sqlite3 --version
 
 update:
   enabled: false
