@@ -183,3 +183,29 @@ The older PR #3 diagnostic run [50469228748](https://github.com/vishaltradewinds
 The successful isolated candidate now supplies a separately qualified technical path: patched Wolfi SQLite/API plus immutable Distroless Node 22 frontend, with current-run OIDC provenance, zero current-run all-severity API findings, and successful paired synthetic native-lab strict scans. Do not copy these results onto the older Debian or exact-pin Wolfi matrix rows; they are different image candidates and distinct workflow evidence.
 
 The next safe engineering task is a controlled, evidence-linked reconciliation of the failed diagnostic candidate rows against the successful paired candidate: map exact image digests, package inventories, scanner findings and lockfile/runtime composition; then determine whether the existing release workflow can select the qualified paired candidate without weakening thresholds or silently changing pinned versions. Any workflow redesign remains on the isolated qualification branch and must preserve the separate PR #3 release review. No changes to PR #3, branch protection, production, Render, secrets, identity authority or field activation are authorized here.
+
+
+## Candidate-pair integration reconciliation — 20 December 2026
+
+### Workflow-level reconciliation
+
+Inspection of PR #3's older artifact qualification run [50469228748](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228748) confirms these are separate workflow jobs, not one combined release result:
+
+- `artifact-security`: failed; it is a Debian baseline/diagnostic path and its filesystem diagnostic surfaced HIGH package findings including SQLite CVE-2026-154739 and CVE-2026-154740.
+- `package-managed-web-qualification`: failed; 53 HIGH/CRITICAL findings across 17 CVE IDs.
+- `wolfi-web-qualification` Node 22 and Node 24 matrix legs: failed because exact requested package versions were unavailable in the signed repository; no fallback is acceptable.
+- `wolfi-api-qualification`: passed. This is a separate Wolfi API qualification and must not be conflated with the newer patched-SQLite/Distroless pair.
+
+The successful patched pair is built by `.github/workflows/qualification-patched-native-lab.yml` from `infra/qualification/Dockerfile.api-wolfi-sqlite-patched`, `frontend/Dockerfile.lab#distroless`, and `infra/qualification/compose.patched-sqlite.override.yml`. Its own run [50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888) passed all configured synthetic native-lab jobs. The PR #3 workflow at its older head does not automatically inherit this separately added workflow; no claim is made that PR #3's required checks now exercise this candidate.
+
+### Implemented exact-pair binding
+
+Commit `249cef97dc68da9198660d5f3a186270e69fb7dd` adds a final successful-path manifest step to the isolated native-lab workflow. It verifies the exact API and frontend image IDs remain the ones that were scanned, checks their non-root users, verifies both scan-archive receipts bind the same source commit and image IDs, rechecks that both HIGH/CRITICAL scan reports are empty and both CycloneDX SBOMs are nonempty, and records the immutable Distroless base digest. It explicitly marks release, production, deployment, field activation, statutory acceptance and dual-control approval as false. The workflow retains this manifest and supporting scan/SBOM/receipt evidence in a dedicated artifact.
+
+Fresh run [50622291753](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753) is currently executing the new workflow revision. Its manifest has **not yet been produced or verified**; do not treat the code change itself as a passed qualification.
+
+### Release disposition
+
+This closes the design ambiguity by distinguishing diagnostic images from the exact patched pair and adding a machine-checkable pair identity record. It does not change PR #3 or make the new workflow a required PR #3 check. To bring this candidate into PR #3's actual merge gate later, its workflow definition and relevant candidate changes must be reviewed and integrated into that PR's head under separate authorization; do not merge, cherry-pick into PR #3, or change its branch automatically.
+
+PR #3 remains draft/open/unmerged. Production remains HOLD. The missing dual-administrator authority pair and other governance/field/statutory evidence remain blockers.
