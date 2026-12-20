@@ -132,7 +132,8 @@ jobs:
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           mkdir -p qualification/native-runtime
           for service in api web; do
-            image_id=$(docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml images -q "$service" | head -n1)
+            if [ "$service" = api ]; then image_ref=aranya-api-patched-sqlite; else image_ref=aranya-ci-lab-web; fi
+            image_id=$(docker image inspect --format '{{.Id}}' "$image_ref")
             test -n "$image_id"
             if [ "$service" = api ]; then expected_user=10001:10001; else expected_user=65532:65532; fi
             read -r actual_id actual_user < <(docker image inspect --format '{{.Id}} {{.Config.User}}' "$image_id")
@@ -199,7 +200,7 @@ jobs:
       - name: Native non-root API and frontend execution
         run: |
           docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
-          docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml exec -T web node -e 'if(process.getuid()===0)process.exit(1)'
+          docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml exec -T web /nodejs/bin/node -e 'if(process.getuid()!==65532)process.exit(1)'
       - name: Compile native spatial qualification probe
         run: docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml exec -T api python -c 'from pathlib import Path; p=Path("app/spatial_postgis_probe.py"); compile(p.read_text(), str(p), "exec")'
       - name: Native PostgreSQL/PostGIS spatial geometry and API boundary smoke
