@@ -21,7 +21,7 @@ jobs:
       - name: Install isolated build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential tcl-dev
+          sudo apt-get install --yes --no-install-recommends build-essential tcl-dev libreadline-dev
 
       - name: Fetch pinned SQLite source and apply upstream fixes
         run: |
@@ -59,6 +59,51 @@ jobs:
           test -x ./testfixture
           ./testfixture -version || true
 
+      - name: Build Wolfi-equivalent SQLite shared library
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          _amalgamation="-DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_SECURE_DELETE -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_USE_URI -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_MAX_VARIABLE_NUMBER=250000 -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_PREUPDATE_HOOK"
+          export CFLAGS="$CFLAGS $_amalgamation"
+          ./configure --prefix="$GITHUB_WORKSPACE/sqlite-install" --soname=legacy --enable-threadsafe --enable-readline --enable-static --enable-load-extension --enable-fts3
+          make -j2
+          make install
+          test -f "$GITHUB_WORKSPACE/sqlite-install/lib/libsqlite3.so"
+
+      - name: Verify installed shared-library FTS5 runtime
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          cat > "$GITHUB_WORKSPACE/fts5_runtime_smoke.c" <<'EOF'
+          #include <stdio.h>
+          #include <sqlite3.h>
+          int main(void) {
+            sqlite3 *db = NULL;
+            char *err = NULL;
+            int rc = sqlite3_open(":memory:", &db);
+            if (rc != SQLITE_OK) return 10;
+            rc = sqlite3_exec(db,
+              "CREATE VIRTUAL TABLE docs USING fts5(body);"
+              "INSERT INTO docs(body) VALUES('aranya forest evidence');"
+              "SELECT count(*) FROM docs WHERE docs MATCH 'forest';",
+              NULL, NULL, &err);
+            if (rc != SQLITE_OK) {
+              fprintf(stderr, "SQLite FTS5 runtime failed: %s\\n", err ? err : "unknown");
+              sqlite3_free(err);
+              sqlite3_close(db);
+              return 11;
+            }
+            if (!sqlite3_compileoption_used("ENABLE_FTS5")) return 12;
+            sqlite3_close(db);
+            puts("PATCHED_SQLITE_FTS5_SHARED_LIBRARY_RUNTIME_PASSED");
+            return 0;
+          }
+          EOF
+          cc "$GITHUB_WORKSPACE/fts5_runtime_smoke.c" -I"$GITHUB_WORKSPACE/sqlite-install/include" -L"$GITHUB_WORKSPACE/sqlite-install/lib" -Wl,-rpath,"$GITHUB_WORKSPACE/sqlite-install/lib" -lsqlite3 -o "$GITHUB_WORKSPACE/fts5_runtime_smoke"
+          "$GITHUB_WORKSPACE/fts5_runtime_smoke"
+          ldd "$GITHUB_WORKSPACE/fts5_runtime_smoke" | tee "$GITHUB_WORKSPACE/sqlite-runtime-linkage.txt"
+          grep -F "$GITHUB_WORKSPACE/sqlite-install/lib/libsqlite3.so" "$GITHUB_WORKSPACE/sqlite-runtime-linkage.txt"
+
       - name: Run CVE-2026-154739 upstream regression
         working-directory: sqlite-source
         run: |
@@ -82,6 +127,17 @@ jobs:
             echo "- Source base: SQLite 3.55.0 tag."
             echo "- Fixes under test: CVE-2026-154739 and CVE-2026-154740 upstream commits."
             echo "- Test files: fts5corruptD.test and fts5misc.test."
-            echo "- This job tests upstream source regressions; it does not certify the previously built APK, package signature, Python linkage, or full ARANYA runtime."
+            echo "- This job tests upstream source regressions and a Wolfi-equivalent configured shared-library build/runtime smoke test. It does not certify an APK package signature, Python `_sqlite3` linkage, or full ARANYA runtime."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -f sqlite-provenance.txt ]; then cat sqlite-provenance.txt >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload isolated SQLite runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-sqlite-runtime-evidence
+          path: |
+            sqlite-provenance.txt
+            sqlite-runtime-linkage.txt
+            fts5_runtime_smoke
+          if-no-files-found: ignore
+          retention-days: 14
