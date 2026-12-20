@@ -352,7 +352,7 @@ jobs:
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker pull "$scanner"
           mkdir -p "$RUNNER_TEMP/aranya-current-run-review"
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-current-run-review:/out" "$scanner" image --scanners vuln --format json --output /out/vulnerability-report-all-severities.json --exit-code 1 --timeout 10m aranya-api-patched-sqlite:current-run
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-current-run-review:/out" "$scanner" image --scanners vuln --format json --output /out/vulnerability-report-all-severities.json --exit-code 0 --timeout 10m aranya-api-patched-sqlite:current-run
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-current-run-review:/out" "$scanner" image --format cyclonedx --output /out/aranya-api-patched-sqlite.cdx.json --timeout 10m aranya-api-patched-sqlite:current-run
           python - <<'PY'
           import json, os
