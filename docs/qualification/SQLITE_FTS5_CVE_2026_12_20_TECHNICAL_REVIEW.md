@@ -95,3 +95,16 @@ The current PR #3 workflow source and the completed run on its exact head were r
 3. Require strict exact-image scans and exact-image API/frontend paired tests before recommending any candidate. Do not use a successful native lab or the isolated SQLite result as a substitute for the wider security gate.
 
 No PR #3 files, workflow thresholds, required-check settings, production resources, or runtime pins were changed by this audit. PR #3 remains draft/open/unmerged and production remains HOLD.
+
+
+## Complete paired runtime engineering — 20 Dec 2026
+
+The isolated qualification branch now composes the two independently engineered runtime remediations into one exact paired lab candidate:
+
+- API: Wolfi Python 3.11 runtime with the locally built and signature-verifiable SQLite 3.55.0-r1 library APK; the package lock remains exact and the API runs as UID/GID 10001.
+- Frontend: new `distroless` target in `frontend/Dockerfile.lab`, built from the existing Node 22.23.5 locked build stage and an immutable Distroless Node 22 nonroot base. The base is resolved by digest, Cosign-verified, and strictly scanned before use. The runtime retains the exact frontend lockfile and node_modules copied from the existing build stage, and runs as UID/GID 65532 without npm/npx.
+- Compose override now builds the patched API and Distroless frontend together; the frontend healthcheck calls the explicit Node executable path.
+- The patched native-lab workflow now has a 60-minute budget, verifies the Distroless base signature and HIGH/CRITICAL scan, builds both exact images, verifies expected non-root identities, scans those exact image archives with the pinned Trivy 0.69.3 image, emits CycloneDX SBOMs and archive-bound scan receipts, and only then proceeds to the existing PostgreSQL/PostGIS, migration, API, frontend, browser and departmental workflow acceptance suite.
+- The existing exact package and lockfile checks are preserved. No dependency pin, scanner threshold, CVE finding, branch protection rule, or release policy is weakened.
+
+**Engineering status:** implementation committed to the isolated qualification branch. **Testing status at commit time:** pending the newly triggered complete paired runtime workflow. A successful result will qualify only this synthetic lab candidate; it does not authorize merge, deployment, institutional identity activation, field operations, or TRL advancement.
