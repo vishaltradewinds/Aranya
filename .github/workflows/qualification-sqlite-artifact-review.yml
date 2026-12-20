@@ -1,9 +1,11 @@
 name: ARANYA SQLite artifact signature and SBOM requalification
 on:
-  push:
-    branches:
-      - qualification/sqlite-fts5-cve-2026-12-19
   workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: GitHub Actions run ID that produced the signed SQLite APK artifact
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -21,9 +23,16 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: 50605229689
+          run-id: ${{ inputs.source_run_id }}
           name: aranya-patched-wolfi-sqlite-apks
           path: retained-apks
+      - name: Install pinned Cosign verifier
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify GitHub OIDC signature for the selected source-run artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          cosign verify-blob --bundle retained-apks/sqlite-apk-bundle.sigstore.json --certificate-identity 'https://github.com/vishaltradewinds/Aranya/.github/workflows/qualification-sqlite-fts5-cve.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19' --certificate-oidc-issuer https://token.actions.githubusercontent.com retained-apks/sqlite-apk-bundle.tar.gz
       - name: Verify APK signatures and hashes
         shell: bash
         run: |
