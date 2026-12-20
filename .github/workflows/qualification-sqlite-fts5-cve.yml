@@ -18,6 +18,9 @@ jobs:
     name: Build and verify patched Wolfi SQLite APKs
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out isolated qualification branch
         uses: actions/checkout@v4
@@ -75,6 +78,16 @@ jobs:
             '
           echo "SIGNED_WOLFI_SQLITE_APK_AND_PYTHON_LINKAGE_VERIFICATION_PASSED"
 
+      - name: Create keyless Sigstore signature for the exact SQLite package bundle
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign exact APK bundle with GitHub Actions OIDC identity
+        run: |
+          set -euxo pipefail
+          tar -czf sqlite-apk-bundle.tar.gz \
+            melange.rsa.pub sqlite-apk-inventory.txt sqlite-apk-sha256.txt \
+            qualification/sqlite-fts5-wolfi.yaml packages/x86_64/sqlite*.apk
+          cosign sign-blob --yes --bundle sqlite-apk-bundle.sigstore.json sqlite-apk-bundle.tar.gz
+
       - name: Upload signed SQLite APKs and verification evidence
         uses: actions/upload-artifact@v4
         with:
@@ -85,9 +98,299 @@ jobs:
             sqlite-apk-inventory.txt
             sqlite-apk-sha256.txt
             qualification/sqlite-fts5-wolfi.yaml
+            sqlite-apk-bundle.tar.gz
+            sqlite-apk-bundle.sigstore.json
           if-no-files-found: error
+          retention-days: 30
+
+  artifact-requalification:
+    name: Independently verify keyless-signed APK bundle and all-severity API image
+    needs: wolfi-apk-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Check out isolated qualification branch
+        uses: actions/checkout@v4
+        with:
+          ref: qualification/sqlite-fts5-cve-2026-12-19
+      - name: Download exact APK artifact from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: aranya-patched-wolfi-sqlite-apks
+          path: retained-apks
+      - name: Install pinned Cosign verifier
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify independent GitHub OIDC artifact signature
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cosign verify-blob \
+            --bundle retained-apks/sqlite-apk-bundle.sigstore.json \
+            --certificate-identity-regexp '^https://github\.com/vishaltradewinds/Aranya/\.github/workflows/qualification-sqlite-fts5-cve\.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19    name: Run ARANYA API runtime with the patched Wolfi SQLite APK
+    needs: wolfi-apk-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out isolated qualification branch
+        uses: actions/checkout@v4
+        with:
+          ref: qualification/sqlite-fts5-cve-2026-12-19
+
+      - name: Download the signed SQLite package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aranya-patched-wolfi-sqlite-apks
+          path: .
+
+      - name: Verify package artifact and build the actual ARANYA API image
+        run: |
+          set -euxo pipefail
+          test -s melange.rsa.pub
+          test -s packages/x86_64/sqlite-libs-3.55.0-r1.apk
+          docker build --pull --no-cache -f infra/qualification/Dockerfile.api-wolfi-sqlite-patched -t aranya-api-patched-sqlite .
+
+      - name: Start disposable PostgreSQL and migrate with the patched API image
+        run: |
+          set -euxo pipefail
+          db_password="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$db_password"
+          echo "::add-mask::$jwt_secret"
+          echo "ARANYA_DB_PASSWORD=$db_password" >> "$GITHUB_ENV"
+          echo "ARANYA_JWT_SECRET_VALUE=$jwt_secret" >> "$GITHUB_ENV"
+          docker network create aranya-patched-runtime
+          docker run -d --name aranya-patched-db --network aranya-patched-runtime --network-alias db \
+            -e POSTGRES_DB=aranya_lab -e POSTGRES_USER=aranya_lab -e POSTGRES_PASSWORD="$db_password" \
+            postgis/postgis:16-3.5
+          for attempt in $(seq 1 40); do
+            if docker exec aranya-patched-db pg_isready -U aranya_lab -d aranya_lab; then break; fi
+            sleep 3
+          done
+          docker exec aranya-patched-db pg_isready -U aranya_lab -d aranya_lab
+          docker run --rm --network aranya-patched-runtime --user 10001:10001 \
+            -e ARANYA_ENV=test -e ARANYA_APPLICATION_DOMAIN=combined_lab \
+            -e ARANYA_INTEGRATED_LAB=true -e ARANYA_SIMULATION=true \
+            -e ARANYA_ALLOW_CREATE_ALL=false \
+            -e DATABASE_URL="postgresql+psycopg://aranya_lab:$db_password@db:5432/aranya_lab" \
+            -e ARANYA_JWT_SECRET="$jwt_secret" \
+            aranya-api-patched-sqlite alembic upgrade head
+          echo "ARANYA_PATCHED_WOLFI_API_MIGRATION_PASSED" | tee aranya-patched-runtime-evidence.txt
+
+      - name: Start and probe the non-root ARANYA API runtime
+        run: |
+          set -euxo pipefail
+          docker run -d --name aranya-patched-api --network aranya-patched-runtime \
+            -p 127.0.0.1:8000:8000 --user 10001:10001 \
+            -e ARANYA_ENV=test -e ARANYA_APPLICATION_DOMAIN=combined_lab \
+            -e ARANYA_INTEGRATED_LAB=true -e ARANYA_SIMULATION=true \
+            -e ARANYA_ALLOW_CREATE_ALL=false \
+            -e DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_DB_PASSWORD@db:5432/aranya_lab" \
+            -e ARANYA_JWT_SECRET="$ARANYA_JWT_SECRET_VALUE" \
+            -e ARANYA_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
+            aranya-api-patched-sqlite
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready; then break; fi
+            sleep 3
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready | tee -a aranya-patched-runtime-evidence.txt
+          docker exec aranya-patched-api python -c 'import os,sqlite3; assert os.getuid()==10001; assert sqlite3.sqlite_version=="3.55.0"; c=sqlite3.connect(":memory:"); c.execute("CREATE VIRTUAL TABLE docs USING fts5(body)"); c.execute("INSERT INTO docs VALUES (\x27aranya forest evidence\x27)"); assert c.execute("SELECT count(*) FROM docs WHERE docs MATCH \x27forest\x27").fetchone()[0]==1; print("ARANYA_API_NONROOT_PATCHED_SQLITE_FTS5_RUNTIME_PASSED",sqlite3.sqlite_version)'
+          docker exec aranya-patched-api sh -c 'readelf -d /opt/aranya/lib/python3.11/site-packages/_sqlite3*.so 2>/dev/null || find /opt/aranya -name "_sqlite3*.so" -exec readelf -d {} \;' | tee -a aranya-patched-runtime-evidence.txt
+          echo "ARANYA_PATCHED_WOLFI_API_HEALTH_AND_SQLITE_RUNTIME_PASSED" | tee -a aranya-patched-runtime-evidence.txt
+
+      - name: Upload ARANYA patched runtime acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-wolfi-api-runtime-evidence
+          path: aranya-patched-runtime-evidence.txt
+          if-no-files-found: ignore
           retention-days: 14
 
+  sqlite-fts5-regressions:
+    name: Build patched SQLite and run upstream FTS5 regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install isolated build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential tcl-dev libreadline-dev
+
+      - name: Fetch pinned SQLite source and apply upstream fixes
+        run: |
+          set -euxo pipefail
+          git clone https://github.com/sqlite/sqlite.git sqlite-source
+          cd sqlite-source
+          git checkout --detach version-3.55.0
+          test "$(git rev-parse HEAD)" = "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+          git config user.name "ARANYA Qualification Bot"
+          git config user.email "aranya-qualification@users.noreply.github.com"
+          apply_fix() {
+            if ! git cherry-pick "$1"; then
+              # SQLite's Git mirror metadata files can conflict across Fossil commits.
+              # Keep the pinned base metadata; retain the upstream source-code patch.
+              git checkout --ours -- manifest manifest.uuid
+              git add manifest manifest.uuid
+              GIT_EDITOR=true git cherry-pick --continue
+            fi
+          }
+          apply_fix 2f98790dd224128726c92a5771334d50fbab5f3a
+          apply_fix 2e21a28e8d6f579abceae3e995797a866e83356e
+          {
+            echo "SQLite base: $(git rev-parse 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473)"
+            echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
+            echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
+            echo "Patched tree: $(git rev-parse HEAD)"
+          } | tee ../sqlite-provenance.txt
+
+      - name: Build SQLite testfixture with FTS5
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./configure --enable-fts5
+          make -j2 testfixture
+          test -x ./testfixture
+          ./testfixture -version || true
+
+      - name: Build Wolfi-equivalent SQLite shared library
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          _amalgamation="-DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_SECURE_DELETE -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_USE_URI -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_MAX_VARIABLE_NUMBER=250000 -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_PREUPDATE_HOOK"
+          export CFLAGS="${CFLAGS:-} $_amalgamation"
+          ./configure --prefix="$GITHUB_WORKSPACE/sqlite-install" --soname=legacy --enable-threadsafe --enable-readline --enable-static --enable-load-extension --enable-fts3
+          make -j2
+          make install
+          test -f "$GITHUB_WORKSPACE/sqlite-install/lib/libsqlite3.so"
+
+      - name: Verify installed shared-library FTS5 runtime
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          cat > "$GITHUB_WORKSPACE/fts5_runtime_smoke.c" <<'EOF'
+          #include <stdio.h>
+          #include <sqlite3.h>
+          int main(void) {
+            sqlite3 *db = NULL;
+            char *err = NULL;
+            int rc = sqlite3_open(":memory:", &db);
+            if (rc != SQLITE_OK) return 10;
+            rc = sqlite3_exec(db,
+              "CREATE VIRTUAL TABLE docs USING fts5(body);"
+              "INSERT INTO docs(body) VALUES('aranya forest evidence');"
+              "SELECT count(*) FROM docs WHERE docs MATCH 'forest';",
+              NULL, NULL, &err);
+            if (rc != SQLITE_OK) {
+              fprintf(stderr, "SQLite FTS5 runtime failed: %s\\n", err ? err : "unknown");
+              sqlite3_free(err);
+              sqlite3_close(db);
+              return 11;
+            }
+            if (!sqlite3_compileoption_used("ENABLE_FTS5")) return 12;
+            sqlite3_close(db);
+            puts("PATCHED_SQLITE_FTS5_SHARED_LIBRARY_RUNTIME_PASSED");
+            return 0;
+          }
+          EOF
+          cc "$GITHUB_WORKSPACE/fts5_runtime_smoke.c" -I"$GITHUB_WORKSPACE/sqlite-install/include" -L"$GITHUB_WORKSPACE/sqlite-install/lib" -Wl,-rpath,"$GITHUB_WORKSPACE/sqlite-install/lib" -lsqlite3 -o "$GITHUB_WORKSPACE/fts5_runtime_smoke"
+          "$GITHUB_WORKSPACE/fts5_runtime_smoke"
+          ldd "$GITHUB_WORKSPACE/fts5_runtime_smoke" | tee "$GITHUB_WORKSPACE/sqlite-runtime-linkage.txt"
+          grep -F "$GITHUB_WORKSPACE/sqlite-install/lib/libsqlite3.so" "$GITHUB_WORKSPACE/sqlite-runtime-linkage.txt"
+
+      - name: Run CVE-2026-154739 upstream regression
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./testfixture ext/fts5/test/fts5corruptD.test
+
+      - name: Run CVE-2026-154740 upstream regression cases
+        working-directory: sqlite-source
+        run: |
+          set -euxo pipefail
+          ./testfixture ext/fts5/test/fts5misc.test
+
+      - name: Publish qualification summary
+        if: always()
+        run: |
+          {
+            echo "## Disposable SQLite FTS5 qualification"
+            echo ""
+            echo "- Repository PR #3 was not modified."
+            echo "- No production services, databases, identities, or secrets were accessed."
+            echo "- Source base: SQLite 3.55.0 tag."
+            echo "- Fixes under test: CVE-2026-154739 and CVE-2026-154740 upstream commits."
+            echo "- Test files: fts5corruptD.test and fts5misc.test."
+            echo "- This job tests upstream source regressions and a Wolfi-equivalent configured shared-library build/runtime smoke test. It does not certify an APK package signature, Python sqlite3 module linkage, or full ARANYA runtime."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f sqlite-provenance.txt ]; then cat sqlite-provenance.txt >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload isolated SQLite runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-sqlite-runtime-evidence
+          path: |
+            sqlite-provenance.txt
+            sqlite-runtime-linkage.txt
+            fts5_runtime_smoke
+          if-no-files-found: ignore
+          retention-days: 14
+ \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            retained-apks/sqlite-apk-bundle.tar.gz
+          tar -xzf retained-apks/sqlite-apk-bundle.tar.gz
+          sha256sum -c sqlite-apk-sha256.txt
+          mkdir -p /tmp/aranya-apk-evidence
+          base=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
+          docker pull "$base"
+          docker run --rm -v "$PWD:/work:ro" "$base" sh -ec '
+            mkdir -p /etc/apk/keys
+            cp /work/melange.rsa.pub /etc/apk/keys/melange.rsa.pub
+            for package in /work/packages/x86_64/sqlite*.apk; do apk verify "$package"; done
+          ' | tee /tmp/aranya-apk-evidence/apk-signature-verification.txt
+      - name: Rebuild exact patched API image from this run's signed APKs
+        run: |
+          set -euxo pipefail
+          docker build --pull --no-cache -f infra/qualification/Dockerfile.api-wolfi-sqlite-patched -t aranya-api-patched-sqlite:current-run .
+          docker image inspect --format '{{.Id}}' aranya-api-patched-sqlite:current-run | tee /tmp/aranya-api-image-id.txt
+      - name: Scan exact API image at all severities and generate CycloneDX SBOM
+        shell: bash
+        run: |
+          set -euxo pipefail
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker pull "$scanner"
+          mkdir -p "$RUNNER_TEMP/aranya-current-run-review"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-current-run-review:/out" "$scanner" image --scanners vuln --format json --output /out/vulnerability-report-all-severities.json --exit-code 1 --timeout 10m aranya-api-patched-sqlite:current-run
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/aranya-current-run-review:/out" "$scanner" image --format cyclonedx --output /out/aranya-api-patched-sqlite.cdx.json --timeout 10m aranya-api-patched-sqlite:current-run
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"aranya-current-run-review"
+          report=json.loads((root/"vulnerability-report-all-severities.json").read_text())
+          findings=[]
+          for result in report.get("Results",[]) or []:
+              for vuln in result.get("Vulnerabilities",[]) or []:
+                  findings.append((vuln.get("VulnerabilityID"),vuln.get("Severity"),result.get("Target"),vuln.get("PkgName"),vuln.get("InstalledVersion"),vuln.get("FixedVersion")))
+          print("CURRENT_RUN_API_ALL_SEVERITY_FINDINGS",len(findings))
+          for finding in findings: print(" | ".join(str(x or "") for x in finding))
+          assert not findings, "Current-run patched API image has vulnerability findings"
+          sbom=json.loads((root/"aranya-api-patched-sqlite.cdx.json").read_text())
+          assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
+          print("CURRENT_RUN_API_CYCLONEDX_COMPONENTS",len(sbom["components"]))
+          PY
+      - name: Retain current-run independent artifact review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-sqlite-current-run-independent-review
+          path: |
+            /tmp/aranya-apk-evidence/apk-signature-verification.txt
+            /tmp/aranya-api-image-id.txt
+            ${{ runner.temp }}/aranya-current-run-review/vulnerability-report-all-severities.json
+            ${{ runner.temp }}/aranya-current-run-review/aranya-api-patched-sqlite.cdx.json
+          if-no-files-found: warn
+          retention-days: 30
   aranya-api-runtime:
     name: Run ARANYA API runtime with the patched Wolfi SQLite APK
     needs: wolfi-apk-package
