@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - qualification/sqlite-fts5-cve-2026-12-19
+    paths-ignore:
+      - 'docs/**'
 permissions:
   contents: read
 jobs:
