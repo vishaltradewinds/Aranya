@@ -476,9 +476,44 @@ jobs:
           "$RUNNER_TEMP/aranya-browser/bin/python" frontend/tests/forest_identity_governed_live_browser.py
           test "$(timeout 30 docker wait aranya-forest-identity-browser)" = 0
           docker logs aranya-forest-identity-browser | grep -F '"browser_recording_verified": true'
+      - name: Strict vulnerability scan of exact patched API image
+        if: always()
+        run: |
+          set -euxo pipefail
+          scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+          docker pull "$scanner"
+          docker image inspect --format '{{json .RepoDigests}}' "$scanner" > patched-api-scanner-digests.json
+          docker save aranya-api-patched-sqlite -o "$RUNNER_TEMP/aranya-api-patched-sqlite.tar"
+          docker run --rm --network bridge \
+            -v "$RUNNER_TEMP/aranya-api-patched-sqlite.tar:/image.tar:ro" \
+            -v "$RUNNER_TEMP/aranya-trivy-cache:/root/.cache/trivy" \
+            "$scanner" image --input /image.tar --scanners vuln --severity HIGH,CRITICAL \
+            --format json --exit-code 1 --timeout 5m > patched-api-container-audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          doc=json.loads(Path("patched-api-container-audit.json").read_text())
+          findings=[]
+          for result in doc.get("Results",[]) or []:
+              for vuln in result.get("Vulnerabilities",[]) or []:
+                  findings.append((vuln.get("VulnerabilityID"),vuln.get("Severity"),result.get("Target"),vuln.get("PkgName"),vuln.get("InstalledVersion"),vuln.get("FixedVersion")))
+          print("PATCHED_API_HIGH_CRITICAL_FINDINGS",len(findings))
+          for item in findings: print(*item,sep=" | ")
+          PY
+          rm -f "$RUNNER_TEMP/aranya-api-patched-sqlite.tar"
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml logs --tail 100 db api web
+      - name: Upload patched image security scan evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-api-security-scan
+          path: |
+            patched-api-scanner-digests.json
+            patched-api-container-audit.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Remove disposable lab resources
         if: always()
         run: docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml down -v --remove-orphans
