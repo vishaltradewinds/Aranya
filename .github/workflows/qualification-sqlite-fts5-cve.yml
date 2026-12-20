@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - qualification/sqlite-fts5-cve-2026-12-19
+    paths-ignore:
+      - 'docs/**'
 
 permissions:
   contents: read
@@ -334,7 +336,11 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p /tmp/aranya-apk-evidence
-          cosign verify-blob --bundle retained-apks/sqlite-apk-bundle.sigstore.json --certificate-identity-regexp '^https://github\.com/vishaltradewinds/Aranya/\.github/workflows/qualification-sqlite-fts5-cve\.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19$' --certificate-oidc-issuer https://token.actions.githubusercontent.com retained-apks/sqlite-apk-bundle.tar.gz 2>&1 | tee /tmp/aranya-apk-evidence/keyless-signature-verification.txt
+          cosign verify-blob \
+            --bundle retained-apks/sqlite-apk-bundle.sigstore.json \
+            --certificate-identity 'https://github.com/vishaltradewinds/Aranya/.github/workflows/qualification-sqlite-fts5-cve.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            retained-apks/sqlite-apk-bundle.tar.gz 2>&1 | tee /tmp/aranya-apk-evidence/keyless-signature-verification.txt
           tar -xzf retained-apks/sqlite-apk-bundle.tar.gz
           sha256sum -c sqlite-apk-sha256.txt
           base=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
