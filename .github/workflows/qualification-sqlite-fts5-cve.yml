@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euxo pipefail
           _amalgamation="-DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_SECURE_DELETE -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_USE_URI -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_MAX_VARIABLE_NUMBER=250000 -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_PREUPDATE_HOOK"
-          export CFLAGS="$CFLAGS $_amalgamation"
+          export CFLAGS="${CFLAGS:-} $_amalgamation"
           ./configure --prefix="$GITHUB_WORKSPACE/sqlite-install" --soname=legacy --enable-threadsafe --enable-readline --enable-static --enable-load-extension --enable-fts3
           make -j2
           make install
@@ -127,7 +127,7 @@ jobs:
             echo "- Source base: SQLite 3.55.0 tag."
             echo "- Fixes under test: CVE-2026-154739 and CVE-2026-154740 upstream commits."
             echo "- Test files: fts5corruptD.test and fts5misc.test."
-            echo "- This job tests upstream source regressions and a Wolfi-equivalent configured shared-library build/runtime smoke test. It does not certify an APK package signature, Python `_sqlite3` linkage, or full ARANYA runtime."
+            echo "- This job tests upstream source regressions and a Wolfi-equivalent configured shared-library build/runtime smoke test. It does not certify an APK package signature, Python sqlite3 module linkage, or full ARANYA runtime."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -f sqlite-provenance.txt ]; then cat sqlite-provenance.txt >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Upload isolated SQLite runtime evidence
