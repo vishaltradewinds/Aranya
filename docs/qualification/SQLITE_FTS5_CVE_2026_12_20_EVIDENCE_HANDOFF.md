@@ -111,3 +111,14 @@ These results qualify the isolated patched SQLite/API candidate and the configur
 The native-lab output consistently records `production_authorized: false`. Keep PR #3 draft/open/unmerged and production HOLD. The earlier PR #3 diagnostic failures for artifact-security, package-managed frontend and exact-version Wolfi frontend remain separate unresolved issues; this isolated candidate pass does not override them. Existing Render public access/autodeploy governance findings remain untouched.
 
 No merge, deployment, production data or secret change, identity activation, field operation, procurement, statutory approval or TRL advancement is authorized by these qualification results.
+
+
+## Candidate-pair reconciliation update — 20 December 2026
+
+PR #3's older diagnostic run [50469228748](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228748) has four distinct outcomes: Debian artifact-security diagnostic failed with HIGH findings including the SQLite CVEs; package-managed frontend failed with 53 findings across 17 CVE IDs; Wolfi Node 22 and Node 24 failed exact package-version resolution; the separate Wolfi API job passed. These diagnostic rows are not the same images as the successful patched SQLite API + Distroless frontend candidate.
+
+The isolated native-lab workflow now adds a machine-readable paired candidate manifest that binds source commit, exact API/frontend image IDs, non-root users, Distroless base digest, scan archive receipts, scan-report hashes and SBOM hashes. It asserts empty HIGH/CRITICAL findings and explicitly records that production, release, deployment, field activation, statutory acceptance and dual-control authority are not granted. Manifest and supporting evidence are retained as `aranya-qualified-paired-candidate-manifest`.
+
+Implementation commit: `249cef97dc68da9198660d5f3a186270e69fb7dd`. Fresh workflow run: [50622291753](https://github.com/vishaltradewinds/Aranya/actions/runs/50622291753). **Pending:** the new run must complete successfully before the manifest is accepted. Prior successful pair evidence remains run [50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888), but it predates the aggregate manifest.
+
+This workflow remains isolated to the qualification branch and is not yet a required check in PR #3. No PR #3 changes, merge, deployment, production changes or field activation are authorized.
