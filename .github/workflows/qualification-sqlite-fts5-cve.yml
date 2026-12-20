@@ -88,6 +88,89 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  aranya-api-runtime:
+    name: Run ARANYA API runtime with the patched Wolfi SQLite APK
+    needs: wolfi-apk-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out isolated qualification branch
+        uses: actions/checkout@v4
+        with:
+          ref: qualification/sqlite-fts5-cve-2026-12-19
+
+      - name: Download the signed SQLite package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aranya-patched-wolfi-sqlite-apks
+          path: .
+
+      - name: Verify package artifact and build the actual ARANYA API image
+        run: |
+          set -euxo pipefail
+          test -s melange.rsa.pub
+          test -s packages/x86_64/sqlite-libs-3.55.0-r1.apk
+          docker build --pull --no-cache -f infra/qualification/Dockerfile.api-wolfi-sqlite-patched -t aranya-api-patched-sqlite .
+
+      - name: Start disposable PostgreSQL and migrate with the patched API image
+        env:
+          ARANYA_LAB_DB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euxo pipefail
+          db_password="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$db_password"
+          echo "::add-mask::$jwt_secret"
+          echo "ARANYA_DB_PASSWORD=$db_password" >> "$GITHUB_ENV"
+          echo "ARANYA_JWT_SECRET_VALUE=$jwt_secret" >> "$GITHUB_ENV"
+          docker network create aranya-patched-runtime
+          docker run -d --name aranya-patched-db --network aranya-patched-runtime --network-alias db \
+            -e POSTGRES_DB=aranya_lab -e POSTGRES_USER=aranya_lab -e POSTGRES_PASSWORD="$db_password" \
+            postgis/postgis:16-3.5
+          for attempt in $(seq 1 40); do
+            if docker exec aranya-patched-db pg_isready -U aranya_lab -d aranya_lab; then break; fi
+            sleep 3
+          done
+          docker exec aranya-patched-db pg_isready -U aranya_lab -d aranya_lab
+          docker run --rm --network aranya-patched-runtime --user 10001:10001 \
+            -e ARANYA_ENV=test -e ARANYA_APPLICATION_DOMAIN=combined_lab \
+            -e ARANYA_INTEGRATED_LAB=true -e ARANYA_SIMULATION=true \
+            -e ARANYA_ALLOW_CREATE_ALL=false \
+            -e DATABASE_URL="postgresql+psycopg://aranya_lab:$db_password@db:5432/aranya_lab" \
+            -e ARANYA_JWT_SECRET="$jwt_secret" \
+            aranya-api-patched-sqlite alembic upgrade head
+          echo "ARANYA_PATCHED_WOLFI_API_MIGRATION_PASSED" | tee aranya-patched-runtime-evidence.txt
+
+      - name: Start and probe the non-root ARANYA API runtime
+        run: |
+          set -euxo pipefail
+          docker run -d --name aranya-patched-api --network aranya-patched-runtime \
+            -p 127.0.0.1:8000:8000 --user 10001:10001 \
+            -e ARANYA_ENV=test -e ARANYA_APPLICATION_DOMAIN=combined_lab \
+            -e ARANYA_INTEGRATED_LAB=true -e ARANYA_SIMULATION=true \
+            -e ARANYA_ALLOW_CREATE_ALL=false \
+            -e DATABASE_URL="postgresql+psycopg://aranya_lab:$ARANYA_DB_PASSWORD@db:5432/aranya_lab" \
+            -e ARANYA_JWT_SECRET="$ARANYA_JWT_SECRET_VALUE" \
+            -e ARANYA_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
+            aranya-api-patched-sqlite
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8000/health/ready; then break; fi
+            sleep 3
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready | tee -a aranya-patched-runtime-evidence.txt
+          docker exec aranya-patched-api python -c 'import os,sqlite3; assert os.getuid()==10001; assert sqlite3.sqlite_version=="3.55.0"; c=sqlite3.connect(":memory:"); c.execute("CREATE VIRTUAL TABLE docs USING fts5(body)"); c.execute("INSERT INTO docs VALUES (\x27aranya forest evidence\x27)"); assert c.execute("SELECT count(*) FROM docs WHERE docs MATCH \x27forest\x27").fetchone()[0]==1; print("ARANYA_API_NONROOT_PATCHED_SQLITE_FTS5_RUNTIME_PASSED",sqlite3.sqlite_version)'
+          docker exec aranya-patched-api sh -c 'readelf -d /opt/aranya/lib/python3.11/site-packages/_sqlite3*.so 2>/dev/null || find /opt/aranya -name "_sqlite3*.so" -exec readelf -d {} \;' | tee -a aranya-patched-runtime-evidence.txt
+          echo "ARANYA_PATCHED_WOLFI_API_HEALTH_AND_SQLITE_RUNTIME_PASSED" | tee -a aranya-patched-runtime-evidence.txt
+
+      - name: Upload ARANYA patched runtime acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-wolfi-api-runtime-evidence
+          path: aranya-patched-runtime-evidence.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   sqlite-fts5-regressions:
     name: Build patched SQLite and run upstream FTS5 regressions
     runs-on: ubuntu-24.04
