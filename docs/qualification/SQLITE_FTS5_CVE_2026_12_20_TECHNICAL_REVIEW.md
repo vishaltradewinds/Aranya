@@ -58,3 +58,23 @@ The GitHub connector exposed artifact metadata and job logs, but did not provide
 ## Review recommendation
 
 Accept the qualification as **successful isolated technical evidence for the SQLite 3.55.0 FTS5 patch candidate**, subject to a separate reviewer obtaining and inspecting the retained APK, signature/public-key material, SHA-256 manifest, scan JSON and SBOM. Do not treat this as clearance of the wider PR security gate. Keep PR #3 draft and production HOLD. Any incorporation into PR #3 requires explicit authorization and fresh PR-scoped CI.
+
+
+## Supplemental artifact-level review (20 December 2026)
+
+The two retained artifacts from run 50605229689 were subsequently downloaded and inspected locally in a read-only review:
+
+- APK bundle: artifact 17357811228, 4,413,xxx bytes (ZIP; see exact GitHub artifact metadata for authoritative size).
+- Scanner report bundle: artifact 17357547874, 23,xxx bytes (ZIP).
+
+### Independently reproduced checks
+
+- Recomputed SHA-256 for all four APK files and ran `sha256sum -c sqlite-apk-sha256.txt`: **all four matched** the archived manifest.
+- APK archive structure contains a `.SIGN.RSA256.melange.rsa.pub` signature entry in each of the four packages. The corresponding 4096-bit RSA public key is present as `melange.rsa.pub`.
+- The CI workflow log records `apk verify` success for each APK. This local review did not have the apk-tools verifier available, so it inspected signature-entry presence and key material but did **not** independently perform the cryptographic APK signature verification. Treat the CI verification as recorded evidence, not an independently reproduced signature check.
+- Parsed the archived Trivy JSON (Trivy 0.69.3) for the exact image digest `sha256:eda3d4a2da6ab67e4d59c23d611fd9645214233c0b821fd87f5949b3137a9bf2`. Both OS-package and Python-package result sections contain zero vulnerability entries. Thus the downloaded JSON supports **zero reported findings across all severities in this scan**, a stronger and more precise statement than only zero HIGH/CRITICAL. It remains limited to this image, scanner version, database state, and scan configuration.
+- The scanner bundle contains the Trivy JSON and scanner digest record; it does **not** contain an SBOM document. SBOM verification therefore remains outstanding.
+
+### Updated custody conclusion
+
+Binary artifact retrieval, archive extraction, APK hash-manifest reproduction, signed-entry/key presence inspection, and Trivy JSON parsing are now independently completed. Independent cryptographic signature verification, SBOM review, and durable external custody are still outstanding. This supplemental review does not alter PR #3 or release holds.
