@@ -47,7 +47,7 @@ jobs:
             cgr.dev/chainguard/wolfi-base:latest \
             sh -ec '
               mkdir -p /etc/apk/keys
-              cp /work/melange.rsa.pub /etc/apk/keys/aranya-qualification.rsa.pub
+              cp /work/melange.rsa.pub /etc/apk/keys/melange.rsa.pub
               for package in /work/packages/x86_64/sqlite*.apk; do
                 apk verify "$package"
               done
