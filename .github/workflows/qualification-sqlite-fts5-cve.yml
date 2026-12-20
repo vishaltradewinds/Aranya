@@ -78,7 +78,7 @@ jobs:
             '
           echo "SIGNED_WOLFI_SQLITE_APK_AND_PYTHON_LINKAGE_VERIFICATION_PASSED"
 
-      - name: Create keyless Sigstore signature for the exact SQLite package bundle
+      - name: Install pinned Cosign signer
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign exact APK bundle with GitHub Actions OIDC identity
         run: |
