@@ -74,3 +74,24 @@ The evidence ZIP was downloaded and parsed independently after CI completion. Th
 ## Review recommendation
 
 Accept this as **successful isolated technical qualification evidence for the SQLite 3.55.0 FTS5 patch candidate**, including reproducible package hashes, cryptographic APK signature verification, a full-severity scan with zero reported findings for the exact rebuilt image, and a validated 81-component CycloneDX SBOM. Do not interpret it as clearance of the wider PR security gate or as release approval. Keep PR #3 draft and production HOLD. Incorporation into PR #3 requires explicit authorization and fresh PR-scoped CI.
+
+
+## Wider security-gate workflow audit — 20 Dec 2026
+
+The current PR #3 workflow source and the completed run on its exact head were re-inspected after the SQLite artifact qualification.
+
+- PR #3 head inspected: `baa30c6941df1e8fc803b4e26bb48d1858b82370`.
+- Artifact dependency workflow run: [50469228748](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228748). Its workflow run reports success, but its job-level results show **artifact-security failed**, **package-managed-web-qualification failed**, and both exact-version Wolfi Node 22/24 matrix jobs failed. The Wolfi API qualification job passed. The native-lab workflow run [50469228714](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228714) passed.
+- Source inspection of `.github/workflows/artifact-security.yml` confirms `continue-on-error: true` on the `artifact-security`, `package-managed-web-qualification`, and `wolfi-web-qualification` jobs. Therefore, the workflow-level green conclusion is **not evidence that those diagnostic security jobs passed**. The failed job conclusions remain material and must be read individually.
+- The artifact-security job's strict Debian API/web image scan is configured for HIGH/CRITICAL findings with exit code 1. Its reduced backend candidate is separately scanned with the same severity threshold. The job also retains exact Python/npm dependency inventory, OS package inventory, SBOM and reconciliation steps. This audit found no threshold relaxation in the inspected workflow.
+- The package-managed frontend diagnostic requires exact Debian Trixie versions for `libc6`, `libc-bin` and `libssl3t64`, checks the npm lock and installed `node_modules` content parity, then runs a strict HIGH/CRITICAL scan. Its failed job must not be treated as a qualified runtime.
+- The Wolfi frontend matrix requires exact signed package versions `nodejs-22=22.23.5-r0` and `nodejs-24=24.24.0-r0`; its failed build steps remain package-availability/build failures, not successful substitutes. Do not fall back to the previously rejected older Node 22 package or change Node pins.
+- **Governance finding:** the present workflow is structured as a diagnostic matrix whose security jobs are non-blocking at the workflow status level. A green overall Actions run can coexist with failed security qualification jobs. Before any future release gate is relied upon, its required-check policy must explicitly distinguish diagnostic jobs from the selected release candidate and require the exact selected candidate's strict scan and paired runtime acceptance. This review records the gap; it does not change branch protection, workflow policy, or PR #3.
+
+### Immediate next technical gate
+
+1. Retrieve and inspect the retained failed scan artifacts for the exact PR #3 head; reconcile each finding to package name, installed version, fixed version, Debian/Wolfi package source, and whether the package is in the final runtime image.
+2. Continue the minimal-image candidate work only on the isolated qualification branch, preserving exact Node 22.23.5 and npm lock parity for the frontend and the qualified Python 3.11 application dependency set for the API.
+3. Require strict exact-image scans and exact-image API/frontend paired tests before recommending any candidate. Do not use a successful native lab or the isolated SQLite result as a substitute for the wider security gate.
+
+No PR #3 files, workflow thresholds, required-check settings, production resources, or runtime pins were changed by this audit. PR #3 remains draft/open/unmerged and production remains HOLD.
