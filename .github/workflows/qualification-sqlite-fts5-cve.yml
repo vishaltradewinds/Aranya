@@ -333,10 +333,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cosign verify-blob --bundle retained-apks/sqlite-apk-bundle.sigstore.json --certificate-identity-regexp '^https://github\.com/vishaltradewinds/Aranya/\.github/workflows/qualification-sqlite-fts5-cve\.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19$' --certificate-oidc-issuer https://token.actions.githubusercontent.com retained-apks/sqlite-apk-bundle.tar.gz
+          mkdir -p /tmp/aranya-apk-evidence
+          cosign verify-blob --bundle retained-apks/sqlite-apk-bundle.sigstore.json --certificate-identity-regexp '^https://github\.com/vishaltradewinds/Aranya/\.github/workflows/qualification-sqlite-fts5-cve\.yml@refs/heads/qualification/sqlite-fts5-cve-2026-12-19$' --certificate-oidc-issuer https://token.actions.githubusercontent.com retained-apks/sqlite-apk-bundle.tar.gz 2>&1 | tee /tmp/aranya-apk-evidence/keyless-signature-verification.txt
           tar -xzf retained-apks/sqlite-apk-bundle.tar.gz
           sha256sum -c sqlite-apk-sha256.txt
-          mkdir -p /tmp/aranya-apk-evidence
           base=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
           docker pull "$base"
           docker run --rm -v "$PWD:/work:ro" "$base" sh -ec 'mkdir -p /etc/apk/keys; cp /work/melange.rsa.pub /etc/apk/keys/melange.rsa.pub; for package in /work/packages/x86_64/sqlite*.apk; do apk verify "$package"; done' | tee /tmp/aranya-apk-evidence/apk-signature-verification.txt
@@ -377,6 +377,9 @@ jobs:
           name: aranya-sqlite-current-run-independent-review
           path: |
             /tmp/aranya-apk-evidence/apk-signature-verification.txt
+            /tmp/aranya-apk-evidence/keyless-signature-verification.txt
+            retained-apks/sqlite-apk-bundle.tar.gz
+            retained-apks/sqlite-apk-bundle.sigstore.json
             /tmp/aranya-api-image-id.txt
             ${{ runner.temp }}/aranya-current-run-review/vulnerability-report-all-severities.json
             ${{ runner.temp }}/aranya-current-run-review/aranya-api-patched-sqlite.cdx.json
