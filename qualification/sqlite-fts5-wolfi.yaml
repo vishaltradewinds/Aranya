@@ -1,0 +1,129 @@
+package:
+  name: sqlite
+  version: "3.55.0"
+  epoch: 1
+  description: "C library which implements an SQL database engine with upstream FTS5 security fixes"
+  copyright:
+    - license: blessing
+  resources:
+    cpu: "2"
+    memory: 4Gi
+  test-resources:
+    cpu: "1"
+    memory: 2Gi
+
+environment:
+  contents:
+    packages:
+      - build-base
+      - busybox
+      - ca-certificates-bundle
+      - glibc-2.44-dev
+      - readline-dev
+      - tcl-dev
+  environment:
+    TCL_LIBRARY: /usr/library
+
+pipeline:
+  - uses: git-checkout
+    with:
+      repository: https://github.com/sqlite/sqlite.git
+      tag: version-3.55.0
+      expected-commit: 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473
+
+  - name: Apply upstream FTS5 CVE fixes to the pinned SQLite release
+    runs: |
+      set -eux
+      git config user.name "ARANYA Qualification Bot"
+      git config user.email "aranya-qualification@users.noreply.github.com"
+      apply_fix() {
+        if ! git cherry-pick "$1"; then
+          git checkout --ours -- manifest manifest.uuid
+          git add manifest manifest.uuid
+          GIT_EDITOR=true git cherry-pick --continue
+        fi
+      }
+      apply_fix 2f98790dd224128726c92a5771334d50fbab5f3a
+      apply_fix 2e21a28e8d6f579abceae3e995797a866e83356e
+      {
+        echo "SQLite base: 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+        echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
+        echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
+        echo "Patched source: $(git rev-parse HEAD)"
+      } | tee "$MELANGE_OUT_DIR/sqlite-patched-source-provenance.txt"
+
+  - name: Configure and build Wolfi SQLite with FTS5
+    runs: |
+      set -eux
+      _amalgamation="-DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_SECURE_DELETE -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_GEOPOLY -DSQLITE_USE_URI -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_MAX_VARIABLE_NUMBER=250000 -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_PREUPDATE_HOOK"
+      export CFLAGS="$CFLAGS $_amalgamation"
+      ./configure --host=${{host.triplet.gnu}} --prefix=/usr --soname=legacy --enable-threadsafe --enable-readline --enable-static --enable-load-extension --enable-fts3
+      make "-j$(nproc)" V=1
+      make tclextension-install
+
+  - uses: autoconf/make-install
+  - uses: strip
+
+subpackages:
+  - name: sqlite-dev
+    description: "sqlite headers"
+    pipeline:
+      - uses: split/dev
+    dependencies:
+      runtime:
+        - sqlite
+    test:
+      pipeline:
+        - uses: test/pkgconf
+        - uses: test/tw/ldd-check
+
+  - name: sqlite-doc
+    description: "sqlite documentation"
+    pipeline:
+      - uses: split/manpages
+    test:
+      pipeline:
+        - uses: test/docs
+
+  - name: sqlite-libs
+    description: "patched SQLite shared library"
+    pipeline:
+      - runs: |
+          mkdir -p "${{targets.subpkgdir}}"/usr
+          mv "${{targets.destdir}}"/usr/lib "${{targets.subpkgdir}}"/usr/
+    test:
+      environment:
+        contents:
+          packages:
+            - python-3.11
+            - binutils
+      pipeline:
+        - name: Python sqlite3 uses the patched packaged library
+          runs: |
+            set -eux
+            python3 - <<'PY'
+            import sqlite3
+            import _sqlite3
+            assert sqlite3.sqlite_version_info == (3, 55, 0), sqlite3.sqlite_version
+            con = sqlite3.connect(":memory:")
+            con.execute("CREATE VIRTUAL TABLE docs USING fts5(body)")
+            con.execute("INSERT INTO docs(body) VALUES ('aranya forest evidence')")
+            assert con.execute("SELECT count(*) FROM docs WHERE docs MATCH 'forest'").fetchone()[0] == 1
+            print("PYTHON_SQLITE3_PATCHED_FTS5_RUNTIME_PASSED", sqlite3.sqlite_version)
+            print("_sqlite3_extension", _sqlite3.__file__)
+            PY
+            extension="$(python3 -c 'import _sqlite3; print(_sqlite3.__file__)')"
+            ldd "$extension" | tee /tmp/python-sqlite-linkage.txt
+            grep -E 'libsqlite3\.so\.0 => /usr/lib/libsqlite3\.so\.0' /tmp/python-sqlite-linkage.txt
+            sqlite3 --version
+
+update:
+  enabled: false
+
+test:
+  pipeline:
+    - uses: test/tw/ldd-check
+    - name: sqlite CLI and FTS5
+      runs: |
+        sqlite3 --version
+        sqlite3 :memory: "CREATE VIRTUAL TABLE docs USING fts5(body); INSERT INTO docs VALUES('aranya forest'); SELECT count(*) FROM docs WHERE docs MATCH 'forest';"
