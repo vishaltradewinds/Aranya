@@ -113,8 +113,6 @@ jobs:
           docker build --pull --no-cache -f infra/qualification/Dockerfile.api-wolfi-sqlite-patched -t aranya-api-patched-sqlite .
 
       - name: Start disposable PostgreSQL and migrate with the patched API image
-        env:
-          ARANYA_LAB_DB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euxo pipefail
           db_password="$(openssl rand -hex 24)"
