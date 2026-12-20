@@ -34,24 +34,14 @@ pipeline:
   - name: Apply upstream FTS5 CVE fixes to the pinned SQLite release
     runs: |
       set -eux
-      git config user.name "ARANYA Qualification Bot"
-      git config user.email "aranya-qualification@users.noreply.github.com"
-      apply_fix() {
-        if ! git cherry-pick "$1"; then
-          git checkout --ours -- manifest manifest.uuid
-          git add manifest manifest.uuid
-          GIT_EDITOR=true git cherry-pick --continue
-        fi
-      }
-      apply_fix 2f98790dd224128726c92a5771334d50fbab5f3a
-      apply_fix 2e21a28e8d6f579abceae3e995797a866e83356e
-      {
-        echo "SQLite base: 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
-        echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
-        echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
-        echo "Patched source: $(git rev-parse HEAD)"
-      echo "Patched source: $(git rev-parse HEAD)"
-
+      git fetch --no-tags origin 2f98790dd224128726c92a5771334d50fbab5f3a
+      git diff FETCH_HEAD^ FETCH_HEAD -- ext/fts5 | git apply
+      git fetch --no-tags origin 2e21a28e8d6f579abceae3e995797a866e83356e
+      git diff FETCH_HEAD^ FETCH_HEAD -- ext/fts5 | git apply
+      echo "SQLite base: 65ceee7c97b1ec3db2c2e76a78f3c254abc1d473"
+      echo "CVE-2026-154739 fix: 2f98790dd224128726c92a5771334d50fbab5f3a"
+      echo "CVE-2026-154740 fix: 2e21a28e8d6f579abceae3e995797a866e83356e"
+      git diff --stat
   - name: Configure and build Wolfi SQLite with FTS5
     runs: |
       set -eux
