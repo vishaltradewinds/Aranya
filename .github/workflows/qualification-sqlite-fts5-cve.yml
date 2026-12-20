@@ -68,8 +68,10 @@ jobs:
                 python-3.11 binutils
               python3 /work/python-sqlite-smoke.py
               extension="$(python3 -c "import _sqlite3; print(_sqlite3.__file__)")"
-              ldd "$extension" | tee /work/python-sqlite-linkage.txt
-              grep -E "libsqlite3\\.so\\.0 => /usr/lib/libsqlite3\\.so\\.0" /work/python-sqlite-linkage.txt
+              readelf -d "$extension" | tee /work/python-sqlite-linkage.txt
+              grep -F "libsqlite3.so.0" /work/python-sqlite-linkage.txt
+              LD_DEBUG=libs python3 /work/python-sqlite-smoke.py 2>&1 | tee /work/python-sqlite-loader.txt
+              grep -F "calling init: /usr/lib/libsqlite3.so.0" /work/python-sqlite-loader.txt
             '
           echo "SIGNED_WOLFI_SQLITE_APK_AND_PYTHON_LINKAGE_VERIFICATION_PASSED"
 
