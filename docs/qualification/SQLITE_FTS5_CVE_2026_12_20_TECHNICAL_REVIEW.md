@@ -113,3 +113,36 @@ The isolated qualification branch now composes the two independently engineered 
 ### Distroless runtime hardening before final paired acceptance
 
 The initial paired-runtime implementation was tightened before treating the image as a candidate: it now uses the Node executable supplied by the signed immutable Distroless base rather than copying a separate Debian Node binary into that base. The final stage copies only Next.js standalone output, static assets and public assets; it excludes the build-stage toolchain and uses the standalone `server.js` entrypoint. The qualification workflow checks the runtime reports Node `v22.23.5`, verifies the standalone server and Next.js runtime are present, and checks that npm/npx are absent before scanning the exact image. This is an engineering refinement; the paired qualification remains pending until the complete workflow succeeds.
+
+## Incremental evidence audit — 20 December 2026
+
+The isolated qualification branch was advanced to code/workflow head `d6cd86c064a3da114bcec047c70cb681e85095b4`; this documentation update is evidence-only.
+
+### New source-level result
+
+Workflow [50619655990](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655990) completed its dedicated upstream SQLite regression job successfully:
+- CVE-2026-154739: `fts5corruptD.test`, 4/4, zero errors.
+- CVE-2026-154740: `fts5misc.test`, 300/300, zero errors.
+- Patched shared-library FTS5 runtime smoke: passed.
+- Pinned SQLite base: `65ceee7c97b1ec3db2c2e76a78f3c254abc1d473`.
+- Applied upstream fix commits: `2f98790dd224128726c92a5771334d50fbab5f3a` and `2e21a28e8d6f579abceae3e995797a866e83356e`.
+- Patched source tree: `9d5cf8d1fe039e9c4b00135da328d9f5b22bb9e1`.
+- Retained test artifact: [17363945480](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655990/artifacts/17363945480).
+
+### Requalification provenance correction
+
+The successful standalone review run [50619655974](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655974) verified APK hashes and APK signatures, rebuilt the API image, found zero vulnerability entries across the scanned OS/Python results, and emitted an 81-component CycloneDX SBOM. However, inspection of its workflow source and logs established that it downloaded a hard-coded artifact from historical run `50605229689`. It therefore proves integrity and scan results for that older retained artifact, **not** current-run keyless OIDC provenance. The evidence artifact is [17363805843](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655974/artifacts/17363805843).
+
+To close that distinction, the main FTS5 workflow now verifies the current run's signed APK bundle using Cosign with an exact GitHub workflow certificate identity and the GitHub Actions OIDC issuer. The separate review workflow is manual-only and requires a selected source run; it verifies the same exact OIDC identity before rebuilding/scanning. The earlier regex-based identity check was replaced with exact identity matching to avoid ambiguous backslash handling. These corrected workflows still require a successful fresh run before current-run keyless provenance can be marked PASS.
+
+### Current paired native lab
+
+The native-lab APK builder on [50619655988](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655988) passed package generation, APK signature verification and Python 3.11 linkage to patched SQLite 3.55.0. Its full native-lab job was still running at the checkpoint. The all-severity API image scan in run 50619655974 is a separate, older-artifact result and does not replace the native-lab workflow's configured HIGH/CRITICAL paired-image scan.
+
+### CI hygiene
+
+The stale push-triggered artifact-review workflow with a fixed historical run ID was converted to `workflow_dispatch` with required `source_run_id` input. The two expensive qualification workflows now ignore documentation-only changes. The documentation commit will therefore not itself start another qualification run.
+
+### Unchanged blockers
+
+PR #3 remains draft/open/unmerged at `baa30c6941df1e8fc803b4e26bb48d1858b82370`. The broader PR #3 artifact-security, package-managed frontend, and exact-version Wolfi frontend jobs remain failed in run [50469228748](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228748), despite the overall workflow conclusion being success because these are diagnostic/non-blocking jobs. Dual-control remains `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`. Render's existing public access and auto-deploy settings remain unchanged and require governance approval. No merge, deployment, production change, field activation, statutory acceptance or TRL advancement is authorized.
