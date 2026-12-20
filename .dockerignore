@@ -18,3 +18,9 @@
 **/.env*
 **/*.pem
 **/*.key
+
+# Explicitly include the temporary, signed SQLite APK inputs for isolated qualification only.
+!melange.rsa.pub
+!packages/
+!packages/x86_64/
+!packages/x86_64/sqlite-libs-3.55.0-r1.apk
