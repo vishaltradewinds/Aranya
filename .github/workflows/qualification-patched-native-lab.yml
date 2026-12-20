@@ -7,7 +7,70 @@ on:
 permissions:
   contents: read
 jobs:
+  wolfi-apk-package:
+    name: Build and verify patched Wolfi SQLite APKs for native lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out isolated qualification branch
+        uses: actions/checkout@v4
+        with:
+          ref: qualification/sqlite-fts5-cve-2026-12-19
+      - name: Build signed Wolfi SQLite APKs with Python linkage acceptance
+        uses: chainguard-dev/actions/melange-build@6c11b2df20bd863e112f1e122e2b2e07248e8464
+        with:
+          config: qualification/sqlite-fts5-wolfi.yaml
+          archs: x86_64
+          sign-with-temporary-key: true
+          repository-append: https://packages.wolfi.dev/os
+          keyring-append: https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+          namespace: wolfi
+          version: latest-release
+      - name: Verify generated APK signatures and package inventory
+        run: |
+          set -euxo pipefail
+          test -s melange.rsa.pub
+          find packages/x86_64 -maxdepth 1 -type f -name 'sqlite*.apk' -print | sort | tee sqlite-apk-inventory.txt
+          test "$(find packages/x86_64 -maxdepth 1 -type f -name 'sqlite*.apk' | wc -l)" -ge 3
+          sha256sum packages/x86_64/sqlite*.apk | tee sqlite-apk-sha256.txt
+          cat > python-sqlite-smoke.py <<'PY'
+          import sqlite3
+          import _sqlite3
+          assert sqlite3.sqlite_version == "3.55.0", sqlite3.sqlite_version
+          db = sqlite3.connect(":memory:")
+          db.execute("CREATE VIRTUAL TABLE docs USING fts5(body)")
+          db.execute("INSERT INTO docs(body) VALUES ('aranya forest evidence')")
+          assert db.execute("SELECT count(*) FROM docs WHERE docs MATCH 'forest'").fetchone()[0] == 1
+          print("PYTHON_SQLITE3_PACKAGED_APK_FTS5_PASSED", sqlite3.sqlite_version)
+          print("PYTHON_SQLITE_EXTENSION", _sqlite3.__file__)
+          PY
+          docker run --rm -v "$PWD:/work" -w /work cgr.dev/chainguard/wolfi-base:latest sh -ec '
+            mkdir -p /etc/apk/keys
+            cp /work/melange.rsa.pub /etc/apk/keys/melange.rsa.pub
+            for package in /work/packages/x86_64/sqlite*.apk; do apk verify "$package"; done
+            apk add --no-cache --repository https://packages.wolfi.dev/os /work/packages/x86_64/sqlite-3.55.0-r1.apk /work/packages/x86_64/sqlite-libs-3.55.0-r1.apk python-3.11 binutils
+            python3 /work/python-sqlite-smoke.py
+            extension="$(python3 -c "import _sqlite3; print(_sqlite3.__file__)")"
+            readelf -d "$extension" | tee /work/python-sqlite-linkage.txt
+            grep -F "libsqlite3.so.0" /work/python-sqlite-linkage.txt
+            LD_DEBUG=libs python3 /work/python-sqlite-smoke.py 2>&1 | tee /work/python-sqlite-loader.txt
+            grep -F "calling init: /usr/lib/libsqlite3.so.0" /work/python-sqlite-loader.txt
+          '
+      - name: Upload signed SQLite APKs and verification evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-patched-wolfi-sqlite-apks
+          path: |
+            packages/x86_64/sqlite*.apk
+            melange.rsa.pub
+            sqlite-apk-inventory.txt
+            sqlite-apk-sha256.txt
+            qualification/sqlite-fts5-wolfi.yaml
+          if-no-files-found: error
+          retention-days: 14
+
   native-lab:
+    needs: wolfi-apk-package
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
