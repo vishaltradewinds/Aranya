@@ -1,9 +1,11 @@
 name: ARANYA SQLite artifact signature and SBOM requalification
 on:
-  push:
-    branches:
-      - qualification/sqlite-fts5-cve-2026-12-19
   workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: GitHub Actions run ID that produced the SQLite APK artifact to requalify
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -21,7 +23,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: 50605229689
+          run-id: ${{ inputs.source_run_id }}
           name: aranya-patched-wolfi-sqlite-apks
           path: retained-apks
       - name: Verify APK signatures and hashes
