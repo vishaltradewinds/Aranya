@@ -42,6 +42,17 @@ jobs:
           find packages/x86_64 -maxdepth 1 -type f -name 'sqlite*.apk' -print | sort | tee sqlite-apk-inventory.txt
           test "$(find packages/x86_64 -maxdepth 1 -type f -name 'sqlite*.apk' | wc -l)" -ge 3
           sha256sum packages/x86_64/sqlite*.apk | tee sqlite-apk-sha256.txt
+          cat > python-sqlite-smoke.py <<'PY'
+          import sqlite3
+          import _sqlite3
+          assert sqlite3.sqlite_version == "3.55.0", sqlite3.sqlite_version
+          db = sqlite3.connect(":memory:")
+          db.execute("CREATE VIRTUAL TABLE docs USING fts5(body)")
+          db.execute("INSERT INTO docs(body) VALUES ('aranya forest evidence')")
+          assert db.execute("SELECT count(*) FROM docs WHERE docs MATCH 'forest'").fetchone()[0] == 1
+          print("PYTHON_SQLITE3_PACKAGED_APK_FTS5_PASSED", sqlite3.sqlite_version)
+          print("PYTHON_SQLITE_EXTENSION", _sqlite3.__file__)
+          PY
           docker run --rm \
             -v "$PWD:/work" -w /work \
             cgr.dev/chainguard/wolfi-base:latest \
@@ -55,20 +66,10 @@ jobs:
                 /work/packages/x86_64/sqlite-3.55.0-r1.apk \
                 /work/packages/x86_64/sqlite-libs-3.55.0-r1.apk \
                 python-3.11 binutils
-              python3 - <<'PY'
-              import sqlite3
-              import _sqlite3
-              assert sqlite3.sqlite_version == "3.55.0", sqlite3.sqlite_version
-              db = sqlite3.connect(":memory:")
-              db.execute("CREATE VIRTUAL TABLE docs USING fts5(body)")
-              db.execute("INSERT INTO docs(body) VALUES ('aranya forest evidence')")
-              assert db.execute("SELECT count(*) FROM docs WHERE docs MATCH 'forest'").fetchone()[0] == 1
-              print("PYTHON_SQLITE3_PACKAGED_APK_FTS5_PASSED", sqlite3.sqlite_version)
-              print("PYTHON_SQLITE_EXTENSION", _sqlite3.__file__)
-              PY
-              extension="$(python3 -c 'import _sqlite3; print(_sqlite3.__file__)')"
-              ldd "$extension" | tee /tmp/python-sqlite-linkage.txt
-              grep -E 'libsqlite3\\.so\\.0 => /usr/lib/libsqlite3\\.so\\.0' /tmp/python-sqlite-linkage.txt
+              python3 /work/python-sqlite-smoke.py
+              extension="$(python3 -c "import _sqlite3; print(_sqlite3.__file__)")"
+              ldd "$extension" | tee /work/python-sqlite-linkage.txt
+              grep -E "libsqlite3\\.so\\.0 => /usr/lib/libsqlite3\\.so\\.0" /work/python-sqlite-linkage.txt
             '
           echo "SIGNED_WOLFI_SQLITE_APK_AND_PYTHON_LINKAGE_VERIFICATION_PASSED"
 
