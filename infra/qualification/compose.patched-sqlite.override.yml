@@ -1,0 +1,11 @@
+services:
+  migrate:
+    image: aranya-api-patched-sqlite
+    build:
+      context: .
+      dockerfile: infra/qualification/Dockerfile.api-wolfi-sqlite-patched
+  api:
+    image: aranya-api-patched-sqlite
+    build:
+      context: .
+      dockerfile: infra/qualification/Dockerfile.api-wolfi-sqlite-patched
