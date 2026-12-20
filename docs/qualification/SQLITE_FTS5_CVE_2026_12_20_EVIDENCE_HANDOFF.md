@@ -4,7 +4,7 @@
 **Recorded:** 20 December 2026  
 **Repository:** `vishaltradewinds/Aranya`  
 **Evidence branch:** `qualification/sqlite-fts5-cve-2026-12-19`  
-**Evidence branch head at handoff:** `05762391c301941694b97c029ac6ddd38a4522b9`  
+**Evidence branch head at handoff:** `d6cd86c064a3da114bcec047c70cb681e85095b4`  
 **Related review target:** PR [#3](https://github.com/vishaltradewinds/Aranya/pull/3), draft/open/unmerged  
 **Release status:** NOT AUTHORIZED — production HOLD
 
@@ -65,3 +65,26 @@ Review this isolated SQLite/FTS5 remediation evidence as a candidate technical r
 ---
 
 **Prepared from recorded GitHub Actions qualification runs.** This document is an evidence index and scope statement, not an approval, attestation of field conditions, or release authorization.
+
+## Incremental requalification checkpoint — 20 December 2026
+
+**Code/workflow head under requalification:** `d6cd86c064a3da114bcec047c70cb681e85095b4` (the documentation-only commit that adds this checkpoint does not change that tested code head).  
+**PR #3:** still open, draft and unmerged; head `baa30c6941df1e8fc803b4e26bb48d1858b82370`.  
+**Production:** HOLD; no production service, database, secrets, identity or deployment changes.
+
+### Newly verified results
+
+1. **Upstream FTS5 source regressions — job PASS.** In workflow run [50619655990](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655990), the dedicated regression job completed successfully. It pinned SQLite 3.55.0 source commit `65ceee7c97b1ec3db2c2e76a78f3c254abc1d473`, applied upstream fixes `2f98790dd224128726c92a5771334d50fbab5f3a` and `2e21a28e8d6f579abceae3e995797a866e83356e`, and produced patched source tree `9d5cf8d1fe039e9c4b00135da328d9f5b22bb9e1`. The CVE-2026-154739 test file passed 4/4; the CVE-2026-154740 FTS5 misc suite passed 300/300; the configured shared-library FTS5 runtime smoke passed. The job uploaded [runtime evidence artifact 17363945480](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655990/artifacts/17363945480). The overall workflow was not yet complete at this checkpoint because the APK signing/package job was still running.
+2. **Retained APK package and API image scan — bounded prior-artifact PASS.** Workflow [50619655974](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655974) completed successfully. It downloaded the APK artifact from historical run `50605229689` (the standalone review workflow still had a hard-coded source run at that time), verified all four APK package signatures and SHA-256 hashes, rebuilt the patched API image, and reported zero vulnerability entries across the scanned OS/Python package results using Trivy 0.69.3. The resulting CycloneDX SBOM contained 81 components; evidence artifact [17363805843](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655974/artifacts/17363805843) was retained. **This is not same-run OIDC provenance verification** and must not be represented as such; it reviewed the explicitly older retained package set.
+3. **Python/SQLite package linkage — PASS.** The native-lab APK builder on run [50619655988](https://github.com/vishaltradewinds/Aranya/actions/runs/50619655988) successfully built and verified the Wolfi APK set and reported `PYTHON_SQLITE3_PACKAGED_APK_FTS5_PASSED 3.55.0`, with Python 3.11 dynamically loading `libsqlite3.so.0`. Its full native-lab job remained in progress at this checkpoint.
+
+### Workflow corrections committed
+
+- Replaced the Cosign certificate regex with an exact `--certificate-identity` match for the expected GitHub Actions workflow path and qualification branch, plus the GitHub OIDC issuer check. This avoids regex escaping ambiguity.
+- The standalone artifact-review workflow is now manual-only, requires an explicit `source_run_id`, and verifies the OIDC bundle identity before APK signature/hash and image/SBOM checks. It no longer silently downloads a hard-coded historical run on every push.
+- Added `paths-ignore: docs/**` to the two expensive qualification workflows so documentation-only evidence updates do not trigger another full native lab.
+- The corrected main workflow's current-run keyless verification and all-severity image requalification were pending a fresh run at this checkpoint. Latest workflow runs [50620166883](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883) and [50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888) were queued/in progress following the workflow corrections.
+
+### Release interpretation
+
+The 304 upstream regression tests and the bounded zero-finding scan are positive technical evidence. They do not clear the wider PR #3 security gate, the exact paired frontend/API gate, the administrator dual-control blocker, statutory/departmental acceptance, Render exposure/autodeploy governance, or production release authorization. Keep PR #3 draft and production HOLD. No merge, deployment, rollback, environment change, production data operation, field activation or TRL advancement is authorized by this checkpoint.
