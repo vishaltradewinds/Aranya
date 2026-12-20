@@ -108,3 +108,8 @@ The isolated qualification branch now composes the two independently engineered 
 - The existing exact package and lockfile checks are preserved. No dependency pin, scanner threshold, CVE finding, branch protection rule, or release policy is weakened.
 
 **Engineering status:** implementation committed to the isolated qualification branch. **Testing status at commit time:** pending the newly triggered complete paired runtime workflow. A successful result will qualify only this synthetic lab candidate; it does not authorize merge, deployment, institutional identity activation, field operations, or TRL advancement.
+
+
+### Distroless runtime hardening before final paired acceptance
+
+The initial paired-runtime implementation was tightened before treating the image as a candidate: it now uses the Node executable supplied by the signed immutable Distroless base rather than copying a separate Debian Node binary into that base. The final stage copies only Next.js standalone output, static assets and public assets; it excludes the build-stage toolchain and uses the standalone `server.js` entrypoint. The qualification workflow checks the runtime reports Node `v22.23.5`, verifies the standalone server and Next.js runtime are present, and checks that npm/npx are absent before scanning the exact image. This is an engineering refinement; the paired qualification remains pending until the complete workflow succeeds.

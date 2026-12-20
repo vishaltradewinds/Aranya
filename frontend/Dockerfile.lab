@@ -17,13 +17,16 @@ RUN npm run build
 # Exact Distroless runtime candidate; the immutable base is resolved, signature-verified and scanned by the qualification workflow.
 FROM ${DISTROLESS_BASE} AS distroless
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp
-COPY --from=build /usr/local/bin/node /nodejs/bin/node
-COPY --from=build --chown=65532:65532 /app /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOME=/tmp HOSTNAME=0.0.0.0 PORT=3000
+# Use the Node runtime shipped and signed with the immutable Distroless base.
+# Copy only Next.js standalone output and static assets, not the build toolchain.
+COPY --from=build --chown=65532:65532 /app/.next/standalone/ /app/
+COPY --from=build --chown=65532:65532 /app/.next/static/ /app/.next/static/
+COPY --from=build --chown=65532:65532 /app/public/ /app/public/
 USER 65532:65532
 EXPOSE 3000
 ENTRYPOINT ["/nodejs/bin/node"]
-CMD ["/app/node_modules/next/dist/bin/next","start","--hostname","0.0.0.0"]
+CMD ["/app/server.js"]
 
 # Explicit alternative; never a managed build or release authorization.
 FROM ${WOLFI_BASE} AS wolfi
