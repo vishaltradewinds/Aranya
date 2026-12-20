@@ -64,8 +64,8 @@ Accept the qualification as **successful isolated technical evidence for the SQL
 
 The two retained artifacts from run 50605229689 were subsequently downloaded and inspected locally in a read-only review:
 
-- APK bundle: artifact 17357811228, 4,413,xxx bytes (ZIP; see exact GitHub artifact metadata for authoritative size).
-- Scanner report bundle: artifact 17357547874, 23,xxx bytes (ZIP).
+- APK bundle: artifact 17357811228, 4,588,460 bytes (ZIP).
+- Scanner report bundle: artifact 17357547874, 23,412 bytes (ZIP).
 
 ### Independently reproduced checks
 
