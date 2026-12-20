@@ -574,6 +574,98 @@ jobs:
           for item in findings: print(*item,sep=" | ")
           PY
           rm -f "$RUNNER_TEMP/aranya-api-patched-sqlite.tar"
+      - name: Create exact paired candidate qualification manifest
+        run: |
+          set -euo pipefail
+          mkdir -p qualification/native-runtime
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          root = Path("qualification/native-runtime")
+          def sha(path):
+              return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+          def image(path):
+              image_id, user = Path(path).read_text().split()
+              return image_id, user
+          def receipt(path, image_id):
+              doc = json.loads(Path(path).read_text())
+              assert doc["contract"] == "ARANYA-SCAN-ARCHIVE-RECEIPT/1"
+              assert doc["source_commit"] == source
+              assert doc["image_id"] == image_id
+              assert doc["archive_config_verified"] is True
+              assert doc["same_archive_scan_and_sbom"] is True
+              assert doc["production_authorized"] is False
+              return doc
+          source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          api_id, api_user = image(root / "api-image.txt")
+          web_id, web_user = image(root / "web-image.txt")
+          assert api_user == "10001:10001"
+          assert web_user == "65532:65532"
+          assert subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", "aranya-api-patched-sqlite"], text=True).strip() == api_id
+          assert subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", "aranya-ci-lab-web"], text=True).strip() == web_id
+          api_receipt = receipt(root / "api-scan-receipt.json", api_id)
+          web_receipt = receipt(root / "web-scan-receipt.json", web_id)
+          for name in ("api", "web"):
+              scan = json.loads((root / f"{name}-scan.json").read_text())
+              assert scan.get("Results"), f"Missing {name} scan results"
+              findings = [v for row in scan["Results"] for v in row.get("Vulnerabilities") or []]
+              assert not findings, f"{name} image has HIGH/CRITICAL findings"
+              sbom = json.loads((root / f"{name}-sbom.cdx.json").read_text())
+              assert sbom.get("bomFormat") == "CycloneDX" and sbom.get("components")
+          base = Path(root / "distroless-base.txt").read_text().strip()
+          assert base.startswith("gcr.io/distroless/nodejs22-debian13@sha256:")
+          manifest = {
+              "schema": "ARANYA-QUALIFIED-PAIRED-CANDIDATE/1",
+              "qualification": "PASS_CONFIGURED_SYNTHETIC_NATIVE_LAB_GATES",
+              "source_commit": source,
+              "workflow": ".github/workflows/qualification-patched-native-lab.yml",
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "platform": "linux/amd64",
+              "api": {
+                  "image_id": api_id, "user": api_user,
+                  "dockerfile": "infra/qualification/Dockerfile.api-wolfi-sqlite-patched",
+                  "scan_receipt": api_receipt,
+                  "scan_sha256": sha(root / "api-scan.json"),
+                  "sbom_sha256": sha(root / "api-sbom.cdx.json")
+              },
+              "frontend": {
+                  "image_id": web_id, "user": web_user,
+                  "dockerfile": "frontend/Dockerfile.lab#distroless",
+                  "base_image": base,
+                  "scan_receipt": web_receipt,
+                  "scan_sha256": sha(root / "web-scan.json"),
+                  "sbom_sha256": sha(root / "web-sbom.cdx.json")
+              },
+              "paired_strict_scan_marker": "ARANYA_PAIRED_PATCHED_API_DISTROLESS_FRONTEND_STRICT_SCANS_PASSED",
+              "release_authorized": False,
+              "production_authorized": False,
+              "deployment_authorized": False,
+              "field_activation_authorized": False,
+              "statutory_acceptance_verified": False,
+              "dual_control_pair_verified": False
+          }
+          out = Path("qualification/paired-candidate-manifest.json")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+          print("ARANYA_PAIRED_CANDIDATE_MANIFEST_VERIFIED", json.dumps({
+              "source_commit": source, "api_image": api_id, "frontend_image": web_id,
+              "release_authorized": False
+          }, sort_keys=True))
+          PY
+      - name: Retain exact paired candidate manifest and scan evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-qualified-paired-candidate-manifest
+          path: |
+            qualification/paired-candidate-manifest.json
+            qualification/native-runtime/
+          if-no-files-found: error
+          retention-days: 14
       - name: Container diagnostics on failure
         if: failure()
         run: docker compose -f compose.lab.yml -f infra/qualification/compose.patched-sqlite.override.yml logs --tail 100 db api web
