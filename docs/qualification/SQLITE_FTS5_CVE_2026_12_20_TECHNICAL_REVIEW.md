@@ -146,3 +146,23 @@ The stale push-triggered artifact-review workflow with a fixed historical run ID
 ### Unchanged blockers
 
 PR #3 remains draft/open/unmerged at `baa30c6941df1e8fc803b4e26bb48d1858b82370`. The broader PR #3 artifact-security, package-managed frontend, and exact-version Wolfi frontend jobs remain failed in run [50469228748](https://github.com/vishaltradewinds/Aranya/actions/runs/50469228748), despite the overall workflow conclusion being success because these are diagnostic/non-blocking jobs. Dual-control remains `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`. Render's existing public access and auto-deploy settings remain unchanged and require governance approval. No merge, deployment, production change, field activation, statutory acceptance or TRL advancement is authorized.
+
+
+## Final fresh requalification outcome — 20 December 2026
+
+The two fresh workflows triggered from tested code/workflow head `d6cd86c064a3da114bcec047c70cb681e85095b4` completed successfully:
+
+- [CVE/SQLite qualification run 50620166883](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883): source regression job, patched shared-library runtime, current-run keyless artifact provenance, four APK package signature checks, all-severity API image scan, CycloneDX SBOM, and disposable PostgreSQL/API runtime acceptance all passed. Cosign logged `Verified OK` for the exact workflow identity and GitHub Actions OIDC issuer. The API scan reported zero findings across all severities and an 81-component SBOM. The API runtime evidence artifact is [17364345566](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883/artifacts/17364345566); independent package/signature/scan evidence is [17363238894](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166883/artifacts/17363238894).
+- [Paired native-lab run 50620166888](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888): all jobs completed successfully. The immutable Distroless base signature and strict scan passed; paired patched API + Distroless frontend strict scans passed; PostgreSQL/PostGIS, migration, API, synthetic identity/authority, browser and departmental workflow acceptance steps completed; exact patched API HIGH/CRITICAL scan reported zero findings. The disposable lab was removed. Security scan artifact: [17363907670](https://github.com/vishaltradewinds/Aranya/actions/runs/50620166888/artifacts/17363907670).
+
+The FTS5 regression log reports 0 errors out of 300 `fts5misc.test` cases, successful `fts5corruptD.test` cases and a successful patched shared-library runtime smoke. The earlier 4/4 and 300/300 summary is consistent with the fresh test file output; do not interpret the successful test run as a proof beyond these upstream regression cases.
+
+### What this closes
+
+The earlier open qualification items for a fresh current-run OIDC identity check, all-severity API scan, patched API runtime and paired synthetic native-lab execution are now closed for this isolated candidate. The old historical-artifact provenance limitation is superseded by the current-run `Verified OK` result.
+
+### What remains open
+
+A successful Actions workflow is not equivalent to every business/security readiness predicate being true. Native-lab logs still report `HOLD_NO_EXISTING_DUAL_CONTROL_PAIR`, no current eligible organization authority pair, and production authorization false. Independent administration, production identity readiness, some commercial writer/role qualification, backup/restore, attestation custody and physical outcome/calibration remain unqualified or false. Statutory authority, department acceptance and field outcomes were not established. The earlier PR #3 diagnostic failures for artifact-security, package-managed frontend and exact-version Wolfi frontend also remain separate and unresolved; this isolated paired candidate does not replace those release gates.
+
+PR #3 remains draft/open/unmerged. Production remains HOLD. Render governance findings remain unchanged. No production deployment, merge, identity activation, field use, procurement, statutory approval or TRL advancement is authorized.
