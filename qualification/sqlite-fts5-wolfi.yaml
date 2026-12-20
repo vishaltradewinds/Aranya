@@ -1,3 +1,4 @@
+# Disposable qualification-only package recipe. This is not a production release or an upstream Wolfi package publication.
 package:
   name: sqlite
   version: "3.55.0"
