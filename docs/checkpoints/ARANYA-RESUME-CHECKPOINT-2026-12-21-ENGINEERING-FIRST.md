@@ -61,3 +61,15 @@ Checkpoint status: ENGINEERING_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — CATALOG INSTRUMENTATION EXPANDED — TRUSTED TENANT CONTEXT UNRESOLVED — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further source engineering increment — canonical ownership and catalog parity
+
+- Fixed default-schema normalization in `backend/app/schema_inventory.py`: PostgreSQL's default schema is represented consistently with unqualified SQLAlchemy metadata, while non-default schemas remain schema-qualified. This prevents false ORM/catalog mismatch reports for the default schema.
+- Reviewed existing lot, journey, task, outcome/evidence and handover scope guards in `commercial_lot_authority.py`, `commercial_work_authority.py`, `journey_api.py`, `work_api.py` and `transaction_api.py`.
+- Confirmed current application ownership paths: lot and journey ownership is explicitly mapped through commercial scope tables; tasks derive scope through journeys; handovers bind organisation, sender, recipient, task and journey. These are application guards, not persistent DB isolation.
+- Documented a composite-constraint design direction without adding duplicate tenant columns or assuming legacy producer/stakeholder strings are authoritative tenant mappings.
+- No tests, workflows, inventory execution, migration replay, database probes or DB changes were initiated.
+- Current head advanced through source/documentation commits; PR #3 remains draft/unmerged and production remains HOLD.
+
+Status: ENGINEERING_OPEN — APPLICATION OWNERSHIP PATHS DOCUMENTED — DATABASE INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
