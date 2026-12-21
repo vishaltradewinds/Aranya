@@ -118,3 +118,19 @@ Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — 
 - No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, persistent roles/RLS, tenant credentials, or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — FOREST JURISDICTION/GIS AUTHORITY BOUNDARY DOCUMENTED — DB TENANT TRUST MECHANISM UNDECIDED — SOURCE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further engineering increment — complete migration-chain review and raw write-path inventory (21 Dec 2026)
+
+- Inspected all 33 Alembic revision files `0001`–`0033` at source level. No migration was replayed and no live catalog was queried.
+- Reconciled the forest migration families: organization/unit context; device and telemetry; synthetic spatial; satellite/gateway fixtures; advisory simulation; synthetic wildfire incident lifecycle; commercial ownership/evidence/handover; and forest identity/consent.
+- Identified migration 0009's temporary receipt backup/data transformation; migrations 0013–0018's raw SQL trigger/function DDL; dialect differences between PostgreSQL and SQLite evidence guards; and the need for catalog inventory of functions/triggers/privileges in addition to tables/columns/FKs.
+- Classified principal direct-SQL write paths in wildfire observation/review/incident/response/closure/recovery, device provisioning, gateway diagnostics, advisory simulation ledger/tasks, and deployment dossier/review. Also reviewed ORM paths for commercial lots, networks, evidence objects and handovers.
+- Identified a non-atomic external object-store/database write boundary in `evidence_objects_api.py`: object storage occurs before database commit, so a later DB failure can orphan an object. A future outbox/compensation lifecycle is required; not changed here.
+- Identified that network link same-organization enforcement is application-level and its optional evidence binding is currently rejected by API; the database does not independently enforce a typed evidence link.
+- Updated architecture document with the complete revision-family map, raw SQL/ORM write-path table, evidence-control distinctions and remaining reconciliation steps.
+- Documentation commit: `2d31db0aaa3d69fa8a9cae0cee9213e3a3a14c38`.
+- Still outstanding: exhaustive call-site mapping across all 201 backend application Python modules (including probes/labs/workers/adapters), complete ORM-to-revision parity, party identifier semantics, all external side effects, and route-mount/production reachability classification.
+- No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, role/RLS changes, object-store operations or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — PRINCIPAL RAW WRITE PATHS CLASSIFIED — EXHAUSTIVE MODULE/CALL-SITE INVENTORY OPEN — DB INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
