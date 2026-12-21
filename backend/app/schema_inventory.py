@@ -42,10 +42,13 @@ def _migration_inventory() -> dict[str, Any]:
         from alembic.config import Config
         from alembic.script import ScriptDirectory
 
-        config_path = Path("alembic.ini")
-        if not config_path.is_file():
-            return {"status": "unavailable", "reason": "alembic.ini not found in working directory"}
+        backend_root = Path(__file__).resolve().parents[1]
+        candidates = (backend_root / "alembic.ini", Path.cwd() / "alembic.ini")
+        config_path = next((candidate for candidate in candidates if candidate.is_file()), None)
+        if config_path is None:
+            return {"status": "unavailable", "reason": "alembic.ini not found at backend root or working directory"}
         config = Config(str(config_path))
+        config.set_main_option("script_location", str((config_path.parent / "alembic").resolve()))
         scripts = ScriptDirectory.from_config(config)
         revisions = []
         for revision in scripts.walk_revisions():
@@ -103,10 +106,10 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
         "database_materialized_views": database_materialized_views,
         "database_sequences": database_sequences,
         "orm_tables_missing_from_database": sorted(
-            set(orm_tables) - {name.split(".", 1)[-1] for name in database_tables}
+            set(orm_tables) - set(database_tables)
         ),
         "database_tables_missing_from_orm": sorted(
-            {name.split(".", 1)[-1] for name in database_tables} - set(orm_tables)
+            set(database_tables) - set(orm_tables)
         ),
         "alembic": _migration_inventory(),
         "rls": {"status": "not_applicable"},
@@ -126,7 +129,9 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
                            c.relkind AS relation_kind, pg_get_userbyid(c.relowner) AS owner,
                            c.relrowsecurity AS rls_enabled,
                            c.relforcerowsecurity AS rls_forced,
-                           c.relpersistence AS persistence
+                           c.relpersistence AS persistence,
+                           c.relispartition AS is_partition,
+                           pg_get_expr(c.relpartbound, c.oid, true) AS partition_bound
                     FROM pg_class c
                     JOIN pg_namespace n ON n.oid = c.relnamespace
                     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
@@ -196,6 +201,32 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
                     ORDER BY member.rolname, parent.rolname
                 """)
             ).mappings().all()
+            role_attributes = connection.execute(
+                text("""
+                    SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb,
+                           rolcanlogin, rolreplication, rolbypassrls, rolconnlimit,
+                           rolvaliduntil
+                    FROM pg_roles ORDER BY rolname
+                """)
+            ).mappings().all()
+            column_grants = connection.execute(
+                text("""
+                    SELECT table_schema, table_name, column_name, grantee,
+                           privilege_type, is_grantable
+                    FROM information_schema.column_privileges
+                    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+                    ORDER BY table_schema, table_name, column_name, grantee, privilege_type
+                """)
+            ).mappings().all()
+            default_privileges = connection.execute(
+                text("""
+                    SELECT n.nspname AS schema_name, pg_get_userbyid(d.defaclrole) AS owner_role,
+                           d.defaclobjtype AS object_type, d.defaclacl AS privileges
+                    FROM pg_default_acl d
+                    JOIN pg_namespace n ON n.oid = d.defaclnamespace
+                    ORDER BY n.nspname, owner_role, d.defaclobjtype
+                """)
+            ).mappings().all()
         report["rls"] = {
             "status": "catalog_read",
             "relations": [dict(row) for row in rows],
@@ -207,6 +238,9 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
             "extensions": [dict(row) for row in extensions],
             "table_grants": [dict(row) for row in grants],
             "role_memberships": [dict(row) for row in memberships],
+            "role_attributes": [dict(row) for row in role_attributes],
+            "column_grants": [dict(row) for row in column_grants],
+            "default_privileges": [dict(row) for row in default_privileges],
         }
     return report
 
