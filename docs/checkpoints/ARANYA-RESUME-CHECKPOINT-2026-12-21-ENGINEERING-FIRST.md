@@ -88,3 +88,18 @@ Status: ENGINEERING_OPEN — APPLICATION OWNERSHIP PATHS DOCUMENTED — DATABASE
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — COMPOSITE DB INTEGRITY NOT IMPLEMENTED — RAW WRITE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further engineering increment — forest hierarchy and spatial evidence boundary (21 Dec 2026)
+
+- Reviewed Alembic revisions `0002`, `0003`, `0008`, `0012`, and `0019`–`0023`, plus `forest_context.py`, `forest_rbac.py`, `spatial_workspace.py`, `spatial_assessment.py` and `statutory_policy.py`.
+- Confirmed `forest_units` is an organization-scoped parent tree with a composite parent FK and self-parent check; context grants and subsequent workflow grants bind users to organization/unit tuples.
+- Confirmed wildfire lifecycle records use composite source/actor/evidence bindings and synthetic-only checks. ASU set and spatial grant relationships are also composite and scoped.
+- Confirmed spatial envelopes and points are integer local-grid fixtures; PostGIS containment uses SRID 0. This is not authoritative geography, surveyed geometry, official forest boundaries, geodesic analysis or field acceptance.
+- Confirmed `forest_units.kind` remains a free string in the inspected migration; the schema does not establish the official MP division/range/sub-range/beat taxonomy, statutory reserve overlays or competent authority. The pure statutory readiness policy is explicitly synthetic/advisory, and the RBAC map grants no role to `statutory:approve`.
+- Added explicit architecture separation for administrative jurisdiction, infrastructure/asset location and statutory decision authority; defined required provenance for future authoritative GIS and statutory authority records. No jurisdiction tables, boundary data, authority grants or field records were added.
+- Documentation commit: `1a458217b53d1aba463155cee8b1bc3b73f0bf55`.
+- Commercial ownership matrix documentation commit: `72746dcf64bb5d1c5de425afd66b5e0bbd3af7aa`.
+- No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — FOREST JURISDICTION/GIS AUTHORITY BOUNDARY DOCUMENTED — SOURCE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
