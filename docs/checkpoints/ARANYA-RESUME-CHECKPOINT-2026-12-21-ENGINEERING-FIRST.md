@@ -340,3 +340,17 @@ Status: ENGINEERING_OPEN — SPATIAL/DOSSIER/PLANNING/EQUIPMENT SOURCE AUDIT REC
 Architecture record: “Repository-wide surface reconciliation — increment 1”.
 
 Status: ENGINEERING_OPEN — STRUCTURAL INVENTORY RECORDED, NOT FULL SOURCE AUDIT — FULL WRITER/SESSION/ENV/INFRA RECONCILIATION OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Backend writer, caller and authority reconciliation — increment 2 — 21 December 2026
+
+- Source-reviewed identity lifecycle/fixture modules, managed identity token/resolution, evidence persistence/advisory helpers, asset lifecycle/commissioning, OEM interoperability/qualification, sensor/register/Modbus/FSI adapters, edge outbox, MQTT runtime and virtual-edge CLI.
+- Confirmed normal app bootstrap does not mount forest identity fixture admin, commercial identity write-lab or cross-org reviewer-grant HTTP lab. Commercial/forest identity code spans deterministic lifecycle policy, isolated SQLite/PostgreSQL fixture harnesses, stored routines and candidate consent metadata. None is production identity administration.
+- Managed token verification resolves current account before request and explicitly does not replace transaction-bound authorization. Identity epoch/proof transaction binding remains open.
+- Evidence upload is a cross-system S3 + SQL write without atomic transaction or demonstrated idempotency. Evidence in-memory helper and advisory evaluator do not persist evidence.
+- Asset/OEM commissioning/lifecycle are unverified declarations; offline OEM, FSI and register decoders use synthetic fixtures. No physical asset installation, calibration, independent acceptance or statutory approval is verified.
+- Edge outbox persists locally in SQLite and can drain over localhost; MQTT/virtual-edge modules have CLI network side effects but are not mounted/default-managed services. Temporary Mosquitto/lab seeding tools are destructive-capable fixtures.
+- Added a source-level writer-to-owner matrix and remaining reconciliation list to architecture record.
+- No code/schema change. No tests/workflows, DB/migrations, app startup, API/browser, object-store/MQTT/process fixture, scanner/build, deployment or field action performed.
+
+Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED — FULL MODULE IMPORT/CALLER AND SQL/MIGRATION OWNERSHIP AUDIT OPEN — EVIDENCE OBJECT CROSS-STORE ATOMICITY OPEN — IDENTITY TRANSACTION BINDING OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
