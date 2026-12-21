@@ -621,3 +621,38 @@ A further source-only pass inspected advisory ledger/task logic, the advisory ve
 - No tests, workflows, app startup, CLI, subprocess, local model endpoint, database, migration, object storage, MQTT, filesystem mutation or field activity was executed in this increment.
 
 Status: 201 TOP-LEVEL APP MODULES — ADVISORY/ENGINEERING/INSTITUTIONAL SOURCE GROUPS REVIEWED — ADVISORY VERIFIER DIRECT CALLER IDENTIFIED — FULL REPOSITORY CALLER/ROUTE/ENVIRONMENT GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## 24. Frontend-to-API and build-profile source review
+
+A bounded frontend pass inspected the forest workspace API client and its request/action paths, equipment/planning/ecology/preparedness/commissioning/lifecycle/readiness components, encrypted draft backup, service worker, package scripts, build-profile enforcement, CI workflow and selected runtime Dockerfiles. The full frontend tree and every component/caller are not yet audited.
+
+### Browser API and credential handling
+
+- `frontend/app/forest/page.tsx` keeps the bearer token in React component state as part of the active session; the entry token field is cleared after a successful context request. The inspected code does not write the token to localStorage/sessionStorage or the service-worker cache. This is a source observation, not a browser runtime verification.
+- The API helper accepts HTTPS, or HTTP only for loopback hosts; rejects URL credentials/query/fragment/non-root paths; sends bearer authorization, uses `cache: no-store`, `redirect: error`, and `credentials: omit`. It parses response JSON but individual feature flows add their own scope/contract checks.
+- The frontend's action helper checks returned synthetic/physical-authority flags before refreshing. Wildfire lifecycle actions additionally bind observation/unit/source digest/status and execution/assessment digest fields. These are defense-in-depth client checks; backend authorization remains authoritative.
+- Manual observation drafts are explicitly synthetic and session-only. Encrypted backup uses browser Web Crypto PBKDF2-SHA256 (600,000 iterations) and AES-256-GCM with a separate passphrase, authenticates the format as additional data, binds the backup to browser origin/API origin/server draft-scope digest, and re-fetches server scope before and after decrypting a restore. Restored drafts are not automatically submitted. This is an explicit export/import feature, not offline login or durable server custody.
+- `frontend/public/sw.js` caches only the neutral public root/manifest; it excludes requests with Authorization and does not cache API responses or authenticated workspaces. This was source-reviewed only; no browser or service-worker execution occurred.
+
+### Planning and evidence presentation
+
+- Equipment, planning, preparedness, ecology, commissioning and lifecycle components label their inputs/outputs as synthetic, indicative, declared or unverified. The client validates key server response contracts before displaying results; no client-side result should be promoted to field acceptance or statutory readiness.
+- Readiness component joins independently authorized snapshots on canonical set IDs, flags partial scopes and explicitly states that missing rows are unknown—not zero or healthy. It correctly disclaims atomic inventory, legal authorization and operational readiness.
+- Frontend planning supports engineering inputs and declaration capture, but the OEM and commissioning references remain user-entered claims; no document bytes or vendor endpoints are fetched by these inspected components.
+
+### Build and runtime profile
+
+- `frontend/package.json` defines build-profile, encrypted-draft and spatial validator tests, TypeScript lint, and Next build scripts. The CI workflow runs Python tests, frontend tests and a lab-profile build on pull requests; these workflow definitions were inspected but not executed in this increment.
+- `frontend/scripts/build-profile.mjs` requires explicit lab/staging/production profile, explicit domain for managed builds, HTTPS non-loopback API origin for managed builds, and disables credential-lab mode outside lab. `enforceBuildProfile` intentionally allows build only for lab; staging/production frontend builds fail closed pending independent domain/identity qualification. The Docker candidate currently builds the frontend with explicit lab profile/loopback API, so it is a qualification artifact, not a production frontend image.
+- Root `Dockerfile` defaults to the selected immutable Wolfi API runtime stage with an evidence-locked OS package inventory and non-root UID/GID 10001. The Debian API image is retained as a named legacy diagnostic stage. The inspected frontend Wolfi Dockerfile uses the pinned Node 22.23.5 binary and a separate runtime base supplied by qualification workflow. Source definitions do not prove that any image is deployed or approved for production.
+- No frontend app, browser, service worker, npm build, tests, Docker build, API request or deployment was run.
+
+### Remaining frontend/runtime work
+
+- Map every frontend page/component to its API endpoint, route factory, feature flag and permission; inspect economy and identity administration components, spatial/gateway/specialist flows, all browser automation fixtures and static asset paths.
+- Trace every environment variable from frontend/backend source through Docker, Compose, GitHub Actions, Render/other deployment manifests and secrets references where accessible. Do not inspect or expose secret values.
+- Reconcile API helper behavior and browser token lifecycle with managed identity design; source inspection alone does not qualify production session storage, CSRF/CORS, CSP, cookie policy, token revocation or independent administration.
+- Complete route mount and caller inventory before app-factory or runtime packaging changes.
+
+Status: FRONTEND CORE WORKSPACE/BUILD PROFILE SOURCE-REVIEWED — COMPLETE FRONTEND/API/ENVIRONMENT MAP OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
