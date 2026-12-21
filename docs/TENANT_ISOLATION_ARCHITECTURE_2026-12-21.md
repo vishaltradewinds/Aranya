@@ -225,3 +225,53 @@ The following is the selected engineering direction for a future reviewed migrat
 ## 12. Current increment boundary
 
 This source review confirmed existing application-level canonical paths and identified the next database integrity work. No schema migration, database DDL/DML, RLS policy, role, credential or production authorization change was made. The catalog utility remains unexecuted. No tests or workflows were run.
+
+
+## 13. ORM–migration–write-path reconciliation: commercial ownership integrity
+
+This increment is a bounded source review, not a complete schema certification. The branch tree contains a sequentially named Alembic series from `0001_aranya_initial.py` through `0033_forest_identity_consent.py`. The review inspected the initial revision, commercial revisions 0024–0033, current `backend/app/db.py`, and the commercial journey/work/handover API and authority modules. Revisions 0002–0023 and the full repository-wide raw SQL/write surface have not yet been reconciled. No migration replay or catalog query was run.
+
+### 13.1 Confirmed table/relationship matrix
+
+| Domain object | ORM / migration evidence | Current application write/read path reviewed | Integrity status and engineering implication |
+|---|---|---|---|
+| User / organization | `users.id` primary key; `users.organization_id -> organizations.id`; no reviewed composite unique on `(id, organization_id)` | Principal resolution and active-party checks in commercial authority modules | User-to-organization membership is represented, but the composite candidate key needed by downstream composite FKs is not yet present in reviewed metadata. |
+| Lot / lot scope | `lots.producer_id` is a non-FK string; `commercial_lot_scope.lot_id -> lots.id`, plus independent `organization_id -> organizations.id` and `owner_id -> users.id` | `commercial_lot_authority.py` requires `lots.producer_id = scope.owner_id`; exact review grant checked separately | No database constraint currently proves scope owner belongs to scope organization or that producer identifier resolves to that user. Scope creation/write path was not located in this bounded API review. |
+| Lot review grant | `(lot_id, reviewer_id)` primary key; reviewer organization is a separate FK | `commercial_lot_authority.py` requires active exact lot/reviewer/reviewer-org grant and authority reference | Database does not prove reviewer belongs to reviewer organization. Keep cross-organization grant semantics exact; do not replace with broad tenant membership. |
+| Journey / journey scope | `journeys.stakeholder_id` is a non-FK string; `commercial_journey_scope.journey_id -> journeys.id`, with independent organization and owner FKs | `journey_api.py` inserts journey and scope in one session; authority requires stakeholder equals scope owner | No database constraint proves owner belongs to scope organization or stakeholder resolves to the same user. |
+| Work task | `work_tasks.journey_id -> journeys.id`; `assigned_to` is a nullable string, not a user FK | `work_api.py` creates tasks only after scoped journey lookup; task reads derive scope through journey | Parent scope is enforced in application queries; assignee identity and any task-to-organization denormalization remain unmodeled at DB boundary. |
+| Outcome | `work_outcomes.task_id -> work_tasks.id`; legacy `evidence_id` is a nullable string | `work_api.py` creates an outcome after scoped task and evidence-manifest checks | A task FK exists, but the optional legacy evidence identifier is not itself a typed FK. |
+| Outcome manifest | `outcome_id -> work_outcomes.id` and `task_id -> work_tasks.id` are separate FKs | `work_api.py` writes manifest in same transaction as outcome; review path verifies task/outcome linkage | No composite FK proves the manifest task is the task of its referenced outcome. |
+| Task evidence | `evidence_id -> evidence_objects.id`, `task_id -> work_tasks.id`, `organization_id -> organizations.id`, `owner_id -> users.id` are independent references | `work_api.py` writes evidence object and task binding in one transaction; retrieval checks task, owner and organization | DB does not prove owner belongs to organization, or that task's journey scope belongs to that owner/organization. Evidence object's polymorphic `entity_id` has no FK. |
+| Outcome review | Outcome, task, evidence binding, reviewer and reviewer organization are independently referenced | `work_api.py` checks outcome belongs to task and loads exact evidence/manifest/grant before recording | No composite constraints currently prove outcome-task-evidence consistency or reviewer membership in reviewer organization. |
+| Task review grant | Task and reviewer are key/FK references; reviewer organization is a separate FK | Review authority path uses exact task/reviewer/reviewer-org grant | Reviewer membership and parent task scope are application-level checks, not composite DB constraints. |
+| Handover / handover scope | Handover task FK; scope has handover PK, unique task FK, journey-scope FK, organization FK, sender and recipient user FKs | `transaction_api.py` writes handover and scope atomically; recipient path validates sender, recipient, task, journey, organization and packet | Individual FKs do not prove scope task belongs to scope journey, journey belongs to scope organization, or sender/recipient belong to that organization. |
+| Handover acknowledgement | Handover packet FK; recipient user FK; packet digest | `transaction_api.py` checks exact recipient and packet digest before recording | No composite FK binds acknowledgement recipient to the scope's recipient or digest to the current packet row. |
+| Audit/evidence/network references | `audit_events.entity_id`, `evidence.entity_id`, `evidence_objects.entity_id`, and `network_links.evidence_id` are generic string references | Multiple domain modules use evidence/audit records; exhaustive write-path inventory remains open | These are polymorphic references, not referentially or tenant-integrity-safe parent links. A typed parent registry or typed relation tables are required before DB isolation can rely on them. |
+| Settlement parties | `payer` and `payee` are strings; task/outcome have individual FKs | Settlement write path was not fully reconciled in this increment | Do not silently reinterpret these fields as user IDs or tenant ownership; establish party type and identity semantics first. |
+
+### 13.2 Observed write-path boundaries
+
+- `journey_api.py`: creates `JourneyRecord`, flushes it, creates `CommercialJourneyScope`, then commits. The two rows share a transaction, but the database does not enforce owner/organization/stakeholder cross-column equality.
+- `work_api.py`: creates a task after a scoped journey lookup. Task evidence creation writes `EvidenceObjectRecord` and `CommercialTaskEvidence` in one transaction. Outcome creation writes outcome and optional manifest in one transaction. These are application transaction guarantees, not relational composite guarantees.
+- `transaction_api.py`: creates handover and `CommercialHandoverScope` in one transaction, with sender/recipient and task/journey/org checked by the API. Acceptance checks the actual recipient and packet digest. These checks are not all represented as composite foreign keys.
+- `commercial_lot_authority.py` and `commercial_work_authority.py`: enforce object-level application scope and exact grants. They do not turn the current database role into a tenant-authenticated principal.
+- This is not a repository-wide enumeration of every ORM write, SQL text execution, worker, probe, migration function or direct database client. That work remains open.
+
+### 13.3 Constraint design candidates — not yet implemented
+
+1. Add a candidate unique key on `users(id, organization_id)`, then use composite foreign keys from scope and reviewer/party rows where organization membership is a true invariant.
+2. For lot and journey scope, enforce `(owner_id, organization_id) -> users(id, organization_id)`; separately decide whether `producer_id` and `stakeholder_id` can be migrated to typed user FKs without breaking historical records.
+3. For handovers, add stable candidate keys on the relevant parent tuples and composite FKs tying `(task_id, journey_id)` to the task's actual journey, and tying sender/recipient to the required organization. Confirm whether recipient may ever be in a different organization before enforcing same-org membership; current reviewed API checks require same-org active party.
+4. For outcomes and manifests/reviews, add composite candidate keys/FKs so the referenced outcome, task and evidence binding must describe the same task. Do not assume a standalone `outcome_id` FK plus standalone `task_id` FK is sufficient.
+5. For task evidence, bind the evidence row to the task's canonical journey owner/organization through a database-verifiable relation. Preserve content hash, evidence type and payload integrity constraints already present.
+6. Bind handover acknowledgements to the scope recipient and packet digest with composite keys/FKs, preserving immutable receipt semantics.
+7. Design a typed parent model for audit/evidence and replace generic entity references incrementally. Do not create a catch-all FK to a polymorphic ID.
+8. Resolve actor, assignee, sender, recipient, payer, payee and custodian identifier types before adding identity FKs. Preserve cross-organization review and sender/recipient transfer semantics.
+9. Before any constraint migration, reconcile all writes including direct SQL, worker code, migration triggers/functions, lab/probe modules, import paths and legacy fixture data. Plan explicit quarantine/reconciliation for rows that do not satisfy the new invariants; no inferred ownership backfill.
+
+### 13.4 Migration and implementation boundary
+
+The inspected commercial revisions establish the current schema lineage for lot scope, journey/handover scope, task evidence, outcome manifests, handover packets, commercial identity, review grants, grant receipts and forest identity/consent. The initial revision establishes the core lot, organization, user, journey, task, outcome, handover, settlement and generic evidence tables. This does not certify revisions 0002–0023, all trigger/function behavior, or live catalog parity.
+
+No migration, DDL/DML, RLS policy, role, grant, credential, production authorization change or data repair was made. No tests, workflows, migration replay, inventory command or database probe was run. The constraints above are engineering candidates pending full source reconciliation and a later reviewed migration plan.
