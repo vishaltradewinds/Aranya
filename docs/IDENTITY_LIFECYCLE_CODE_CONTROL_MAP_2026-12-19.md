@@ -115,3 +115,29 @@ The verifier uses strict issuer/audience/domain/role/epoch claims and the canoni
 - The source and test changes have been committed to the existing PR #3 branch. **No test suite or workflow was started after these engineering changes**, in accordance with the engineering-first sequencing instruction. The new tests are authored but unexecuted.
 
 Next phase after engineering freeze: run the consolidated validation suite once, inspect all results, then address any evidence-backed defects in a new engineering increment before another validation cycle.
+
+## 8. Transaction-bound synthetic dual-consent execution — engineering increment 2026-12-21
+
+The fixture-only `forest_identity_executor_lab.execute()` now requires both immutable consent rows (`REQUEST` and `APPROVE`) in addition to the canonical request and approval. Within the caller-owned disposable PostgreSQL transaction, it locks and reconciles:
+
+- the exact request and approval digest, organisation, target, action, role, requester, approver and distinct authority records;
+- both consent stages, their actor and authority IDs, request digest, approval linkage, recording chronology and distinct session fingerprints;
+- each administrator's current identity epoch, last receipt, active unrevoked proof, proof digest and delegation-evidence digest;
+- session expiry and the fixed synthetic issuer/key identifier before invoking the pure lifecycle policy and recording the synthetic receipt/epoch transition.
+
+The transaction now fails closed when a consent is absent, mismatched, stale, expired, replayed, associated with a changed administrator epoch, or linked to different authority/proof evidence. Consent validation and synthetic state mutation share the same transaction and row-lock scope.
+
+**Evidence boundary:** this is a source-level fixture implementation, not a passing test or a production authorization service. The executor remains unmounted and restricted to the disposable integrated test lab. The synthetic recorder gateway verifies each Ed25519 session when consent is recorded; the executor validates the persisted provenance and current canonical state but does not independently re-verify the original bearer token. The fixed fixture issuer and key identifier are not production trust configuration. No institutional authority, real administrator, production role, or live database is involved.
+
+### Still open
+
+1. A separately designed and reviewed production authorization service and database privilege boundary.
+2. Persistent tenant isolation across the full schema, with a trusted tenant-context establishment mechanism. Caller-writable session settings alone are not an acceptable authorization boundary.
+3. Production issuer/key custody, rotation, independent identity proofing and institutional dual-administrator evidence.
+4. Live database role/grant and RLS evidence, plus full schema/ORM/migration parity.
+5. Test and exact-head qualification of this increment, deferred until engineering freeze.
+
+The earlier pure `forest_identity_dual_session.review()` remains a non-transactional reference check and still reports `persisted_approval_authenticated=False` and `transaction_bound=False`. Do not conflate it with the separate synthetic executor increment above.
+
+Checkpoint: `ARANYA-2026-12-21-SYNTHETIC-DUAL-CONSENT-EXECUTOR`
+
