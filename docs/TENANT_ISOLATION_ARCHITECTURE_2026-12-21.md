@@ -656,3 +656,32 @@ A bounded frontend pass inspected the forest workspace API client and its reques
 - Complete route mount and caller inventory before app-factory or runtime packaging changes.
 
 Status: FRONTEND CORE WORKSPACE/BUILD PROFILE SOURCE-REVIEWED — COMPLETE FRONTEND/API/ENVIRONMENT MAP OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## 25. Economy and administration frontend qualification surfaces
+
+A further bounded frontend pass inspected the economy workspace, stakeholder administration, reviewer-grant component, forest identity administration, spatial, gateway, specialist and OEM qualification components. It did not exhaustively inspect every one of the 600-line economy workspace or all API call sites.
+
+### Economy stakeholder and evidence workflows
+
+- `frontend/app/economy/page.tsx` is a client-side stakeholder workflow for journeys, tasks, documentary evidence, reviews, handovers and receipts. Its API helper restricts API origins to HTTPS or loopback HTTP and uses bearer auth, no-store, redirect-error and credentials-omit. It validates response IDs, digests, packet structure, evidence types and byte limits before exposing review/acceptance actions.
+- Evidence download is bounded to 1 MiB, then browser SHA-256 is compared with the packet manifest before download. Handover acknowledgement requires exact packet digest, all listed evidence downloaded/verified, recipient identity match and a narrowly scoped mutation capability. UI receipts explicitly disclaim physical outcome verification and payability.
+- Client-side `mayMutate` gates transition/review/handover by a server-provided scoped capability and expiry. This is not a replacement for backend authorization; a modified browser cannot establish authority.
+- `frontend/app/economy/administration/page.tsx` is explicitly a governed identity lab/read-only qualification candidate, states the production administration service is not enabled, and requires a separate short-lived governed profile for mutation. It separates request creation, independent approval, execution and receipt recovery; all visible results require `production_authorized=false`.
+- The reviewer-grant UI is rendered only when `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true`; its inspected contract is lab-only with production authorization false and separates capability from actual request execution. Full backend capability/authority proof remains outside this UI.
+- `frontend/app/forest/administration/page.tsx` uses fixed synthetic organization/target IDs and a `/fixture/forest/administration` endpoint. Its own text says this fixture is not mounted in the normal application and cannot execute identity changes. It must not be represented as the department's production identity administration portal.
+
+### Forest workspace components
+
+- Spatial UI is a schematic of independently scaled local-grid coordinates, explicitly not a geographic map, legal boundary, surveyed position or coverage estimate.
+- Gateway and equipment UI handle test credentials, synthetic registrations, approvals/revocations and historical receipts. They explicitly state physical connectivity, power, queues, physical health and activation are not verified.
+- Specialist UI requires human review, validates the mandatory review code vocabulary and task-history structure, and explicitly disables local model in its browser contract. It is advisory only.
+- OEM qualification/commissioning forms accept document references and declared SHA-256 values only; the UI warns that no document is retrieved or verified. Candidate edits clear downstream declarations/selections where implemented. These remain unverified inputs.
+
+### Boundary and next work
+
+- These frontend paths are qualification/lab interfaces, not proof of a production department/economy operating service. UI gating, fixed IDs and response checks cannot establish independent administrator authority, durable revocation, database RLS, legal/statutory authority or institutional acceptance.
+- Continue the full route matrix: enumerate each frontend URL/API path, backend router factory, mount condition, dependency, principal/grant predicate, DB transaction and synthetic/managed environment gate. Include every economy component and the forest gateway/spatial/specialist endpoints.
+- No browser, npm, API, local model, database, migration, workflow or deployment activity was executed.
+
+Status: ECONOMY/ADMINISTRATION FRONTEND SAMPLE REVIEWED — COMPLETE FRONTEND-TO-BACKEND ROUTE MATRIX OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
