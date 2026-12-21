@@ -354,3 +354,18 @@ Status: ENGINEERING_OPEN — STRUCTURAL INVENTORY RECORDED, NOT FULL SOURCE AUDI
 - No code/schema change. No tests/workflows, DB/migrations, app startup, API/browser, object-store/MQTT/process fixture, scanner/build, deployment or field action performed.
 
 Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED — FULL MODULE IMPORT/CALLER AND SQL/MIGRATION OWNERSHIP AUDIT OPEN — EVIDENCE OBJECT CROSS-STORE ATOMICITY OPEN — IDENTITY TRANSACTION BINDING OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend session, authentication, service-worker and action reconciliation — increment 3 — 21 December 2026
+
+- Reviewed all 18 frontend app TSX files, root layout/home, manifest/service-worker source, Next config/build profile and encrypted draft backup helper.
+- No localStorage/sessionStorage/IndexedDB/cookie usage or service-worker registration found in checked-in app TSX. Bearer credentials remain in React memory; fetches use no-store, redirect:error, credentials:omit and constrained HTTPS/loopback API origins.
+- Service-worker source exists but is not registered by the app. Its code caches only public root/manifest and excludes Authorization/API/workspace data.
+- Forest manual drafts remain in memory, with explicit PBKDF2-SHA256/AES-256-GCM encrypted export/import. Restore requires fresh server scope checks and never auto-submits. Main forest session has no client-side expiry timer; backend token checks remain authoritative.
+- Economy identity/session tokens remain in memory; epoch read-only profiles have expiry timers, ordinary commercial sessions do not. UI action requests use abort controllers and explicit recovery rather than automatic retries.
+- Forest and economy identity/reviewer administration screens use isolated fixture endpoints/labs that are not mounted in main.py. Build flags only reveal qualification UI; they do not install routes or grant backend authority.
+- Managed frontend build remains intentionally blocked by lab-only build authorization. Backend domain gating remains authoritative.
+- Added frontend-to-backend route/authority matrix, session/cache findings and freeze checklist to architecture record.
+- No code/config/schema change; no tests/builds/workflows, DB/migrations, app startup, browser/API, storage, MQTT, Docker, deployment or field activity performed.
+
+Status: ENGINEERING_OPEN — FRONTEND SESSION/STORAGE SOURCE AUDIT RECORDED — SERVICE WORKER NOT REGISTERED IN APP — IDENTITY ADMIN UI FIXTURE-ONLY — FOREST CLIENT EXPIRY UX GAP — MANAGED FRONTEND BUILD HOLD — ACTION/ROUTE MATRIX PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
