@@ -88,15 +88,18 @@ def _forest_identity_store():
             "CREATE TABLE forest_identity_proofs (request_id TEXT PRIMARY KEY,user_id TEXT,binding_sha256 TEXT,provider_evidence_sha256 TEXT,action TEXT,verified_at INTEGER,valid_until INTEGER,revoked BOOLEAN)",
             "INSERT INTO organizations VALUES ('forest-org','FOREST_DEPARTMENT')",
             "INSERT INTO users VALUES ('field-user','forest-org','FOREST_FIELD',1)",
+        ):
+            c.exec_driver_sql(sql)
+        values=dict(binding=binding,digest="b"*64,result="c"*64,proof="d"*64,
+                    now=now,created=now-10,expires=now+100,valid=now+180)
+        for sql in (
             "INSERT INTO forest_identity_epochs VALUES ('field-user',2,'reactivate-request',:binding)",
             "INSERT INTO forest_identity_bindings VALUES ('field-user',:binding,'enroll-request','ENROLL')",
             "INSERT INTO forest_identity_receipts VALUES ('reactivate-request','field-user','REACTIVATE',:digest,:result,1,2,:now)",
             "INSERT INTO forest_identity_requests VALUES ('reactivate-request','forest-org','field-user','hq-user','hq-authority','REACTIVATE','FOREST_FIELD','REQUEST',1,:binding,:digest,:created,:expires)",
             "INSERT INTO forest_identity_proofs VALUES ('reactivate-request','field-user',:binding,:proof,'REACTIVATE',:now,:valid,0)",
         ):
-            c.execute(text(sql),dict(binding=binding,digest="b"*64,result="c"*64,
-                                     proof="d"*64,now=now,created=now-10,expires=now+100,
-                                     valid=now+180))
+            c.execute(text(sql),values)
     return engine,sessionmaker(bind=engine)
 
 def _forest_token(key,now):
