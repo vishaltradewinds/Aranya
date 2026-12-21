@@ -132,7 +132,7 @@ backend/app/schema_inventory.py now provides a read-only inventory path for:
 - PostgreSQL relation RLS flags and policy definitions;
 - the database, current role and session role used for the catalog read.
 
-The utility emits JSON and does not issue DDL or DML. It intentionally does not infer tenant ownership from table names. It has been added to this branch as engineering instrumentation; it has not been executed or validated. Its output is not yet a complete catalog because it only reports objects visible to the configured connection and its PostgreSQL RLS query currently covers relations, not every object class listed in section 4.
+The utility emits JSON and does not issue DDL or DML. It intentionally does not infer tenant ownership from table names. It now enumerates non-system schemas, tables, views, materialized views, sequences, relation owners and RLS flags, policies, non-internal triggers, functions (including SECURITY DEFINER/configuration), extensions, table grants and role memberships. It has been added to this branch as engineering instrumentation; it has not been executed or validated. Its output is still not a complete security catalog: column grants, default privileges, ownership of every object class, function execute grants, partition ancestry and migration/live-catalog parity require additional coverage or explicit reconciliation. It only reports objects visible to the configured connection.
 
 ### 9.2 Confirmed ORM design observations
 
@@ -163,3 +163,12 @@ These are ORM-source observations only. The live migration chain and deployed da
 - Not executed: inventory utility, tests, CI workflows or PostgreSQL catalog inspection.
 - Not implemented: persistent RLS, trusted tenant-context broker, tenant-specific DB credentials, runtime role grants, schema ownership migrations or production authorization service.
 - Gate: engineering remains open; testing and consolidated validation remain deferred until explicit engineering freeze.
+
+
+## 10. Spatial platform engineering boundary — source review
+
+The current spatial implementation remains a synthetic local-grid workspace. The backend checks PostGIS availability and performs containment using SRID 0 synthetic coordinates, while the frontend explicitly labels the display as a local synthetic grid rather than a geographic map or legal boundary. The spatial probe seeds disposable synthetic reserve/division/range/beat rows and fixture coordinates; it does not establish surveyed coordinates, authoritative forest boundaries, GNSS provenance, field acceptance, or a production spatial data pipeline.
+
+The engineering work still required before any geographic or field claim includes: a governed spatial reference system and CRS transformation policy; canonical geometry sources and provenance; surveyed boundary/asset evidence with accuracy metadata; jurisdiction-versus-infrastructure-versus-statutory-authority separation; spatial versioning and approval; PostGIS indexes and topology/validity controls; and explicit separation of synthetic fixtures from operational observations. No CRS or boundary source should be selected by assumption.
+
+Status: source-reviewed boundary only; no tests or spatial qualification run on the current head.
