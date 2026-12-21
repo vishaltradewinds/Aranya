@@ -685,3 +685,51 @@ A further bounded frontend pass inspected the economy workspace, stakeholder adm
 - No browser, npm, API, local model, database, migration, workflow or deployment activity was executed.
 
 Status: ECONOMY/ADMINISTRATION FRONTEND SAMPLE REVIEWED — COMPLETE FRONTEND-TO-BACKEND ROUTE MATRIX OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## 26. Frontend-to-backend route and authority matrix — 21 December 2026
+
+This is a source-derived route matrix, not a runtime route enumeration. Frontend pages/components and backend router factories were read at the current branch head. The matrix records registration and authorization boundaries visible in source; it does not prove that any environment has the required flags or identity provider configured.
+
+### Registration and environment gates
+
+- `backend/app/main.py` registers commercial AI, network, journey, work, transaction and evidence-object routers only when `RUNTIME.economy_enabled`; this is selected by `ARANYA_APPLICATION_DOMAIN` through `RuntimeConfig.economy_enabled` (`economy` or `combined_lab`).
+- Forest context and wildfire observation routers are registered only when `RUNTIME.forest_enabled` (`forest` or `combined_lab`). Context routes depend on `current_forest_principal`; observation routes use the same forest principal dependency and receive the runtime simulation flag.
+- The additional signed-intake, wildfire review/incident/response/closure/recovery/lifecycle, dossier/site-design/review, ASU, device, gateway, measurement, equipment and spatial routers are registered only for forest-enabled development/test environments with simulation enabled. These are qualification/simulation surfaces, not a managed field-service deployment.
+- Commercial identity session-read profile installation is conditional on `RUNTIME.commercial_epoch_read_key`. The frontend's credential qualification controls are conditional on `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB=true`; these frontend flags do not themselves register backend routes or grant authority.
+- `require_release_authority(RUNTIME)` rejects production startup. `main.py` also invokes `init_db()` at import and lifespan; no app startup or route enumeration was performed in this increment.
+
+### Source-derived route mapping
+
+| Frontend surface | API path family | Backend owner | Registration and authority boundary |
+|---|---|---|---|
+| Forest workspace | `/api/v1/forest/units/{unit}/context` | `forest_context.make_forest_router` | Forest domain gate; `current_forest_principal`; unit/org context checks in backend. |
+| Forest workspace | `/api/v1/wildfire/units/{unit}/observations` | `wildfire_observation.make_observation_router` | Forest domain gate; forest principal; simulation flag passed into factory. |
+| Forest administration | `/fixture/forest/administration/*` | Fixture-only administration path | Fixed synthetic identifiers; documented as not mounted in normal application; not a production identity service. |
+| Economy workspace | `/api/v1/ai/*` | `ai_api.router` | Economy domain gate; commercial active principal. |
+| Economy workspace | `/api/v1/networks/*` | `network_api.router` | Economy domain gate; `network:create/read/link` permissions and scoped organization checks. |
+| Economy workspace | `/api/v1/journeys/*` | `journey_api.router` | Economy domain gate; `journey:create/read/advance`; journey and scope are written in one transaction. |
+| Economy workspace | `/api/v1/work/*` | `work_api.router` | Economy domain gate; task/evidence/review permission dependencies and parent-scope checks. |
+| Economy workspace | `/api/v1/transactions/*` | `transaction_api.router` | Economy domain gate; handover/acceptance/settlement permissions and packet/recipient binding checks. |
+| Economy workspace | `/api/v1/evidence-objects/*` | `evidence_objects_api.router` | Economy domain gate; evidence-create and lot-read permission dependencies; external object write precedes metadata commit. |
+| Economy administration | `/api/v1/identity/*` | Separate identity qualification modules | UI states production administration service is not enabled; governed qualification/read profiles only. Backend registration is conditional and not a production identity lifecycle proof. |
+| Reviewer grants | `/api/v1/reviewer-grants*` | Reviewer-grant qualification module | Frontend rendered only under credential-lab flag; explicit lab profiles and production authorization false. |
+| Forest planning/equipment/ecology/readiness/gateway/specialist | Component-specific calls | Forest simulation router factories where applicable | Source components include synthetic/unverified warnings; the exact full component-to-endpoint mapping remains open. |
+
+### Shared browser and server controls
+
+- The forest workspace helper derives API origin from `NEXT_PUBLIC_ARANYA_API_URL`, allows HTTPS or loopback HTTP under its URL validation, sends bearer authorization, and uses `cache: no-store`, `redirect: error`, and `credentials: omit`.
+- Economy workspace and administration helpers use bearer authorization, no-store, redirect-error and credentials-omit. Client-side mutation gating is a usability/defence-in-depth control; backend permission dependencies and scope checks remain authoritative.
+- Forest fixture administration calls `/fixture/forest/administration/{target}/status`, `request` and `approve` paths. Source documentation and UI state that this fixture is not mounted in the normal application.
+- Economy identity administration explicitly displays that the production administration service is not enabled. Reviewer grant UI is hidden unless the credential-lab build flag is true and retains lab-only response contracts.
+- No live routes, browser requests, environment values, provider credentials, database connections or runtime flags were inspected or exercised.
+
+### Open route-matrix work and limitations
+
+- The route matrix is a first source-derived crosswalk, not exhaustive: every forest component endpoint, identity qualification route, lifecycle export and all simulation router endpoint declarations still require individual source mapping.
+- The route factory and feature flag mapping does not establish the actual environment configuration, deployed service topology, external identity provider, RLS policy enforcement, statutory jurisdiction or institutional authorization.
+- The commercial API uses application permission and parent-scope checks; previously recorded schema-level cross-tenant composite-integrity gaps remain unresolved. Do not infer database-enforced tenant isolation from this matrix.
+- The evidence-object API's S3 write-before-database-commit ordering remains an orphan/retry/idempotency concern. No storage operation occurred.
+- Tests, workflows, app startup, API calls, database operations, migrations, Docker builds, browser automation and deployment were not run.
+
+Status: ROUTE MATRIX — INITIAL SOURCE CROSSWALK RECORDED; FOREST COMPONENT/IDENTITY ROUTE ENUMERATION OPEN — BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD.
