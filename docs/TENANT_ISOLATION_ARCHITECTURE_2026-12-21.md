@@ -454,3 +454,32 @@ No route, startup, runtime or schema bootstrap code was modified. No application
 - `ai_api.py` has process-local rate limits and semaphore capacity; these are not distributed quotas. `network_api.py` enforces same-organization endpoint visibility in application code and rejects evidence binding as not qualified. `journey_api.py` writes journey and scope in one DB transaction. `work_api.py` and `transaction_api.py` rely on parent-scoped application guards and exact handover checks, with DB composite integrity gaps already documented.
 - `commercial_identity.py` performs current identity checks against the shared DB connection; `managed_identity_resolution.py` explicitly describes a pre-request snapshot and requires transaction-bound authorization for writes. Neither establishes tenant identity to PostgreSQL itself.
 - No tests, workflows, app startup, migration replay, inventory execution, DB probe, or external storage/MQTT operation was performed. The 201-path inventory remains a triage baseline; exhaustive module/call-site tracing and ORM/Alembic reconciliation are still open.
+
+
+## 19. ORM metadata versus Alembic source reconciliation — 21 December 2026
+
+### Scope and method
+
+- Read `backend/app/db.py` in full and compared its declared core ORM tables and dynamically registered metadata families with the independent migration definitions in revisions `0001`, `0024`–`0033`, plus the forest identity metadata modules. This is source-to-source review only; no Alembic environment was imported, no metadata comparison script was run, no database catalog was queried, and no migration was replayed.
+- `db.py` declares 24 conventional ORM tables: the 14 frozen core tables from revision `0001` plus 10 commercial ownership/evidence/handover tables introduced in `0024`–`0028). It additionally registers commercial identity metadata (`0029`), commercial review-grant metadata and documentary links (`0030`–`0031`), and forest identity/consent metadata (`0032`–`0033`).
+- Forest operational/context/wildfire/spatial/device/advisory tables from `0002`–`0023` are not declared by the conventional `db.py` ORM models reviewed here. Their migration-owned DDL and raw SQL access paths must remain in the schema ledger; `Base.metadata.create_all` is not a complete representation of the full application schema.
+
+### Findings
+
+1. **Core revision 0001 parity is structurally close, but defaults need explicit classification.** Core columns, key relationships and nullability in the ORM match the frozen baseline definitions reviewed. Several ORM fields have Python/client defaults (for example `users.active`, network `capabilities`/`needs`/`active`, `work_tasks.evidence_required`, and `settlements.currency`) while the frozen migration explicitly warns that Python-side defaults are not DDL defaults. Do not silently convert these to server defaults: determine which write paths rely on ORM insertion and which raw SQL/other clients require database defaults.
+2. **Commercial ownership revisions 0024–0028 are represented in ORM classes.** The class definitions cover lot scope/review grants, journey and handover scope, task evidence/review grants, outcome review/manifest, handover packet and acknowledgement. Previously documented composite ownership gaps remain; table presence is not proof of cross-column integrity.
+3. **Commercial identity revision 0029 is dynamically registered in db.py.** Its seven metadata tables are defined by a separate helper rather than conventional mapped columns. The source structure aligns with the frozen migration family, but an executable metadata equality check has deliberately not been run.
+4. **Commercial review-grant revisions 0030–0031 are dynamically registered.** The ORM helper includes authority/request/approval/receipt/version tables and the documentary-link relation with matching composite constraints/index intent. This remains source-level parity, not catalog proof.
+5. **Forest identity revision 0032 and consent revision 0033 use separate application metadata modules.** The modules explicitly describe themselves as metadata contracts/candidates while migrations freeze independent DDL copies. Treat dual definitions as drift-sensitive: future changes must update both sides and add a controlled parity check before schema changes are accepted.
+6. **The metadata graph is not the complete schema graph.** Triggers, trigger functions, grants/revokes, immutable-record policies, indexes created outside ORM table declarations, PostGIS extension dependencies, and migration-only operational tables are not captured by simply inspecting `Base.metadata`. The existing source inventory correctly requires a broader object ledger.
+7. **Import-time side effects remain material.** `db.py` constructs the engine/session factory at import; `main.py` invokes `init_db()` at import as well as in lifespan. Since `init_db()` may call `Base.metadata.create_all` in eligible local configurations, importing the app can mutate a local database. Managed runtime guards reduce the production risk but do not make import-time schema mutation a sound lifecycle design.
+
+### Required reconciliation before schema changes
+
+- Build a deterministic, offline source-only metadata extractor for each frozen revision and current ORM metadata; compare table/column names, types, nullability, PKs, FKs, unique constraints, checks, indexes and defaults. Keep migration-only objects explicitly classified rather than treating them as missing ORM errors.
+- Add an object ledger for views, materialized views, sequences, partitions, extensions, functions, triggers, trigger timing/events, table/function privileges, ownership, RLS policies and default ACLs.
+- Classify every default as Python-side, SQLAlchemy server-side, migration server default, trigger-generated or caller-supplied; enumerate raw SQL writers before changing any default.
+- Confirm Alembic `target_metadata`, include/exclude filters, schema naming and migration graph configuration against the app metadata without importing production runtime configuration or opening a database connection.
+- Keep the frozen revisions immutable. Any parity correction must be additive, historically compatible, reviewed against all raw SQL/ORM write paths, and separately approved before migration implementation.
+
+Status: source review identifies intentional partial ORM coverage and dual metadata definitions; **no full automated parity proof or live catalog parity is claimed**. No schema code or migrations were changed.
