@@ -923,3 +923,67 @@ Scope: source review of `spatial_workspace.py`, `spatial_assessment.py`, `deploy
 No tests, workflows, app startup, browser/API request, DB probe, migration replay, scanner, Docker build, runtime validation, field activity or deployment was performed.
 
 Status: ENGINEERING_OPEN — SPATIAL/DOSSIER/SITE-DESIGN/EQUIPMENT HANDLERS SOURCE-REVIEWED — EQUIPMENT MEASUREMENT-CAPABILITY PROJECTION CORRECTED — SPATIAL DB CONTAINMENT/IMMUTABILITY OPEN — DOSSIER APPEND-ONLY HISTORY OPEN — IDENTITY/TENANT BOUNDARY OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Repository-wide surface reconciliation — increment 1 — 21 December 2026
+
+### Repository shape (Git tree source, no checkout/build/runtime)
+- Recursive Git tree at the audited branch returned 512 blobs, not truncated.
+- 353 paths are under `backend/`; this includes the application, 33 Alembic revisions, tests, dependency/packaging files and the static source-map utility. There are approximately 200 top-level `backend/app/*.py` modules; no nested Python package directories exist under `backend/app` in the current tree.
+- Frontend comprises 57 paths, including 12 principal forest UI page/component files, economy UI and administration, public service worker/manifest, scripts and browser/unit test sources.
+- Four GitHub Actions workflows: `ci.yml`, `lab-runtime.yml`, `artifact-security.yml` (large, 1,451-line workflow), and `refreshed-distroless-frontend.yml`.
+- Infrastructure/qualification includes Dockerfiles, Compose files, Postgres/MQTT fixtures, qualification utilities and test fixtures. This is a source inventory, not proof that any workflow or image has run or is deployed.
+- Two Alembic roots exist: root `alembic/` (single legacy initial revision) and active packaged `backend/alembic/` (33 revisions). `backend/app/db.py`, `backend/pyproject.toml`, and Docker build copy paths use the backend tree. Root `alembic/` appears legacy/unreferenced by the reviewed runtime/package path; do not delete until all workflow, tooling and operator references are searched.
+
+### Application bootstrap and domain exposure
+- `backend/app/main.py` creates the FastAPI app, installs CORS, and selects routers by `ARANYA_APPLICATION_DOMAIN` and runtime flags. Economy routes are registered only when economy is enabled; forest routes are registered when forest is enabled. Advanced synthetic forest routes are additionally gated to development/test plus simulation.
+- The module imports the database engine and invokes `init_db()` at module import and again during lifespan. This remains an architectural lifecycle risk: import can mutate schema under a configuration that allows it; managed configuration is intended to reject `allow_create_all` and require migration checks, but import-time schema creation should ultimately be removed in favor of explicit controlled lifecycle/migration ownership.
+- `/health/live` and `/health` are shallow process checks; `/health/ready` calls release-authority and DB readiness gates. Health response is not field/operational acceptance.
+- `department_read.py` and `department_dossier.py` are separate direct-read/projection modules, not registered by the reviewed `main.py` router list. They require simulation and a specifically configured PostgreSQL login; department-read additionally asserts read-only transaction mode. Treat as qualification/read-path candidates, not evidence of a deployed departmental service.
+- `schema_inventory.py`, `schema_readiness.py`, `migration_ownership_probe.py`, DB security/TLS probes and numerous `*_probe.py`/acceptance modules are diagnostic or qualification tools, not production request handlers. Several can create/drop synthetic DB objects or records and must only be run against confirmed disposable fixtures; none was run in this increment.
+
+### Remaining backend side-effect and writer families (sampled source review)
+- Asset lifecycle/commissioning, OEM interoperability/qualification, edge adapter, sensor measurement, ONVIF/profile modules and FSI parser are primarily domain/format/qualification helpers in the reviewed source sample; they do not establish a live hardware integration merely by existing.
+- `evidence_objects_api.py` remains a real application write path: it calls S3-compatible `put_object` before committing relational metadata. A DB failure can orphan an object; retries use newly generated IDs rather than a proven idempotency key. If object-store credentials are absent, its fallback URI/status must not be described as durable evidence storage. Remediation needs intent/outbox, idempotency, quarantine/promotion, checksum, compensation and reconciliation design.
+- `edge_outbox.py` is a local SQLite persistence subsystem. It creates a mode-restricted queue file, writes pending events and diagnostic captures, and can drain to an HTTP loopback transport when its CLI is invoked. It is not a database-backed tenant queue or proof of field connectivity. File lifecycle, encryption/key management, backup, retention, replay and operator ownership remain to be specified before production use.
+- `mqtt_runtime.py` reads configuration and environment-provided credentials, establishes TLS MQTT connections, publishes requests/receipts and can run a bridge when invoked. `mqtt_acceptance.py` creates a temporary local Mosquitto broker/config/ACL/certificate fixture. The reviewed Compose MQTT service is optional under the `mqtt` profile and is a lab broker. No default managed broker, device fleet or operational MQTT bridge deployment is established.
+- `virtual_edge.py` can send HTTP to a loopback API when its CLI runs; `lab_demo.py` seeds synthetic organization/unit/ASU/user/grant/envelope/device records and runs a bounded local synthetic workflow. It explicitly requires integrated test simulation and a PostgreSQL lab identity. These are fixture tools with write/destructive potential, not production operators.
+- `department_dossier.py` reads active user rows only after checking simulation, PostgreSQL and an exact configured DB login; `department_read.py` asserts read-only transaction and exposes a limited read projection. Their source does not grant statutory authority or constitute a deployed department integration.
+- `diagnostic_tls.py`, `diagnostic_delivery.py`, and `mqtt_link.py` are support/protocol modules; their presence alone is not a deployed endpoint or broker.
+
+### Frontend API and configuration boundary
+- Main forest UI centralizes API calls in `frontend/app/forest/page.tsx`; the other forest screens are imported components/types and generally do not define independent fetch clients. The client sends an explicit bearer token, uses `cache: no-store`, `redirect: error`, and `credentials: omit`. API origin is build-time `NEXT_PUBLIC_ARANYA_API_URL`.
+- Economy UI and economy administration each implement their own fetch helper. They also send bearer tokens, disable browser credentials, disable caching and reject redirects. Identity credential and reviewer-grant UI sections are gated by the public build-time `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB` flag; this is presentation/build gating, not backend authorization.
+- Forest administration fixture UI directly calls `/fixture/forest/administration/*`; the fixture backend is not in the normal production router set. Frontend source/build flags must never be treated as an authorization boundary.
+- No browser storage token persistence was established by the narrow fetch-client scan in this increment; inspect session/bootstrap modules and service-worker caching separately before making a storage/privacy conclusion.
+- Frontend build profile uses `ARANYA_WEB_PROFILE`, `ARANYA_WEB_DOMAIN`, `NEXT_PUBLIC_ARANYA_API_URL` and `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB`. These are build-time selectors and may be embedded in generated frontend assets.
+
+### Configuration inventory (source-declared; not live environment inventory)
+- Runtime config reads `ARANYA_ENV`, `DATABASE_URL`, `ARANYA_INTEGRATED_LAB`, `ARANYA_SIMULATION`, `ARANYA_ALLOW_CREATE_ALL`, `ARANYA_APPLICATION_DOMAIN`, `ARANYA_FOREST_IDENTITY_ISSUER`, `ARANYA_FOREST_IDENTITY_VERIFY_KEYS`, `ARANYA_JWT_SECRET`, `ARANYA_ALLOWED_ORIGINS`, commercial mediation/writer/review/handover lab secrets, commercial epoch read/write fixture settings, and synthetic verification-key settings.
+- Evidence object storage reads `ARANYA_EVIDENCE_BUCKET`, `ARANYA_EVIDENCE_ENDPOINT`, `ARANYA_EVIDENCE_REGION`, `ARANYA_EVIDENCE_ACCESS_KEY`, `ARANYA_EVIDENCE_SECRET_KEY`.
+- Edge/MQTT CLIs read key/config files and environment-named operator/broker tokens, MQTT bridge password, and `ARANYA_LAB_TOKEN`; Compose lab adds `ARANYA_LAB_DB_PASSWORD`, `ARANYA_LAB_JWT_SECRET`, optional `ARANYA_LAB_MQTT_DIR`.
+- Frontend uses the two public build variables above. `run_testclient_probe.sh` passes only the lab DB URL/JWT secret plus explicit test/combined-lab/simulation flags to a disposable testclient container sharing the API network namespace.
+- This is a source-declared key list, not a complete secret-manager inventory, deployed environment snapshot, rotation/ownership record or proof of configured values. Continue scanning all scripts/workflows for dynamic key names and provider-specific environment bindings.
+
+### Build, workflow and deployment surface
+- Root `Dockerfile` contains a legacy Debian diagnostic stage and a selected Wolfi API build/runtime stage. The selected API image runs as UID/GID 10001 and starts Uvicorn; package inputs are hash-locked and copied from `backend/`.
+- `docker-compose.yml` is a minimal API-only Compose service with port 8000 and restart policy; it does not define a managed database, migrations, frontend, secret source, health gate or network policy.
+- `compose.lab.yml` explicitly declares a local integrated simulation lab: PostGIS 16/3.5, migration one-shot, API, frontend, optional MQTT broker, named persistent DB volume, health checks and lab-only credentials. The GitHub lab workflow eventually runs `down -v`, which destroys its named lab volume; this workflow was not executed.
+- Frontend lab Dockerfiles bake lab API origin and credential-lab build flag into the image. The standalone Wolfi API/frontend qualification Dockerfiles and artifact-security workflow are qualification/build evidence mechanisms, not by themselves a production deployment manifest.
+- `ci.yml` defines backend/frontend tests/builds. `lab-runtime.yml` orchestrates extensive disposable database, identity, PostGIS, dossier, gateway, commercial, MQTT and browser qualification steps and teardown. `artifact-security.yml` contains large image build, package/security/evidence and artifact retention stages; `refreshed-distroless-frontend.yml` builds a frontend candidate. Source review only; none of these workflow steps were run by this audit.
+- No Kubernetes, Helm, Terraform, Render, Vercel, systemd or managed cloud deployment manifest appeared in the recursive tree search. This does not rule out external operator configuration or out-of-repository deployment resources.
+- Workflow actions include version tags such as checkout/setup-python/setup-node and upload-artifact; a dedicated action pinning/supply-chain audit remains open. Do not infer immutable action pinning from Docker base-image digests.
+
+### Reconciliation status and exclusions
+This increment is a structural tree inventory plus targeted source review, not a line-by-line audit of all ~200 application modules or all 512 blobs. The static AST map utility was not executed. No tests, workflow, scanner, Docker build, application startup, API/browser request, DB query/probe, migration/replay, broker, edge CLI, object-store operation, deployment or field action was performed.
+
+Outstanding inventory work:
+1. Finish every backend application module by import/caller/route/SQL/file/network/subprocess/environment side-effect category; include all nested scripts and test-only utilities.
+2. Build an authoritative route-to-handler-to-SQL-writer-to-migration ownership matrix, including raw SQL, ORM and direct fixture/probe writers.
+3. Inspect all frontend bootstrap/session/service-worker code for token lifecycle, cache and offline data handling; map every UI action to backend route and domain.
+4. Complete dynamic environment/secret name scan across scripts, workflows, Docker/Compose and external runtime assumptions; document owner, scope, rotation and exposure.
+5. Inspect all infra/Postgres/MQTT shell scripts and workflow job dependencies/permissions/artifact retention, then identify any external deployment configuration gaps.
+6. Resolve duplicate root Alembic tree only after confirming no workflow/operator references.
+7. After engineering freeze, seek explicit authorization for tests/CI/DB qualification; no test or runtime activity is authorized by this inventory.
+
+Status: ENGINEERING_OPEN — REPOSITORY TREE INVENTORIED — TARGETED SOURCE RECONCILIATION INCREMENT 1 RECORDED — FULL MODULE/WRITER/SESSION/ENVIRONMENT/DEPLOYMENT AUDIT STILL OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
