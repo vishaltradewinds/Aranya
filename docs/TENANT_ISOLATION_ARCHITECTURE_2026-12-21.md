@@ -987,3 +987,65 @@ Outstanding inventory work:
 7. After engineering freeze, seek explicit authorization for tests/CI/DB qualification; no test or runtime activity is authorized by this inventory.
 
 Status: ENGINEERING_OPEN — REPOSITORY TREE INVENTORIED — TARGETED SOURCE RECONCILIATION INCREMENT 1 RECORDED — FULL MODULE/WRITER/SESSION/ENVIRONMENT/DEPLOYMENT AUDIT STILL OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Backend writer, caller and authority reconciliation — increment 2 — 21 December 2026
+
+### Identity lifecycle modules: runtime versus qualification surface
+- main.py mounts commercial domain routers only when economy is enabled and forest context/observation routers when forest is enabled. Advanced forest simulation routers are development/test + simulation gated. It does not mount the forest identity fixture administration app, the commercial identity write-lab router, or the separate cross-organization reviewer-grant HTTP lab.
+- Forest identity files form several distinct layers: immutable lifecycle value/policy functions (forest_identity_lifecycle.py); unmounted fixture HTTP/admin harness (forest_identity_admin_lab.py); fixture write/executor and restricted-credential proof modules (forest_identity_write_lab.py, forest_identity_executor_lab.py, forest_identity_confirmed_execution_lab.py, forest_identity_sealed_execution_lab.py); and consent metadata/candidate helpers (forest_identity_consent_metadata.py, forest_identity_consent_candidate.py). The executor routines use explicit DB row locks, exact fixture database/login identities, request/approval digests and epoch receipts. Several probe/harness paths deliberately roll back their transaction. They are not a production identity provisioning service.
+- The forest identity consent candidate verifies the 0033 schema/trigger state and records verifier-observed session/request metadata, but explicitly says this is not a digital signature over the request or proof of real institutional consent. It does not store bearer tokens/private keys. Do not upgrade the label to legally binding consent.
+- managed_identity_token.py is a cryptographic verification contract requiring an explicit trust snapshot and current-account resolver; its own docstring says the current account check is pre-request and does not replace transaction-bound authorization. managed_identity_resolution.py resolves a pre-request DB snapshot. The earlier write-handler finding therefore remains: the identity epoch/proof must be bound to the same DB transaction as every consequential write before production.
+- Commercial identity lifecycle/invitation/review-grant lifecycle modules are deterministic policy/transition functions. commercial_identity_admin_write_lab.py explicitly requires in-memory SQLite and returns execution_enabled=false; commercial_identity_execution_http_lab.py requires an exact PostgreSQL fixture database/login and a stored routine; the separate reviewer-grant HTTP lab creates a restricted fixture role and is not mounted by normal app bootstrap. Transaction labs explicitly require in-memory SQLite. These modules demonstrate fixture contracts, not a production identity control plane.
+- Migration ownership: commercial identity/epoch/authority tables and routines begin at 0029; reviewer grants and related links are 0030–0031; forest identity tables/routines are 0032; consent metadata is 0033. This is source ownership only; none replayed.
+
+### Evidence and storage write paths
+- evidence.py is a typed in-memory evidence value/hash helper; it does not persist evidence.
+- evidence_evaluation.py is deterministic bounded advisory computation over supplied evidence; no model inference, physical risk score, statutory decision or external action.
+- evidence_objects_api.py is the mounted economy evidence persistence path. It authenticates evidence:create, uploads bytes to S3-compatible storage, then inserts relational metadata. The external object write and relational transaction are not atomic. A metadata failure can leave an orphan object; random object IDs do not prove request idempotency. The read route must be checked alongside object ownership/scope and signed download behavior before production acceptance. No object-store operation was performed.
+- The migration set 0024–0028 owns commercial lot/work/task-evidence/outcome/handover persistence. Those domain tables do not make the separate S3 object upload atomic and do not establish DB-level tenant isolation for the object store.
+
+### Asset/OEM lifecycle and sensor adapters
+- oem_qualification.py, asset_commissioning.py, and asset_lifecycle.py are deterministic declaration/snapshot builders. They preserve declared vendor/equipment references, but explicitly return physical identity, installation, calibration, independent acceptance, statutory authorization and activation as unverified/false; status remains HOLD_UNVERIFIED. They do not write an asset register or authorize procurement.
+- oem_interoperability.py is a closed offline decoder registry over local profiles (camera, weather, particulate, solar and battery). It evaluates supplied fixtures only; no dynamic import, URL, network I/O, equipment authorization or promotion into operational measurements. Its profile source/revision fields are catalog references, not proof of vendor certification or installed equipment.
+- sensor_measurement.py defines bounded synthetic measurement schemas and input inventories; explicitly no approved scientific method, physical calibration or danger score. modbus_read_adapter.py, register_adapter.py, fsi_adapter.py, and edge_adapter.py parse/decode supplied bytes or local fixture frames; they do not open serial/TCP hardware transports. Register maps and FSI local-grid records are synthetic.
+- edge_oem_capture.py and signed_oem_diagnostics.py validate bounded capture payloads and supplied-key signatures. A valid signature under a supplied key does not by itself establish registry membership, current authorization, gateway enrollment, physical identity, delivery authorization or scientific use; the result explicitly leaves those false.
+- No reviewed asset/OEM helper writes a durable commissioned asset record. The remaining gap is not a missing CRUD endpoint to add blindly; first define institutional asset identity, custody, document verification, independent acceptance and lifecycle authority contracts.
+
+### Edge queue, MQTT and diagnostic callers
+- edge_outbox.py is the principal local durable writer in this family: SQLite queue/capture/delivery tables, checksums, bounded capacity, retry/blocked states and local receipt reconciliation. CLI drain uses a localhost HTTP transport and ARANYA_LAB_TOKEN. The queue has a filesystem path and restrictive initial file mode, but this is not tenant-isolated central persistence; file encryption, ownership, backup/retention, crash recovery, operator access and replay policy remain open.
+- mqtt_runtime.py is a CLI-driven network side-effect module: loads config/key files, obtains named environment credentials, establishes TLS MQTT connections, publishes requests/receipts and can run a bridge. virtual_edge.py is a CLI HTTP sender. Neither is mounted as an app route by main.py; no default managed worker or service is established by source review.
+- mqtt_acceptance.py starts a temporary Mosquitto process and temporary ACL/certificate/config fixtures; lab_demo.py seeds synthetic DB identities/grants and drives a local queue/API exercise. These are qualification fixtures with DB/process/network write potential. They must only be run under explicitly approved disposable lab conditions.
+- mqtt_link.py, diagnostic_delivery.py, and diagnostic_tls.py are protocol/config support layers. Their import or presence is not evidence of a running broker, device fleet, field telemetry or diagnostic delivery service.
+
+### Writer-to-owner matrix (source-level, current confidence)
+| Writer / operation | Current owner | Scope/authority source | Main unresolved boundary |
+|---|---|---|---|
+| Commercial lots/work/tasks/reviews/handover | ORM/API + migrations 0001, 0024–0028 | Commercial principal and parent-scope checks | Composite DB ownership and cross-tenant constraints |
+| Evidence object upload | S3-compatible object store + relational metadata | evidence:create, lot/entity checks | Cross-system atomicity, idempotency, object lifecycle |
+| Forest observation/review/lifecycle | Raw SQL + migrations 0002–0005, 0019–0023 | Forest context/action grants and transaction checks | Identity epoch transaction binding; grant/user composite integrity |
+| Device provisioning | Raw SQL + 0004, 0009–0010 | Device-admin + ASU/context grants | DB state-transition guards |
+| Gateway diagnostics | Raw SQL + 0015–0016 | Gateway/ASU/context grants | Read-grant semantics and actor composite constraints |
+| Spatial/FSI fixture store | Raw SQL + 0012, 0014 | Spatial/FSI fixture grants | DB envelope containment and spatial immutability |
+| Dossier/review | Raw SQL + 0006–0007 | Dossier/review grants | Append-only DB history |
+| Advisory task/run history | Raw SQL + 0017–0018 | Actor/ASU/context scope | Identity transaction binding |
+| Forest identity fixture lifecycle | Stored routines/raw SQL + 0032–0033 | Fixture issuer, dual actor, restricted logins and exact lab DB | Not production identity administration; proof/consent semantics |
+| Commercial identity/reviewer grant labs | Stored routines/raw SQL + 0029–0031 | Fixture logins, authorities, dual actor | Unmounted lab-only; no production lifecycle |
+| Edge outbox | Local SQLite filesystem | CLI config/key file and local process | No central tenant identity, encryption/retention/operator governance |
+| MQTT/virtual edge | External broker/HTTP from CLI | Configured key/token/password | No managed service deployment or field evidence |
+| Asset/OEM declarations | In-memory deterministic builders | Supplied declaration and evidence references | No verified asset custody/installation/calibration/acceptance |
+
+### Caller and import classification limits
+- Normal production/domain route ownership is concentrated in main.py and the economy/forest router factories already inventoried. A large remainder of the 201 Python modules are policy helpers, decoders, offline fixtures, probes, lab apps, browser/acceptance support and DB qualification utilities; file existence must not be mistaken for a production endpoint.
+- This increment used targeted source reads and signature/route/SQL call-site triage; it is not yet an exhaustive import graph or line-by-line review of all 201 modules. Dynamic imports, runtime registration from external packages and operator scripts outside the repository remain possible.
+- No code or schema change was made in this increment. No tests, workflows, DB calls, migrations, app startup, browser/API, object storage, MQTT, subprocess fixture, scanner, build, deployment or field action was performed.
+
+### Remaining backend reconciliation
+1. Complete exact imports/callers for all 201 modules and map each to route, CLI, workflow, test-only or orphan/legacy status.
+2. Read every ORM/raw-SQL writer and each corresponding migration definition; verify unique/foreign-key/trigger/privilege ownership, not just filename adjacency.
+3. Complete evidence-object GET/download authorization and object retention/delete/reconciliation policy.
+4. Inventory all direct SQL writes in scripts/workflows/qualification tools, including destructive rollback/cleanup boundaries.
+5. Complete frontend session/bootstrap/service-worker token and evidence cache review.
+6. Only after engineering freeze, request explicit authorization for disposable tests and DB qualification.
+
+Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED — IDENTITY FIXTURE LABS DISTINCT FROM PRODUCTION — EVIDENCE OBJECT CROSS-STORE ATOMICITY OPEN — ASSET/OEM PHYSICAL ACCEPTANCE UNVERIFIED — FULL IMPORT/CALLER AND WRITER/MIGRATION AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
