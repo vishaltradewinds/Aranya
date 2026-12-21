@@ -75,24 +75,28 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
             if schema != "information_schema"
             and not schema.startswith("pg_")
         )
-    orm_tables = sorted(metadata.tables)
+    default_schema = inspector.default_schema_name
+    orm_tables = sorted(
+        f"{table.schema}.{table.name}" if table.schema else table.name
+        for table in metadata.tables.values()
+    )
     database_tables: dict[str, Any] = {}
     database_views: dict[str, Any] = {}
     database_materialized_views: dict[str, Any] = {}
     database_sequences: dict[str, Any] = {}
     for schema in schemas:
         for table in sorted(inspector.get_table_names(schema=schema)):
-            key = f"{schema}.{table}" if schema else table
+            key = table if schema == default_schema else f"{schema}.{table}"
             database_tables[key] = _constraint_rows(inspector, table, schema)
         for view in sorted(inspector.get_view_names(schema=schema)):
-            key = f"{schema}.{view}" if schema else view
+            key = view if schema == default_schema else f"{schema}.{view}"
             database_views[key] = inspector.get_view_definition(view, schema=schema)
         if engine.dialect.name == "postgresql":
             for view in sorted(inspector.get_materialized_view_names(schema=schema)):
-                key = f"{schema}.{view}" if schema else view
+                key = view if schema == default_schema else f"{schema}.{view}"
                 database_materialized_views[key] = inspector.get_view_definition(view, schema=schema)
             for sequence in sorted(inspector.get_sequence_names(schema=schema)):
-                key = f"{schema}.{sequence}" if schema else sequence
+                key = sequence if schema == default_schema else f"{schema}.{sequence}"
                 database_sequences[key] = inspector.get_sequence(sequence, schema=schema)
 
     report: dict[str, Any] = {
