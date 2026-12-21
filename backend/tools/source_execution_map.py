@@ -72,7 +72,15 @@ class InventoryVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self.visit_FunctionDef(node) if False else self.generic_visit(node)
+        for decorator in node.decorator_list:
+            name = dotted(decorator.func if isinstance(decorator, ast.Call) else decorator)
+            leaf = name.rsplit(".", 1)[-1]
+            if leaf in ROUTE_DECORATORS:
+                route = ""
+                if isinstance(decorator, ast.Call) and decorator.args and isinstance(decorator.args[0], ast.Constant):
+                    route = str(decorator.args[0].value)
+                self.routes.append({"line": decorator.lineno, "method": leaf.upper(), "path": route})
+        self.generic_visit(node)
 
     def visit_If(self, node: ast.If) -> None:
         if isinstance(node.test, ast.Compare) and isinstance(node.test.left, ast.Name) and node.test.left.id == "__name__":
