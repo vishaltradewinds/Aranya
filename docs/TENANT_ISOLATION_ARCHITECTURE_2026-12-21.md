@@ -507,3 +507,13 @@ Status: source review identifies intentional partial ORM coverage and dual metad
 6. Worker module names, CI commands and Docker entrypoints must be mapped to actual process definitions, scheduler configuration, import graph and deployment manifests before classifying workers as active, dormant or fixture-only.
 
 Status: Alembic target metadata and migration configuration are source-reviewed. No Alembic module was imported or invoked; no metadata extraction/autogeneration, test, workflow, app startup, migration replay, DB connection/catalog query or runtime mutation was performed. No runtime behavior or live catalog parity is claimed.
+
+
+### 20.1 Container and worker process topology cross-check
+
+- The root `docker-compose.yml` defines only an `api` service, built from the root Dockerfile, with the API port exposed and restart policy. It does not define a worker, scheduler, migration service, database, or broker.
+- The root Dockerfile's selected Wolfi API stage starts `uvicorn app.main:app`. The Debian diagnostic stage has the same API command. Neither declares a separate worker process.
+- `compose.lab.yml` is explicitly labelled local simulation only. It defines a disposable PostGIS database, a one-shot `migrate` service running `alembic upgrade head`, an API service, a web service, and an optional MQTT profile. This is a local integrated-lab topology, not evidence of a managed deployment or production scheduler.
+- Three worker-named modules were read: `advisory_verify_worker.py`, `commercial_verify_worker.py`, and `lifecycle_verify_worker.py`. They are bounded stdin/stdout document verifiers; they import no application DB/session/runtime modules and declare no network clients. Their docstrings and output fields explicitly limit them to deterministic/synthetic/documentary integrity and deny production authority/provenance claims.
+- A separate Python process is not by itself an OS sandbox, tenant boundary, separately administered identity, or durable job queue. The reviewed worker modules contain no scheduler loop or daemon entrypoint beyond a one-document `__main__` stdin invocation. Their actual callers, subprocess resource limits, executable path, environment inheritance, timeout/kill behavior, stderr handling, and process permissions remain to be traced before any isolation claim.
+- Worker-named modules and their unit tests are present in the repository, but the default compose and API Docker entrypoints do not launch them as resident services. No external scheduler/deployment manifest was found in the reviewed root tree paths; this is limited source-tree evidence, not proof about an external operator's infrastructure.
