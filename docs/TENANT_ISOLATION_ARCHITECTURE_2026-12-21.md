@@ -195,3 +195,33 @@ These are source changes only. The utility has not been executed, so no live cat
 4. Actor, assignee, sender, recipient, payer, payee and custodian identifiers need a consistent identity-reference strategy while preserving cross-organisation workflow semantics.
 5. Database-authenticated tenant context remains undecided. No policy may trust an arbitrary application-set GUC. A connection broker or signed context verifier requires a concrete threat model, supported primitive, key lifecycle and independent review before implementation.
 6. Persistent RLS and role migrations remain blocked until the complete object inventory and trusted context are approved. No partial rollout is acceptable.
+
+
+## 10. Canonical ownership paths confirmed in current application source
+
+A source review of `commercial_lot_authority.py`, `commercial_work_authority.py`, `journey_api.py`, `work_api.py` and `transaction_api.py` establishes the following existing application-level scope paths. These are implemented request guards, not database-enforced tenant isolation:
+
+| Resource | Current canonical scope path | Guardrail / limitation |
+|---|---|---|
+| Lot | `lots.id -> commercial_lot_scope.lot_id`; scope binds `organization_id` and `owner_id` | Runtime guard also requires `lots.producer_id = scope.owner_id`. Cross-tenant compliance review is a separate exact lot/reviewer/reviewer-organisation active grant. |
+| Journey | `journeys.id -> commercial_journey_scope.journey_id`; scope binds `organization_id` and `owner_id` | Runtime guard requires `journeys.stakeholder_id = scope.owner_id`; no fallback to legacy unscoped journey records. |
+| Work task | `work_tasks.journey_id -> journeys.id -> commercial_journey_scope` | Task visibility follows the scoped parent journey; callers cannot establish scope by task ID alone. |
+| Outcome/evidence | Task and journey scope plus commercial task-evidence bindings and manifest/receipt paths | Generic evidence entity IDs remain polymorphic and are not independently tenant proof. |
+| Handover | `handovers.id -> commercial_handover_scope`, binding task, journey, organisation, sender and recipient | Recipient path validates actual recipient and sender, parent task/journey, and sender/recipient fields; recipient visibility is not granted by sender ownership alone. |
+
+The above resolves an important *application-level* ownership convention for commercial records: the scope tables are the canonical mapping for lots and journeys, and child work derives scope through the journey. It does **not** establish a database constraint against mismatched scope rows, a tenant-bound DB login, or RLS. The existing scope relations use single-column foreign keys in several places and do not yet prove all cross-column tenant/parent consistency.
+
+## 11. Required schema integrity work before tenant RLS
+
+The following is the selected engineering direction for a future reviewed migration, subject to full migration-chain and live/disposable catalog reconciliation:
+
+1. Preserve `commercial_lot_scope` and `commercial_journey_scope` as canonical owner mappings; do not add a second independent `organization_id` source to `lots` or `journeys` without a migration proving parity and write-path compatibility.
+2. Add database-enforced composite candidate keys and composite foreign keys so a lot/journey scope's owner belongs to the stated organization. The intended relation is `(owner_id, organization_id) -> users(id, organization_id)`; this requires a matching unique constraint on `users`.
+3. Ensure child rows cannot claim a task, handover, outcome or evidence scope that conflicts with the parent journey's organization. Prefer composite keys where the relationship is stable; use a typed parent registry or separate typed foreign keys for polymorphic evidence/audit records rather than trusting arbitrary `entity_id`.
+4. Enforce sender/recipient party organisation and task/journey linkage at the database boundary, preserving the current exact-party acceptance model.
+5. Treat legacy unscoped records as quarantined for reconciliation, not as implicitly owned by the requesting principal. Do not backfill ownership from producer/stakeholder strings unless each mapping is independently evidenced.
+6. Do not implement these constraints until every existing migration and raw SQL write path is reconciled. The test gate remains closed per the current engineering-first instruction.
+
+## 12. Current increment boundary
+
+This source review confirmed existing application-level canonical paths and identified the next database integrity work. No schema migration, database DDL/DML, RLS policy, role, credential or production authorization change was made. The catalog utility remains unexecuted. No tests or workflows were run.
