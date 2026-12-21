@@ -73,3 +73,18 @@ Current status: ENGINEERING_OPEN — CATALOG INSTRUMENTATION EXPANDED — TRUSTE
 - Current head advanced through source/documentation commits; PR #3 remains draft/unmerged and production remains HOLD.
 
 Status: ENGINEERING_OPEN — APPLICATION OWNERSHIP PATHS DOCUMENTED — DATABASE INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further engineering increment — commercial schema ownership matrix (21 Dec 2026)
+
+- Reviewed the current `backend/app/db.py` ORM definitions; Alembic revision `0001_aranya_initial.py`; commercial revisions `0024`–`0033`; and the current `journey_api.py`, `work_api.py`, `transaction_api.py`, `commercial_lot_authority.py`, and `commercial_work_authority.py` source.
+- Confirmed source-level cross-column integrity gaps that must be addressed before RLS: owner and organization are independent FKs in lot/journey scopes; reviewer and reviewer organization are independent; task evidence owner/org/task are independent; outcome manifest/review outcome-task-evidence relationships are not fully composite; handover scope task/journey/org/sender/recipient are independently referenced; acknowledgement recipient is not DB-bound to the handover scope recipient.
+- Confirmed generic audit/evidence entity identifiers remain polymorphic strings without typed parent FKs. `lots.producer_id` and `journeys.stakeholder_id` are strings rather than typed user FKs; `work_tasks.assigned_to`, settlement payer/payee, and other party identifiers still need explicit identity semantics.
+- Documented observed atomic API write paths and separated their application transaction guarantees from database-enforced referential guarantees. The review is bounded and is not an exhaustive enumeration of every raw SQL, worker, probe or direct DB write path.
+- Added constraint design candidates (user/org composite keys, scope ownership, task/evidence/outcome linkage, handover party/packet acknowledgement linkage, and typed polymorphic parents). No migration or constraint was implemented because complete source and migration reconciliation remains open.
+- The branch tree contains revisions `0001`–`0033`; only the initial revision and commercial revisions `0024`–`0033` were inspected in this increment. Revisions `0002`–`0023`, all trigger/function semantics, complete raw SQL write inventory and live/disposable catalog parity remain outstanding.
+- No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, database role/RLS changes or production changes were initiated.
+- Documentation commit: `72746dcf64bb5d1c5de425afd66b5e0bbd3af7aa`.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — COMPOSITE DB INTEGRITY NOT IMPLEMENTED — RAW WRITE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
