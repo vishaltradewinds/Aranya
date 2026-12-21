@@ -284,3 +284,16 @@ Status: ENGINEERING_OPEN — INITIAL FRONTEND/BACKEND ROUTE CROSSWALK RECORDED �
 - This is not a handler-by-handler SQL/transaction authorization audit. No tests, app startup, browser/API calls, DB operations, migrations, workflows or deployment were performed.
 
 Status: FOREST UI ENDPOINT CROSSWALK — SOURCE MAPPED; IDENTITY/REVIEWER LAB MOUNT BOUNDARIES — SOURCE MAPPED; HANDLER-LEVEL AUTHORIZATION/SQL AUDIT — OPEN; BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## Handler-level forest authorization audit — 21 December 2026
+
+- Source-reviewed `forest_context.py`, `wildfire_observation.py`, `wildfire_review.py`, `wildfire_lifecycle.py`, shared forest auth/RBAC, synthetic incident/response/closure/recovery helpers, and related migration definitions.
+- Confirmed active org/unit/user/role/action-grant predicates, transaction-scoped locks for write authority, observation replay protection and digest checks, independent review, actor separation through synthetic lifecycle stages, and immutable synthetic records.
+- Identified a production blocker: managed identity/epoch/proof is resolved in a separate pre-request session; handlers recheck active user/role/grants but do not revalidate identity epoch/proof in the same write transaction. Revocation ordering and transaction-bound identity authorization remain open.
+- Identified schema integrity gap: grant tables do not uniformly use composite FKs proving grant user belongs to the stated organization. The reviewed handlers join users on both ID and organization, but application predicates do not establish universal DB tenant isolation.
+- No RLS/schema changes made. Continue the exhaustive writer/handler audit before selecting a DB tenant boundary.
+- Architecture detail recorded in `docs/TENANT_ISOLATION_ARCHITECTURE_2026-12-21.md`, section “Handler-level forest authorization and SQL audit”.
+- No tests, workflows, app startup, API/browser calls, database operations, migration replay, scanner, Docker build, runtime validation or deployment performed.
+
+Status: ENGINEERING_OPEN — CORE FOREST HANDLER SOURCE AUDIT RECORDED — TRANSACTION-BOUND IDENTITY EPOCH VALIDATION OPEN — GRANT COMPOSITE INTEGRITY OPEN — REMAINING HANDLER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
