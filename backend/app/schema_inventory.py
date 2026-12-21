@@ -67,13 +67,30 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
     inspector = inspect(engine)
     schemas = [None]
     if engine.dialect.name == "postgresql":
-        schemas = ["public"]
+        schemas = sorted(
+            schema for schema in inspector.get_schema_names()
+            if schema != "information_schema"
+            and not schema.startswith("pg_")
+        )
     orm_tables = sorted(metadata.tables)
     database_tables: dict[str, Any] = {}
+    database_views: dict[str, Any] = {}
+    database_materialized_views: dict[str, Any] = {}
+    database_sequences: dict[str, Any] = {}
     for schema in schemas:
         for table in sorted(inspector.get_table_names(schema=schema)):
             key = f"{schema}.{table}" if schema else table
             database_tables[key] = _constraint_rows(inspector, table, schema)
+        for view in sorted(inspector.get_view_names(schema=schema)):
+            key = f"{schema}.{view}" if schema else view
+            database_views[key] = inspector.get_view_definition(view, schema=schema)
+        if engine.dialect.name == "postgresql":
+            for view in sorted(inspector.get_materialized_view_names(schema=schema)):
+                key = f"{schema}.{view}" if schema else view
+                database_materialized_views[key] = inspector.get_view_definition(view, schema=schema)
+            for sequence in sorted(inspector.get_sequence_names(schema=schema)):
+                key = f"{schema}.{sequence}" if schema else sequence
+                database_sequences[key] = inspector.get_sequence(sequence, schema=schema)
 
     report: dict[str, Any] = {
         "contract": "ARANYA-READ-ONLY-SCHEMA-INVENTORY/1",
@@ -82,6 +99,9 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
         "orm_table_count": len(orm_tables),
         "database_tables": database_tables,
         "database_table_count": len(database_tables),
+        "database_views": database_views,
+        "database_materialized_views": database_materialized_views,
+        "database_sequences": database_sequences,
         "orm_tables_missing_from_database": sorted(
             set(orm_tables) - {name.split(".", 1)[-1] for name in database_tables}
         ),
@@ -102,13 +122,16 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
             )
             rows = connection.execute(
                 text("""
-                    SELECT n.nspname AS schema_name, c.relname AS table_name,
+                    SELECT n.nspname AS schema_name, c.relname AS relation_name,
+                           c.relkind AS relation_kind, pg_get_userbyid(c.relowner) AS owner,
                            c.relrowsecurity AS rls_enabled,
-                           c.relforcerowsecurity AS rls_forced
+                           c.relforcerowsecurity AS rls_forced,
+                           c.relpersistence AS persistence
                     FROM pg_class c
                     JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE c.relkind IN ('r', 'p')
+                    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
                       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                      AND n.nspname NOT LIKE 'pg_toast%'
                     ORDER BY n.nspname, c.relname
                 """)
             ).mappings().all()
@@ -120,10 +143,70 @@ def inventory(engine: Engine, metadata: Any) -> dict[str, Any]:
                     ORDER BY schemaname, tablename, policyname
                 """)
             ).mappings().all()
+            triggers = connection.execute(
+                text("""
+                    SELECT n.nspname AS schema_name, c.relname AS table_name,
+                           t.tgname AS trigger_name, pg_get_triggerdef(t.oid, true) AS definition,
+                           t.tgenabled AS enabled
+                    FROM pg_trigger t
+                    JOIN pg_class c ON c.oid = t.tgrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE NOT t.tgisinternal
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                    ORDER BY n.nspname, c.relname, t.tgname
+                """)
+            ).mappings().all()
+            functions = connection.execute(
+                text("""
+                    SELECT n.nspname AS schema_name, p.proname AS function_name,
+                           pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS security_definer,
+                           p.proconfig AS function_settings,
+                           pg_get_function_identity_arguments(p.oid) AS identity_arguments
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                      AND n.nspname NOT LIKE 'pg_toast%'
+                    ORDER BY n.nspname, p.proname, identity_arguments
+                """)
+            ).mappings().all()
+            extensions = connection.execute(
+                text("""
+                    SELECT e.extname AS extension_name, e.extversion AS version,
+                           n.nspname AS schema_name
+                    FROM pg_extension e
+                    JOIN pg_namespace n ON n.oid = e.extnamespace
+                    ORDER BY e.extname
+                """)
+            ).mappings().all()
+            grants = connection.execute(
+                text("""
+                    SELECT table_schema, table_name, grantee, privilege_type, is_grantable
+                    FROM information_schema.role_table_grants
+                    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+                    ORDER BY table_schema, table_name, grantee, privilege_type
+                """)
+            ).mappings().all()
+            memberships = connection.execute(
+                text("""
+                    SELECT member.rolname AS member_role, parent.rolname AS granted_role,
+                           m.admin_option, m.inherit_option, m.set_option
+                    FROM pg_auth_members m
+                    JOIN pg_roles parent ON parent.oid = m.roleid
+                    JOIN pg_roles member ON member.oid = m.member
+                    ORDER BY member.rolname, parent.rolname
+                """)
+            ).mappings().all()
         report["rls"] = {
             "status": "catalog_read",
             "relations": [dict(row) for row in rows],
             "policies": [dict(row) for row in policies],
+        }
+        report["database_objects"] = {
+            "triggers": [dict(row) for row in triggers],
+            "functions": [dict(row) for row in functions],
+            "extensions": [dict(row) for row in extensions],
+            "table_grants": [dict(row) for row in grants],
+            "role_memberships": [dict(row) for row in memberships],
         }
     return report
 
