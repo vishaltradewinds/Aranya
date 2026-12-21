@@ -580,3 +580,44 @@ Status: WORKER CALLERS PARTIALLY TRACED — LIFECYCLE AND COMMERCIAL VERIFIERS C
 - No tests, workflows, app startup, Alembic operation, probe, CLI, Docker command, DB connection/query, object-store request, MQTT connection, filesystem mutation or field activity was executed.
 
 Status: 201 TOP-LEVEL MODULE PATHS RECONFIRMED — SOURCE EXECUTION MAP UTILITY ADDED BUT NOT RUN — HIGH-RISK MODULE GROUPS SOURCE-REVIEWED — COMPLETE 201-MODULE LINE-BY-LINE AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## 23. Advisory, engineering-planning, OEM and institutional fixture modules
+
+A further source-only pass inspected advisory ledger/task logic, the advisory verifier, ASU inventory, site-design API and snapshot export, engineering/BOM and OEM declarations, offline interoperability profiles, institutional source fixtures, ecological research fixtures, specialist triage, and preparedness planning. This extends the audit; it does not close the 201-module review.
+
+### Advisory ledger and task lifecycle
+
+- `advisory_ledger.py` is an internal simulation receipt writer, not a router or queue. It requires an explicit caller-owned transaction, a forest supervisor/control-room role, simulation=true, and a joined active grant/context/review/spatial/ASU/unit/user/org scope. PostgreSQL callers must use REPEATABLE READ or SERIALIZABLE for the current-evidence path. It writes an idempotent `forest_advisory_runs` receipt and explicitly marks no operational incident or physical activation.
+- The ledger invokes `advisory_verify_worker.py` as a Python subprocess with isolated mode, an empty environment, bounded JSON stdin/stdout and a timeout. The worker itself imports only Python standard-library modules and reconstructs the report digest; its docstring correctly says a separate process is not an OS sandbox or independently administered identity. Thus the worker is not an orphan: it has a direct source caller in `advisory_ledger.py`. No workflow/harness entrypoint for the ledger/task API was established in this pass.
+- `advisory_tasks.py` is a transaction-bound append-only simulation event lifecycle with actor/run scope, bounded attempts, short leases, hashed lease tokens, explicit recovery, and completion only after a verified advisory receipt. It has no scheduler, autonomous runner, external action or automatic retry loop. The caller must provide transactions and invoke the functions; no public route was identified in the reviewed file.
+- The advisory task history reader verifies completed event references against the advisory receipt. The source code's transaction and role checks are application-level; this source review does not establish DB-level tenant RLS or live use.
+
+### ASU design, BOM, qualification and asset declarations
+
+- `asu_sets.py` exposes a simulation-gated, principal-scoped, read-only listing of synthetic ASU sets. It does not provision or activate devices.
+- `site_design_api.py` exposes simulation-gated, jurisdiction-scoped, non-persistent design, preparedness and ecology previews. It checks the existing dossier authority scope, uses server-owned fictional preparedness/ecology fixtures, and returns explicit simulated/not-persisted/no-procurement/no-activation indicators. The preparedness admission semaphore is process-local, not a distributed quota or multi-instance concurrency control.
+- `hierarchy_bom.py` separates logical administrative workspace reference counts from physical equipment quantities. Its site design accepts explicit planning inputs and produces an indicative calculation; it does not establish surveyed site conditions, peak coincidence, measured load, procurement approval or physical deployment. `module_bom.py` is an earlier virtual-only planning contract; its counts must not be interpreted as field coverage or equipment procurement.
+- `design_snapshot.py` verifies deterministic engineering inputs and exports an immutable dossier snapshot, including optional qualification, diagnostics, lifecycle and commissioning declarations. It re-computes the declared calculation and checks the dossier envelope, but it does not verify physical documents, equipment identity, calibration, warranty, installation or independent acceptance.
+- `oem_qualification.py`, `asset_commissioning.py` and `asset_lifecycle.py` accept bounded, strict declarations and evidence references, bind them to candidate quantities and hash canonical snapshots. Supplied document hashes/references are declarations: no document bytes or URLs are fetched, no vendor certification or commercial terms are authenticated, and no physical asset or work completion is verified. Their outputs correctly remain HOLD_UNVERIFIED with procurement and physical activation at zero/false.
+- `oem_interoperability.py` is a closed offline registry of five parser/decoder fixtures (camera, weather, particulate, solar and battery). It imports fixed local profiles, not dynamic plugins; it performs no network or live equipment operation. Results are explicitly synthetic and not operational-health/scientific/physical acceptance.
+
+### Institutional and ecological research fixtures
+
+- `institutional_interoperability.py` is an in-memory fixture contract/catalog for potential institutional source families. Publisher namespaces are explicitly fictional; source status is DISCOVERED_NOT_AUTHORIZED. Receipt classification and grant checks are pure functions over caller-supplied fixture objects/history; there is no database, endpoint, network access, live source authentication, durable custody, atomic revocation or writeback.
+- `ecological_research.py` supplies deterministic synthetic soil/flux fixture calculations and explicitly marks method status HOLD_NO_APPROVED_METHOD, source unauthenticated, unverified, research-only and not credit-eligible. It does not establish a validated measurement methodology or statutory/carbon-credit claim.
+- These modules provide useful adapter contracts and source taxonomy, but are not integrations with FSI, SACHET, M-STrIPES, CAMPA, PARIVESH, NTPS, TRIFED, RupayKg or any government source. Official access, data-sharing authority, jurisdiction crosswalks, provenance custody and institutional acceptance remain open.
+
+### Preparedness and specialist triage
+
+- `preparedness_wildfire_planner.py` reuses bounded combinatorial/conservation solvers over explicit candidate, zone, resource and scenario declarations. It optimizes synthetic coverage/readiness under declared outages and returns planning-only outputs; it does not dispatch teams, predict fire, establish field capacity, or authorize conservation claims/procurement.
+- `specialist_triage.py` derives a deterministic mandatory-review queue from already evaluated evidence. Optional model assistance sends only the closed review-code vocabulary to a fixed loopback Ollama endpoint, behind a process-local single-slot semaphore and bounded response/socket timeout. It cannot add/remove mandatory review obligations or grant authority. This is optional local model I/O, not a managed AI service or production integration.
+- `specialist_qualification.py` uses fixed synthetic cases and can explicitly launch a bounded child process for optional local qualification. It does not download models or use provider credentials; live mode was not invoked.
+
+### Remaining audit boundaries
+
+- This pass did not establish the complete route-registration map for every module or every CLI/workflow caller. It did not exhaustively inspect all nested packages, frontend callers, deployment environment mappings or repository-wide references.
+- The advisory verifier's direct subprocess caller is now identified, correcting the earlier unresolved-orphan note. Whether the advisory ledger/task functions are reachable from any intended application entrypoint remains open.
+- No tests, workflows, app startup, CLI, subprocess, local model endpoint, database, migration, object storage, MQTT, filesystem mutation or field activity was executed in this increment.
+
+Status: 201 TOP-LEVEL APP MODULES — ADVISORY/ENGINEERING/INSTITUTIONAL SOURCE GROUPS REVIEWED — ADVISORY VERIFIER DIRECT CALLER IDENTIFIED — FULL REPOSITORY CALLER/ROUTE/ENVIRONMENT GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD.
