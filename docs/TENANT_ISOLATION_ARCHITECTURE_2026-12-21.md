@@ -351,3 +351,63 @@ Before implementing persistent RLS, prepare a threat model covering application 
 7. Failure of the broker/verifier, stale identity state, unavailable key material or unknown tenant must fail closed.
 
 No option is selected in this increment. Do not create persistent roles, policies, grants, tenant credentials or broker services until the threat model and supported mechanism are approved. No live database or environment was accessed.
+
+
+## 16. Full Alembic revision-chain source review and forest write-path inventory
+
+The source review now covers all 33 checked-in Alembic revision files from `0001_aranya_initial.py` through `0033_forest_identity_consent.py`. This is source inspection only: no revision was executed, replayed or compared to a live database catalog.
+
+### 16.1 Revision-family reconciliation
+
+| Revision range | Source-defined scope | Integrity controls observed | Remaining qualification |
+|---|---|---|---|
+| 0001 | Core lots, users, organizations, networks/links, journeys, tasks, outcomes, handovers, settlements, evidence/audit | PKs and selected single-column FKs; baseline metadata frozen independently of mutable ORM | Core commercial ownership fields remain largely string or independent FK references; catalog parity not verified. |
+| 0002–0003 | Forest organization/unit context, wildfire observations | Organization-scoped forest unit hierarchy and context grants; observation bound to unit/actor | Official jurisdiction meaning is not established by the hierarchy. |
+| 0004–0007 | Virtual device keys/receipts, wildfire review, deployment dossiers/reviews | Composite organization/unit/actor grants; uniqueness/check constraints; reviewer and dossier scope links | Device registration/approval identity and authority still partly application-controlled; review receipt has standalone user reference in observation review. |
+| 0008–0012 | ASU sets, device binding/provisioning/reception, synthetic spatial envelope and points | Composite scope/grant references, bounded coordinates, device lifecycle constraints | Spatial geometry is synthetic integer local-grid, not authoritative CRS or GIS. Revision 0009 includes temporary table backup and raw SQL mutation as a controlled data migration; it was inspected, not run. |
+| 0013 | Evidence immutability and narrow lifecycle guards | PostgreSQL trigger functions reject update/delete/truncate except specific field-preserving transitions; SQLite update/delete triggers | SQLite path does not install a truncate trigger. Guard functions are not tenant RLS. Device-key `active` transition remains authorization-controlled by application code. |
+| 0014–0016 | Satellite fixtures, gateway diagnostics, gateway read grants | Composite unit/set/grant links, hash/size checks, append-only receipt guards and limited key approval/revocation transitions | Satellite/gateway artifacts are explicitly fixture/diagnostic evidence; not authoritative provider/field validation. PostgreSQL and SQLite trigger behavior differ; no runtime database behavior was tested. |
+| 0017–0018 | Advisory simulation receipts and task event ledger | Composite actor/unit/set/run receipt FK; state/hash checks; append-only trigger guards; task event FK to exact simulation receipt | Simulation only; no autonomous or operational worker authorization. PostgreSQL and SQLite guard implementation differs. |
+| 0019–0023 | Synthetic incident opening, response assignment/execution, closure and recovery | Composite observation/unit/digest/actor/grant bindings, state-specific checks and append-only evidence controls | Entire lifecycle is synthetic; no field response or statutory authority. |
+| 0024–0031 | Commercial lot/journey scope, task evidence, outcome manifest, handover packet, commercial identity and review grants | Application-level exact grants plus selected FKs and digest/receipt constraints | Composite organization/owner/task/party integrity gaps described in section 13 remain. |
+| 0032–0033 | Forest identity, consent and dual-session lifecycle | Composite forest context bindings, consent and proof/receipt relationships | Lab/fixture executor is not production identity authorization; no real departmental issuer/key custody proven. |
+
+### 16.2 Raw SQL and transaction-bound write paths identified
+
+The source review located direct SQL writes beyond ORM operations. This is a high-level inventory of the principal paths inspected, not a complete enumeration of every statement in all 201 Python modules.
+
+| Path | Write mechanism and target | Scope / transaction control observed | Qualification gap |
+|---|---|---|---|
+| `wildfire_observation.py` | Parameterized SQL insert into `wildfire_observations` | Explicit transaction and forest context query; unique client event semantics | Source actor/context relationship must be reconciled against every caller and DB FK. |
+| `wildfire_review.py` | SQL insert into `wildfire_review_decisions` | Locks eligible observation and checks authority before recording | Reviewer-to-organization identity is not directly represented as a composite FK in the review row. |
+| `wildfire_incident.py`, `wildfire_response.py`, `wildfire_closure.py`, `wildfire_recovery.py` | SQL inserts into synthetic incident/response/execution/closure/recovery ledgers | Per-operation authority/grant and source digest checks; transaction locks; append-only triggers | Synthetic-only; must remain segregated from operational dispatch and statutory actions. |
+| `device_provisioning.py` | SQL inserts and lifecycle updates to device key/provision records | Grant/action checks, explicit transaction and DB trigger-limited lifecycle | Trigger protects immutable key fields but the allowed active transition is application-authorized. |
+| `gateway_diagnostics.py` | SQL inserts and approval/revocation updates; diagnostic receipt inserts | Scoped gateway grant and DB trigger-limited transition | Synthetic diagnostics only; identity/role authorization still depends on application and grant logic. |
+| `advisory_ledger.py`, `advisory_tasks.py` | SQL inserts into append-only simulation receipt/task event tables | Caller-owned explicit transaction, scoped actor/unit/set, stable isolation and receipt linkage | Internal simulation modules; no external worker, operational action or automatic retry. |
+| `deployment_dossier.py`, `dossier_review.py` | SQL insert dossier/review; update one-time review request timestamp | Forest context/grant authorization, transaction locks and immutable-field trigger | Synthetic dossier workflow; no actual statutory submission/approval. |
+| `journey_api.py`, `work_api.py`, `transaction_api.py` | ORM inserts/updates for journey/scope, tasks, evidence, outcomes, handovers, packets and acknowledgements | Shared transaction and application scope checks | Cross-column consistency remains incompletely enforced by composite DB constraints. |
+| `main.py` commercial routes | ORM lot/scope/evidence/audit writes and evidence review transitions | Current commercial identity, scoped lot, exact review grant and shared transaction | Core audit/evidence entity IDs remain polymorphic; lot producer remains string. |
+| `evidence_objects_api.py` | ORM evidence-object insert plus external object-store upload | Scoped lot check before storage and DB insert | Object-store write precedes DB commit; failure/rollback can orphan a stored object. Generic `entity_id` has no typed FK, and the endpoint is lot-scoped only. |
+| `network_api.py` | ORM network and network-link inserts | Active commercial identity and same-organization source/target checks | Link `evidence_id` is intentionally rejected when non-null; DB schema does not independently enforce same-organization network links or typed evidence relation. |
+| `site_design_api.py`, `measurement_monitor.py` | SQL reads and explicit transactions | Synthetic-only, scoped context and bounded output | Read-only paths; they do not establish persistent tenant RLS. |
+| `department_dossier.py`, `department_read.py` | Synthetic app construction and read-only identity/catalog checks | Requires configured login and actor match; catalog reader requires read-only transaction | Qualification harnesses only; not deployed production identity broker or operational read service. |
+
+### 16.3 Database integrity and evidence-control distinctions
+
+- Forest workflow tables use significantly stronger composite scope FKs than the initial commercial schema. Preserve these proven relationships; do not flatten forest context into generic tenant columns.
+- Append-only triggers are table-specific lifecycle controls. They do not prove that the writer is authorized for a tenant. A database role with permission to insert can still insert a row unless separate role/RLS/privilege policy constrains it.
+- PostgreSQL trigger functions and SQLite trigger bodies are not identical. In particular, the inspected SQLite guards omit PostgreSQL's TRUNCATE protection because SQLite has no equivalent TRUNCATE statement. Do not describe these as behaviorally identical without dialect-specific qualification.
+- Migration 0009 contains a data transformation that temporarily backs up and updates device receipts while adding ASU set binding. This migration must be reviewed for historical data compatibility before any future replay or migration squash.
+- Migrations 0013–0018 and later forest evidence guards use raw DDL/functions/triggers. A future schema inventory must include functions, triggers, privileges, ownership and policies, not just tables/columns/FKs.
+- A read-only runtime/catalog check and a source-level migration review are separate evidence classes; neither proves the live production catalog is at the same revision.
+
+### 16.4 Remaining source reconciliation
+
+1. Complete a repository-wide classification of the remaining application modules (including all probes, labs, workers, adapters, imports and background tasks) and map every direct SQL write and ORM mutation to its principal, transaction boundary, tenant scope and target table.
+2. Reconcile every ORM table and column to the complete revision chain, including Python defaults versus server defaults, indexes, unique constraints, checks, triggers, functions, and dialect-specific DDL.
+3. Reconcile all call sites and data flows for actor/assignee/sender/recipient/payer/payee/custodian fields before adding typed identity constraints.
+4. Reconcile external object storage writes with database transactions using an outbox/compensation design; do not assume the current DB transaction can atomically commit S3-compatible storage.
+5. Reconcile any raw SQL bypass of ORM validators and any administrative or fixture-only routes accidentally mounted in the production application.
+6. Only after this inventory is complete, draft additive integrity migrations with explicit legacy-row handling and separate review. Do not introduce RLS or tenant role migrations in the same change as unresolved schema repair.
+
+No code, schema, DDL/DML, runtime route, object-store behavior, test, workflow, replay or database probe was changed or executed in this increment.
