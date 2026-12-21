@@ -272,3 +272,15 @@ Status: ENGINEERING_OPEN — BACKEND SOURCE AUDIT PARTIAL — FRONTEND CORE + EC
 - Architecture section 26 committed as `78165de37f07c304872b61124ba8331a74f88ec1`.
 
 Status: ENGINEERING_OPEN — INITIAL FRONTEND/BACKEND ROUTE CROSSWALK RECORDED — FOREST/IDENTITY ROUTE ENUMERATION OPEN — BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+### Forest component endpoint and identity qualification crosswalk — 21 December 2026
+
+- Inspected forest workspace endpoint call sites in `frontend/app/forest/page.tsx` and corresponding route factories for lifecycle, device health, equipment, spatial, gateway, dossier, review, planning, preparedness, ecology, specialist assessment, ASU, device/gateway test provisioning and measurement.
+- Mapped concrete API families to backend route factories and source-visible gates. Most advanced forest lifecycle, device, gateway, spatial, dossier, planning and specialist endpoints are registered only in forest-enabled development/test with simulation true; they require forest principal and action-specific role checks.
+- Forest context and wildfire observation routes have the broader forest-domain registration gate; their own principal/context and simulation semantics remain relevant.
+- Inspected identity administration and reviewer-grant endpoints. The reviewer-grant HTTP router is instantiated in a dedicated qualification harness and is not mounted by normal `main.py`; forest identity fixture installer is likewise separate. Economy identity read profile is conditionally installed only when epoch read key is configured, and the full production administration lifecycle is not established.
+- Added architecture section 27 with endpoint ownership, route/role gates and explicit qualification-vs-normal-app mount distinctions. Commit: `816136b7cfaae63f28050472f960c16e41072e47`.
+- This is not a handler-by-handler SQL/transaction authorization audit. No tests, app startup, browser/API calls, DB operations, migrations, workflows or deployment were performed.
+
+Status: FOREST UI ENDPOINT CROSSWALK — SOURCE MAPPED; IDENTITY/REVIEWER LAB MOUNT BOUNDARIES — SOURCE MAPPED; HANDLER-LEVEL AUTHORIZATION/SQL AUDIT — OPEN; BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD.
