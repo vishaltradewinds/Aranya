@@ -297,3 +297,16 @@ Status: FOREST UI ENDPOINT CROSSWALK — SOURCE MAPPED; IDENTITY/REVIEWER LAB MO
 - No tests, workflows, app startup, API/browser calls, database operations, migration replay, scanner, Docker build, runtime validation or deployment performed.
 
 Status: ENGINEERING_OPEN — CORE FOREST HANDLER SOURCE AUDIT RECORDED — TRANSACTION-BOUND IDENTITY EPOCH VALIDATION OPEN — GRANT COMPOSITE INTEGRITY OPEN — REMAINING HANDLER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Device, gateway and measurement handler audit — 21 December 2026
+
+- Source-reviewed `device_provisioning.py`, `gateway_diagnostics.py`, `measurement_monitor.py`, ASU scope, forest RBAC, signed intake and migrations `0004`, `0008`–`0011`, `0015`, `0016`.
+- Confirmed simulation/action gates, active organization/unit/user/set/context grant predicates, transactional authority locks, independent approval, digest binding, Ed25519 diagnostic verification and idempotent key/run/sequence receipts.
+- Device provisioning migration does not provide the same immutable transition triggers as gateway migration. Application state-machine checks do not prove DB-enforced provisioning history.
+- Measurement reads can retain historical receipts after key revocation; response marks credential inactive. Explicit historical-read/retention policy is required. The handler uses ASU-set/context grants and measurement RBAC, not the separate gateway read-grant table.
+- Actor columns in device/gateway records are not uniformly composite-bound to organization/user at schema level. Application joins/grants do not establish universal DB tenant isolation.
+- Architecture findings recorded in section “Handler-level device, gateway and measurement authorization audit”.
+- No schema/RLS/trigger changes, tests, workflows, app startup, API/browser calls, database operations, migrations, scanners, Docker builds, runtime validation or deployments performed.
+
+Status: ENGINEERING_OPEN — DEVICE/GATEWAY/MEASUREMENT HANDLER SOURCE AUDIT RECORDED — PROVISIONING DB TRANSITION GUARD OPEN — HISTORICAL READ POLICY OPEN — READ-GRANT RECONCILIATION OPEN — IDENTITY EPOCH TRANSACTION BINDING OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
