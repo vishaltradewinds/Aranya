@@ -134,3 +134,17 @@ Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — 
 - No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, role/RLS changes, object-store operations or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — PRINCIPAL RAW WRITE PATHS CLASSIFIED — EXHAUSTIVE MODULE/CALL-SITE INVENTORY OPEN — DB INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further engineering increment — route exposure and bootstrap lifecycle review (21 Dec 2026)
+
+- Reviewed `main.py`, `runtime_config.py` and `db.py` for runtime profiles, route registration, release gate and schema initialization.
+- Confirmed synthetic wildfire/dossier/device/gateway/spatial routers are registered only for development/test with forest enabled and simulation true. They are not registered by the reviewed source in staging/production profiles.
+- Confirmed economy routers and forest context/observation routers are independently selected by application domain flags. Managed runtime forbids `combined_lab`; staging requires simulation and production forbids simulation.
+- Confirmed production startup is intentionally blocked by `require_release_authority` at import and lifespan. This is a release HOLD, not a production readiness result.
+- Confirmed one global SQLAlchemy engine/session factory remains. `init_db()` is called at module import and lifespan; its guard prevents managed PostgreSQL `create_all`, but import-time initialization remains an application lifecycle concern.
+- Documented explicit route allowlisting, import-safe app factory/lifespan, and runtime-profile route qualification requirements. No route/bootstrap code was modified and no application was started.
+- Architecture documentation commit: `278b595ec703a77e5ec8e54f5790faaf41377d74`.
+- No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, runtime route enumeration or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — PRINCIPAL RAW WRITE PATHS CLASSIFIED — ROUTE/BOOTSTRAP BOUNDARIES DOCUMENTED — EXHAUSTIVE MODULE/CALL-SITE INVENTORY OPEN — DB INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
