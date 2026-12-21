@@ -831,3 +831,52 @@ Scope: source review of `forest_context.py`, `wildfire_observation.py`, `wildfir
 No tests, workflow, application startup, browser/API request, DB probe, migration replay, scanner, Docker build, runtime validation, field activity or deployment was performed. This is source review only.
 
 Status: ENGINEERING_OPEN — FOUR CORE FOREST HANDLERS AND SYNTHETIC LIFECYCLE AUTHORITY SOURCE-REVIEWED — IDENTITY EPOCH TRANSACTION BINDING OPEN — GRANT-TO-USER COMPOSITE INTEGRITY OPEN — REMAINING FOREST HANDLER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Handler-level device, gateway and measurement authorization audit — 21 December 2026
+
+Scope: source review of `device_provisioning.py`, `gateway_diagnostics.py`, `measurement_monitor.py`, their shared ASU-set scope and forest RBAC helpers, signed telemetry intake, and migration definitions `0004`, `0008`–`0011`, `0015` and `0016`. No migration was replayed and no database was queried.
+
+### Device provisioning
+- All three write endpoints require simulation mode and an action-specific principal role. The DB authorization query then joins the exact device-admin grant to the ASU-set grant, context grant, ASU set, active unit, Forest Department organization and active user whose organization matches. PostgreSQL takes shared locks over those authority rows; SQLite begins an immediate transaction.
+- Registration separately checks the target operator's active observation grant, ASU-set grant, context grant, active user and telemetry-submit role. It inserts an inactive key and a digest-bound registration record in one transaction; key/set/device and global public-key uniqueness conflicts return 409.
+- Approval locks the scoped key/provision record, checks the caller-supplied digest, rejects self-approval, already approved/revoked or active keys, revalidates the original registrar's registration authority and the target operator's telemetry authority, then activates the key and records the independent approver in the same transaction.
+- Revocation locks the same scoped resource, checks its digest and rejects repeated revocation, then deactivates the key and records the revoker. It does not require the original registrar/operator grants to remain active; this is consistent with revocation being an independent containment action, but revocation authority and its actor audit remain governed by the current revoke grant.
+- Receipts explicitly report `simulated=true` and `physical_activation_authorized=false`. This is synthetic key lifecycle, not physical device commissioning or live credential authority.
+- Migrations `0004`, `0009` and `0010` constrain device types, unique slots, set binding, active=false for unbound legacy rows, admin action names, and independent approval/revocation timestamp consistency. `0009` disables legacy active keys and adds a set-grant FK; the original observation-grant FK remains part of the device key's declared lineage.
+- **Schema gap:** `0010` does not add a transition/immutability trigger for `virtual_device_provision_records` or a DB guard on `virtual_device_keys.active`. Application code enforces the intended approval/revocation transitions and rechecks the binding digest, but a direct database writer with table UPDATE privileges could bypass the route-level state machine. Do not claim DB-enforced immutable provisioning history.
+- **Ownership gap:** registered/approved/revoked actor columns reference `users.id`, not a composite user/organization key. Handler joins and grant checks provide application scope for these routes; schema alone does not prove each actor belongs to the key's organization.
+
+### Gateway registration, approval, revocation and diagnostic intake
+- Every write requires simulation mode, a role-permitted action and a current gateway grant joined to the exact ASU-set grant, context grant, ASU set, active unit, Forest Department organization and active user/org pair. PostgreSQL locks the grant/context/resource authority rows; SQLite uses an immediate transaction.
+- Registration requires a separately authorized operator with gateway diagnostic-submit grant. The immutable binding digest covers key, organization, unit, set, operator, gateway and public key.
+- Approval locks the key for update, checks the supplied binding digest, rejects self-approval/revoked/already-approved state, and revalidates both registrar registration authority and operator submission authority. Revocation is a separately granted action and locks the key for update.
+- Diagnostic intake requires the exact operator to be the caller, a recorded independent approval, no revocation, and a valid Ed25519-signed bounded OEM capture whose organization/unit/set/actor/gateway/key binding is checked. The receipt is unique by key/run/sequence; identical replay returns the existing receipt, while content conflict returns 409.
+- Migration `0015` creates separate gateway grants and key/receipt tables, binds the operator to an ASU-set grant, constrains approval/revocation timestamps and key digest shape, and installs PostgreSQL trigger / SQLite trigger guards allowing only the intended approval or revocation transition on gateway keys while making diagnostic receipts append-only. Migration `0016` adds explicit gateway read grants; the reviewed `gateway_diagnostics.py` write router does not consume that read-grant table.
+- Gateway receipts explicitly report diagnostic-fixture-only, no physical units tested, no operational ingestion, no scientific use and no physical activation. Signed OEM diagnostic acceptance is not a live gateway integration or field measurement.
+- **Ownership gap:** registrar/approver/revoker columns are user FKs rather than composite organization/user FKs. The handler's grant revalidation checks organization membership for the relevant actors, but direct SQL and other writers are not covered by that route predicate.
+
+### Measurement projection
+- Read-only GET requires simulation mode and the measurement-read RBAC role. It applies the shared ASU scope predicate: exact organization/unit/set, caller's active set grant and context grant, active unit/user, matching role and Forest Department organization.
+- The query joins the scoped set to a provisioned device key and provisioning record, checks independent approval and binding digest, then fetches signed events by the globally unique key ID and run. Each row is canonicalized, checked against organization/unit/set/key/operator/device/run/sequence and payload SHA-256, and verified with the bound Ed25519 public key. The response is bounded to 100 rows and no-store.
+- The endpoint is read-only; SQLite uses a read transaction and PostgreSQL takes shared locks on set/grant/context/unit/org/user/key/provision rows. No DML occurs.
+- **Revocation semantics require an explicit policy decision:** the measurement binding query requires approval but does not filter out `revoked_by` or require `k.active=true`. It can therefore return historical signed receipts after revocation; the response reports `credential_active=false`. This may be appropriate for audit retention, but the contract must explicitly distinguish retained historical-read permission from current credential authority and define whether current grants are sufficient for that retained access.
+- **Read grant semantics require reconciliation:** measurement access is based on the caller's active ASU-set/context grants plus `measurement:read` RBAC. The reviewed handler does not use the separate `forest_gateway_read_grants` table introduced in `0016`; that table must not be assumed to govern measurement access without an explicit design decision.
+- Migration `0011` adds nullable `received_at` for existing signed-event rows and an index. New canonical set receipts populate server reception time, but legacy rows may retain NULL; measurement projection currently passes through the stored value. Historical nulls must be represented as unknown, not fabricated timestamps.
+
+### Cross-cutting identity and tenant boundary
+- The three write routers revalidate user/org/unit/set/action grants in their handler transactions and lock the relevant authority rows. They still rely on the request principal established by the pre-request authentication dependency; the previously documented managed identity epoch/proof transaction-binding gap remains.
+- Several actor references are ordinary user FKs rather than composite organization/user FKs. Application joins and grant checks are not a universal database tenant boundary. No persistent RLS, tenant-bound DB login or trusted transaction tenant context was found/implemented in this source review.
+- Gateway database triggers are stronger than the provisioning-record schema in this area. Do not infer that one table's immutability guards apply to adjacent provisioning or telemetry tables.
+- No schema/RLS/trigger changes are proposed in this increment. First reconcile every direct writer, privilege boundary, historical receipt contract and intended read-after-revocation policy.
+
+### Open work
+1. Specify and implement only after complete writer audit: DB-enforced device provisioning transition guards and actor/organization integrity.
+2. Decide whether revoked device/gateway keys permit historical measurement/diagnostic reads; specify independent read-grant and retention semantics.
+3. Reconcile `forest_gateway_read_grants` with the actual gateway/measurement read endpoints and frontend call sites.
+4. Continue spatial workspace/assessment, dossier, site-design and equipment handler SQL/transaction review.
+5. Complete repository-wide direct-SQL writer, migration, grant/privilege, route, environment and deployment mapping before schema/RLS changes.
+
+No tests, workflows, app startup, browser/API request, DB probe, migration replay, scanner, Docker build, runtime validation, field activity or deployment was performed.
+
+Status: ENGINEERING_OPEN — DEVICE/GATEWAY/MEASUREMENT HANDLERS SOURCE-REVIEWED — DEVICE PROVISIONING DB TRANSITION GUARD OPEN — HISTORICAL READ-AFTER-REVOCATION POLICY OPEN — GATEWAY READ-GRANT RECONCILIATION OPEN — IDENTITY EPOCH TRANSACTION BINDING OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
