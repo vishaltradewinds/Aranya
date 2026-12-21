@@ -258,3 +258,17 @@ Status: ENGINEERING_OPEN — BACKEND SOURCE AUDIT PARTIAL — FRONTEND CORE SOUR
 - Documentation commit: `0e2ffc414f07399aad5c5e98e48a0832bded399b`.
 
 Status: ENGINEERING_OPEN — BACKEND SOURCE AUDIT PARTIAL — FRONTEND CORE + ECONOMY/ADMIN SAMPLES REVIEWED — FULL FRONTEND/BACKEND ROUTE MATRIX OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+### Frontend-to-backend route/authority crosswalk — 21 December 2026
+
+- Re-read current branch `main.py`, runtime configuration, authentication, forest context and observation routers, commercial AI/network/journey/work/transaction/evidence-object routers, and the forest/economy workspace and administration pages.
+- Confirmed registration gates: economy routers require `economy_enabled`; forest context/observation require `forest_enabled`; additional wildfire lifecycle, dossier, ASU, device, gateway, measurement, equipment and spatial routers require forest-enabled development/test plus simulation. Production startup remains rejected by `require_release_authority`.
+- Recorded initial frontend-to-backend path ownership and authority crosswalk in architecture section 26. Commercial routes use permission dependencies and scoped application checks; journey and scope are transactional; task/evidence/review and handover/acceptance routes enforce parent/packet/recipient checks in source.
+- Confirmed the forest identity administration page calls fixed synthetic `/fixture/forest/administration/*` paths and is not mounted in normal application. Economy identity administration says the production administration service is not enabled; reviewer-grant UI is gated by the credential-lab frontend flag and lab-only contracts.
+- Confirmed frontend helpers use bearer authorization with no-store, redirect-error and credentials-omit. Client-side capability gates are not server authority.
+- The matrix remains partial: all individual forest component endpoints, identity qualification routes and every simulation router declaration still need a complete crosswalk. No runtime route enumeration or environment inspection occurred.
+- No tests, workflows, app startup, browser/API calls, database operations, migrations, Docker builds or deployment were executed.
+- Architecture section 26 committed as `78165de37f07c304872b61124ba8331a74f88ec1`.
+
+Status: ENGINEERING_OPEN — INITIAL FRONTEND/BACKEND ROUTE CROSSWALK RECORDED — FOREST/IDENTITY ROUTE ENUMERATION OPEN — BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
