@@ -83,3 +83,35 @@ These tests are pure synthetic tests. They do not connect to a live database or 
 No production identity provisioning, live grants, identity-provider mutation, route activation, deployment, merge, procurement, field activation, statutory submission or TRL advancement is authorised by this mapping or its tests.
 
 Checkpoint: `ARANYA-2026-12-19-IDENTITY-CODE-CONTROL-MAP`
+
+
+## 7. Managed forest verifier integration — engineering increment 2026-12-21
+
+The earlier statement that the managed verifier was unmounted is superseded for the mounted forest authentication dependency by the source changes below. This increment does **not** close the separate canonical approval/transaction, institutional authority, production RLS or release gates.
+
+### Implemented on the existing PR #3 branch
+
+- `backend/app/managed_identity_resolution.py` now resolves both commercial and forest identities. The forest projection requires an active Forest Department user, an allowed forest role, matching organisation, current epoch-to-receipt linkage, matching identity binding, matching request/action/role/digest, and a current unrevoked enrollment/reactivation proof. Missing or inconsistent records deny.
+- `backend/app/auth.py` now uses the Ed25519 managed verifier for forest requests in staging and production. Missing trust configuration returns unavailable; invalid credentials or stale epochs are rejected. Managed environments do not fall back to legacy HS256 forest tokens. Development/test retain their existing synthetic/legacy path unless the managed trust variables are explicitly configured.
+- `backend/app/runtime_config.py` now requires a valid managed forest trust snapshot when the managed application domain is `forest`.
+- `backend/tests/test_managed_identity_resolution.py` adds synthetic forest current-state, stale epoch, revoked proof, inactive account, wrong role/domain, mounted auth and no-legacy-fallback cases.
+- `backend/tests/test_runtime_config.py` adds missing/invalid trust snapshot configuration cases.
+
+### Managed forest trust configuration contract
+
+Required only when `ARANYA_ENV` is `staging` or `production` and `ARANYA_APPLICATION_DOMAIN=forest`:
+
+- `ARANYA_FOREST_IDENTITY_ISSUER`: HTTPS issuer URL; no credentials, query or fragment.
+- `ARANYA_FOREST_IDENTITY_VERIFY_KEYS`: JSON object of one or two distinct key IDs mapped to lowercase 64-character Ed25519 public-key hex values. Duplicate IDs and duplicate key material are rejected. The raw JSON is bounded to 512 characters.
+
+The verifier uses strict issuer/audience/domain/role/epoch claims and the canonical database resolver. Trust keys are public verification material only; this change does not create an issuer, sign tokens, provision identities, or establish institutional appointment evidence.
+
+### Explicit limits
+
+- The resolver is a pre-request current-state snapshot. It does not itself hold locks through downstream writes or prove atomic authorisation for a mutation.
+- Forest consent/approval recording and the fixture executor remain lab-only; no production identity administration API is mounted by this increment.
+- The current forest lifecycle proof is accepted only while its canonical proof is unrevoked and within its validity interval. Operational provider trust, evidence custody and independent institutional review remain outstanding.
+- This change does not install persistent tenant RLS, alter database grants, inspect a live Neon project, or verify production role privileges.
+- The source and test changes have been committed to the existing PR #3 branch. **No test suite or workflow was started after these engineering changes**, in accordance with the engineering-first sequencing instruction. The new tests are authored but unexecuted.
+
+Next phase after engineering freeze: run the consolidated validation suite once, inspect all results, then address any evidence-backed defects in a new engineering increment before another validation cycle.
