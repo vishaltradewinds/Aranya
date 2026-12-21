@@ -311,3 +311,43 @@ A source review of revisions `0002`, `0003`, `0008`, `0012`, and `0019`–`0023`
 6. Do not promote satellite fixtures or simulated wildfire observations to operational evidence. Provider adapters, calibration, quality controls, uncertainty, independent validation and field acceptance are separate engineering gates.
 
 No jurisdiction tables, statutory authority grants, geographic boundaries or field records were added in this increment. This is a source-grounded architecture decision and evidence boundary, not a claim of official departmental acceptance.
+
+
+## 15. Database tenant-context trust boundary — source review and decision gate
+
+A bounded source review of `db.py`, `auth.py`, `managed_identity_token.py`, `managed_identity_resolution.py`, `db_security_probe.py`, `db_login_probe.py` and `runtime_config.py` clarifies the present boundary:
+
+### 15.1 Current runtime
+
+- `backend/app/db.py` constructs one process-global SQLAlchemy engine from `RUNTIME.database_url` and one shared `SessionLocal` factory. The reviewed runtime does not route requests to tenant-specific database credentials or pools.
+- Application authentication verifies a bearer token and constructs a `Principal(user_id, organization_id, role, ...)`. Managed forest identity verification additionally checks issuer, audience, EdDSA signature, epoch and a current canonical identity resolver. This is application-side identity verification; it does not cryptographically bind PostgreSQL's current session to the tenant.
+- No reviewed request path establishes an unforgeable database tenant identity before every tenant-scoped query.
+- A session variable/GUC populated from `Principal.organization_id` by the application would remain caller-writable under a shared runtime login. A policy that trusts that value alone is rejected.
+
+### 15.2 Existing lab evidence — strictly bounded
+
+- `db_security_probe.py` contains rollback-only synthetic role/RLS checks using temporary roles, policies and synthetic rows. It does not create persistent runtime roles or policies.
+- `db_login_probe.py` contains a synthetic direct-login experiment with temporary tenant-specific LOGIN roles, random in-process passwords, temporary RLS policies, and API checks. It is a lab qualification path, not a production connection broker, credential lifecycle, or deployed runtime configuration.
+- Neither probe has been run on this increment/current head. Their source code is not evidence of live Neon roles, policies, login separation, or production tenant isolation.
+
+### 15.3 Option assessment
+
+| Option | Security property required | Operational cost / unresolved issue | Current decision |
+|---|---|---|---|
+| Tenant-bound database login plus connection broker | PostgreSQL derives tenant identity from authenticated database role/session; application cannot choose arbitrary tenant role or assume role without broker-held authority | Per-tenant credential issuance, rotation/revocation, pool isolation, connection exhaustion, fail-closed routing, cross-tenant worker access, and broker compromise boundary must be designed. Existing direct-login probe is only synthetic. | Viable candidate for a lab architecture; not implemented or approved for production. |
+| Signed tenant context verified inside PostgreSQL | DB must independently verify issuer, tenant, actor, domain, role, epoch, expiry, audience and revocation; application must not be able to mint or alter claims | Requires a supported database-side verifier and independent key custody/rotation, replay resistance, canonical serialization, revocation freshness, function privilege hardening and operational recovery. App-side EdDSA verification alone is insufficient for RLS. | Not approved until a concrete DB-verifiable cryptographic primitive and key-custody model are proven. |
+| Shared login plus caller-set GUC | Would require GUC value to be unforgeable to the request/application role | A caller with the shared login can set or replace ordinary custom GUC values; policies trusting them can be bypassed by arbitrary tenant claims. | Rejected as a sole tenant authorization boundary. |
+
+### 15.4 Required decision evidence
+
+Before implementing persistent RLS, prepare a threat model covering application compromise, SQL injection, arbitrary SQL under the runtime login, connection-pool reuse, background workers, migrations, support/admin access, cross-tenant review, emergency access, credential rotation and revocation. The selected mechanism must demonstrate:
+
+1. The request cannot select or forge another tenant's database identity.
+2. Every pooled connection is reset and re-bound safely; no previous tenant context can leak.
+3. Tenant and actor identity are bound to domain, role, epoch, expiry and revocation semantics.
+4. Cross-tenant review and sender/recipient handover are explicit, exact-grant exceptions, not broad RLS bypasses.
+5. The migration owner, runtime login, function owner, BYPASSRLS status, table owner and FORCE ROW LEVEL SECURITY behavior are specified and independently reviewed.
+6. Workers, scheduled processes, import jobs, read replicas and operator tools have explicit identities and policies.
+7. Failure of the broker/verifier, stale identity state, unavailable key material or unknown tenant must fail closed.
+
+No option is selected in this increment. Do not create persistent roles, policies, grants, tenant credentials or broker services until the threat model and supported mechanism are approved. No live database or environment was accessed.
