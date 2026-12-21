@@ -37,7 +37,7 @@ def make_equipment_workspace_router(engine, *, simulation: bool):
                     approved=valid and d['approved_by'] is not None and d['approved_at'] is not None and d['approved_by']!=d['registered_by']
                     revoked=d['revoked_by'] is not None or d['revoked_at'] is not None
                     records.append(dict(key_id=d['key'],device=d['device'],status='REVOKED' if revoked else 'UNVERIFIED' if not valid else 'APPROVED' if approved and d['active'] else 'INACTIVE' if approved else 'PENDING' if not d['active'] else 'UNVERIFIED',
-                        can_measure=bool(measurement and approved),
+                        can_measure=bool(measurement and approved and d['active'] and not revoked),
                         can_approve=bool('APPROVE' in actions and valid and not approved and not revoked and not d['active'] and d['registered_by']!=p['actor']),
                         can_revoke=bool('REVOKE' in actions and valid and not revoked),
                         digest=d['digest'] if actions and valid else None))
