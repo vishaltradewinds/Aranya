@@ -1,0 +1,50 @@
+# ARANYA engineering-first resume checkpoint — 21 December 2026
+
+## Governance and repository state
+
+- Repository: vishaltradewinds/Aranya
+- Pull request: #3 — https://github.com/vishaltradewinds/Aranya/pull/3
+- Branch: cto/spatial-postgis-qualification
+- Latest commit in this increment: 80c7a72b3ed1a7ec08053b131dd8816f8c18f9b2
+- PR remains open, draft and unmerged; production remains HOLD.
+- User instruction: complete platform engineering first; tests and consolidated validation later.
+- Continue only on this existing PR branch. No new branch/workspace, merge, deployment, production DB mutation, identity provisioning, staging configuration, procurement or field activity without explicit approval.
+
+## Engineering changes in this increment
+
+1. Added backend/app/schema_inventory.py as read-only engineering instrumentation. It inventories SQLAlchemy metadata, visible database tables/columns/constraints/indexes, Alembic revisions, PostgreSQL schemas, views, materialized views, sequences, relation owners/RLS flags, policies, triggers, functions, extensions, table grants and role memberships. It does not issue DDL/DML and does not infer tenant ownership.
+2. Expanded the tenant-isolation architecture document with source-level ORM findings:
+   - one module-level SQLAlchemy engine and SessionLocal from one DATABASE_URL;
+   - lots has producer_id but no organization_id; journeys has stakeholder_id but no organization_id;
+   - audit_events.entity_id, evidence.entity_id and evidence_objects.entity_id are generic references without a declared FK to one canonical parent;
+   - several actor/assignment/custody/party/payment fields are strings without user FKs;
+   - selected evidence_id references lack declared ORM foreign keys;
+   - commercial scope and grant tables are distinct canonical ownership and sharing structures.
+3. Expanded the inventory utility's catalog scope; no execution or validation of the utility has occurred.
+4. Documented that the current spatial UI/backend remains a synthetic local-grid system using SRID 0 synthetic coordinates, not authoritative geography, surveyed boundaries, field GNSS, or operational acceptance.
+
+## Current engineering status
+
+- DB-04 catalog inventory: instrumentation added; not run. Complete catalog, all migration parity, default privileges, column grants, full object ownership and all schema objects still need evidence.
+- Tenant ownership: source gaps identified; canonical lot/journey ownership and polymorphic audit/evidence references still need resolution.
+- Tenant trust boundary: decision remains open. Caller-writable GUC-only authorization is rejected. No tenant broker, tenant-bound login lifecycle, signed database-verifiable context, persistent RLS policies, tenant-specific credentials or runtime grants have been implemented.
+- Forest identity: the existing managed verifier and synthetic transaction-bound dual-consent executor remain bounded lab/source implementations. No production authorization service, institutional administrator pair, real authority evidence, or live key custody.
+- Spatial: synthetic local-grid and PostGIS containment source exists; no authoritative CRS, field boundary provenance, surveyed asset geometry or field acceptance.
+- Database roles/RLS: no persistent role/RLS migration or live Neon catalog evidence.
+- Production/staging: HOLD.
+
+## Test and validation gate
+
+No tests, test suites, workflows, migration replays, PostgreSQL probes, inventory commands, or consolidated validation were started in this increment. Do not report prior-head results as current-head results. Testing remains deferred until engineering freeze.
+
+## Next engineering sequence
+
+1. Complete source and migration inventory for every schema object and reconcile ORM, Alembic revisions, raw SQL, triggers, functions, views, partitions, grants and role ownership.
+2. Resolve canonical ownership for lots, journeys, audit/evidence references, actor identifiers, handover sender/recipient semantics and exact cross-tenant review grants.
+3. Threat-model and select the database-authenticated tenant context mechanism. It must resist arbitrary caller-supplied GUC values and must bind tenant, actor, domain, role, epoch, expiry and revocation semantics.
+4. Design and implement tenant isolation and least-privilege roles in disposable lab-only migrations after the schema inventory and trust boundary are settled.
+5. Complete transaction-bound production identity authorization design separately from the existing synthetic fixture executor.
+6. Complete spatial governance architecture and source integration without promoting synthetic geometry to field evidence.
+7. Freeze engineering only after all source changes and documentation are complete; then run consolidated validation once on the frozen exact head.
+
+Checkpoint status: ENGINEERING_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
