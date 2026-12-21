@@ -782,3 +782,52 @@ The UI's action-path map is assembled in `frontend/app/forest/page.tsx`; the bac
 - No tests, app startup, browser requests, API calls, database operations, migrations, workflows or deployment were performed.
 
 Status: FOREST UI ENDPOINT OWNERSHIP — SOURCE CROSSWALK RECORDED; IDENTITY/REVIEWER LAB MOUNT BOUNDARIES — SOURCE CROSSWALK RECORDED; HANDLER-LEVEL AUTHORIZATION/SQL AUDIT — OPEN; TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+### Handler-level forest authorization and SQL audit — 21 December 2026
+
+Scope: source review of `forest_context.py`, `wildfire_observation.py`, `wildfire_review.py`, `wildfire_lifecycle.py`, their shared auth/RBAC and incident/response/closure/recovery authority helpers, and the directly related frozen migration definitions `0001`–`0005`, `0019`–`0023`, and `0032`. No migration was replayed and no database was queried.
+
+#### Forest context
+- `current_forest_principal` is required. The read query binds organization, unit, user and token role, requires a Forest Department organization, and joins active user, unit and context grant. A role change or inactive membership therefore fails the SQL predicate.
+- The endpoint uses a read-only connection and returns 404 for absent/unauthorized context. It does not lock grant/user/unit rows; this is a point-in-time read and must not be reused as authorization for a later write.
+- Migration `0002` gives units an organization-scoped composite identity and parent FK, and context grants a composite PK/FK to unit plus a user FK. The grant-to-user organization relationship is not a composite FK; handler SQL verifies user organization explicitly.
+
+#### Observation intake and own history
+- Both endpoints require the forest principal, simulation enabled, and the observation-submit action role. The role matrix permits field, control-room and supervisor roles only.
+- Submission rejects reserved `signed:` event IDs, canonicalizes the observation payload and hashes it, then checks active observation grant + context grant + active unit/user + Forest Department organization and current role inside the write transaction.
+- PostgreSQL uses `FOR SHARE` over authority rows; SQLite uses `BEGIN IMMEDIATE`. Insert uses the unique organization/unit/submitter/client-event key. The follow-up read verifies the stored digest, returning 409 on key reuse with different content; identical replay returns the existing row.
+- The history endpoint is scoped to the caller's own submissions, filters simulated records and excludes signed-prefixed IDs, limits to 100 with a continuation flag, and returns no-store. It rechecks the same authority predicate but does not lock authority rows because it is read-only.
+- Migration `0003` constrains simulated=true and allowed observation kinds, and establishes the replay uniqueness key. It does not composite-bind the submitter to the organization at the FK level; handler authorization checks that relationship.
+
+#### Independent review
+- Review queue, reviewed candidates and review action require simulation enabled, a review-capable role (control room or supervisor), active review grant and context grant, active unit/user, matching role and Forest Department organization.
+- The review queue excludes the submitter and already-decided observations. Reviewed-candidate reads are limited to the current reviewer and supported decisions; source digest is rechecked against the observation digest before returning the item.
+- The write path locks the observation row on PostgreSQL, checks the caller is not the submitter, compares the supplied source digest, inserts one terminal decision, and verifies any conflict against the exact actor/decision/reason/digest tuple. A conflicting prior decision fails with 409.
+- Migration `0005` provides a separate review grant and one decision per observation. The review decision's reviewer FK proves user existence, but the migration does not independently encode the reviewer organization/unit; handler authorization and later composite lifecycle FKs provide the reviewed path's application/source binding.
+
+#### Synthetic incident/response/closure/recovery and lifecycle projection
+- Reviewed the imported authority SQL and write handlers in `wildfire_incident.py`, `wildfire_response.py`, `wildfire_closure.py`, and `wildfire_recovery.py` because the lifecycle projection composes their grants and records.
+- Incident opening requires a separate incident grant and a supported independent review; the opener differs from submitter and reviewer. Response assignment requires a separate response grant and an active field assignee with context grant; assigner differs from assignee. Execution is bound to the assigned officer. Closure requires a separate closure grant and a completed execution, and the closer differs from executor, assigner and opener. Recovery assessment requires a separate recovery grant and assessor differs from closer.
+- The source digest and execution digest are re-derived/compared across lifecycle stages. The migrations `0019`–`0023` add composite source/actor FKs, uniqueness constraints and immutable-row triggers for PostgreSQL plus update/delete guards for SQLite. These are synthetic exercise records only.
+- Lifecycle GET is simulation-only and read-only. It verifies a current context grant, computes action visibility from independent action grants and RBAC, scopes the joined records to organization/unit, and explicitly returns operational incident, response, physical activation and ecological outcome verification as false. It is not a dispatch or command endpoint.
+- The lifecycle projection uses `_EXECUTOR` to establish a currently active context-granted user, then independently checks the per-stage grants. The execution action is role-gated and the underlying execution row is bound to the actor's assignment. No write is performed by this projection.
+
+#### Identity, tenant and schema boundary findings
+- `current_forest_principal` uses the managed issuer/key path in staging/production and fails closed when issuer or verification keys are incomplete. Managed token verification resolves the current account, role and epoch through `managed_identity_resolution.py`; that module explicitly describes this as a pre-request snapshot.
+- The route handlers revalidate active user, role, organization, unit and action grants in their own SQL transactions. They do not revalidate the managed identity epoch/proof within the same transaction as a write. This leaves a revocation/epoch race between pre-request identity resolution and the handler transaction; transaction-bound identity authorization is a production blocker.
+- Legacy HS256 forest principal parsing remains available outside managed/staging/production when the managed issuer/key environment is absent. This is a development/test compatibility path, not managed identity proof; runtime configuration and deployment wiring still require exhaustive reconciliation before release.
+- Forest grant tables consistently scope grants to organization/unit/user and their context-grant lineage, but several grant-to-user relationships are not composite FKs proving that the user belongs to the grant organization. The reviewed handlers join users on both ID and organization, so these handlers deny mismatched rows; the schema is not a universal tenant boundary for other writers or direct SQL.
+- No reviewed evidence establishes database RLS, tenant-bound DB credentials, or a transaction-bound trusted tenant identity. Application predicates are not equivalent to database-enforced tenant isolation.
+- No schema or RLS changes are proposed in this increment. All remaining writers, raw SQL call sites, migration compatibility and identity semantics must be reconciled first.
+
+#### Open work
+1. Design transaction-bound managed identity/epoch/proof validation for every write path, with revocation ordering and connection/pool semantics explicitly specified.
+2. Complete grant-to-user organization composite integrity design and audit every grant writer before migration design.
+3. Continue handler SQL/transaction review for device provisioning, gateway diagnostics, measurement, spatial workspace/assessment, dossier, site design and equipment.
+4. Continue repository-wide caller, route, env, frontend, workflow and deployment mapping before any schema/RLS implementation.
+5. Preserve separate statutory authority, physical activation, institutional evidence and field acceptance gates; none is established by these synthetic routes.
+
+No tests, workflow, application startup, browser/API request, DB probe, migration replay, scanner, Docker build, runtime validation, field activity or deployment was performed. This is source review only.
+
+Status: ENGINEERING_OPEN — FOUR CORE FOREST HANDLERS AND SYNTHETIC LIFECYCLE AUTHORITY SOURCE-REVIEWED — IDENTITY EPOCH TRANSACTION BINDING OPEN — GRANT-TO-USER COMPOSITE INTEGRITY OPEN — REMAINING FOREST HANDLER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
