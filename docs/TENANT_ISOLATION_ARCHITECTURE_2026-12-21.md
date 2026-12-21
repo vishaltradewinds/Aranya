@@ -1049,3 +1049,66 @@ Status: ENGINEERING_OPEN — REPOSITORY TREE INVENTORIED — TARGETED SOURCE REC
 6. Only after engineering freeze, request explicit authorization for disposable tests and DB qualification.
 
 Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED — IDENTITY FIXTURE LABS DISTINCT FROM PRODUCTION — EVIDENCE OBJECT CROSS-STORE ATOMICITY OPEN — ASSET/OEM PHYSICAL ACCEPTANCE UNVERIFIED — FULL IMPORT/CALLER AND WRITER/MIGRATION AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend session, authentication, service-worker and action reconciliation — increment 3 — 21 December 2026
+
+### Frontend surface and browser persistence
+- Reviewed all 18 frontend app TSX files and the app root/layout, PWA manifest, service-worker source, Next configuration, build-profile scripts, package scripts and encrypted draft-backup helper.
+- No localStorage, sessionStorage, IndexedDB, document-cookie, WebSocket, EventSource or sendBeacon usage was found in the 18 app TSX files. Bearer tokens are held in React component state and passed in Authorization headers. No token is written to browser persistent storage by the reviewed frontend source.
+- Authenticated API fetches consistently use cache:no-store, redirect:error and credentials:omit. API origin is constrained to HTTPS, or HTTP loopback for local qualification, with no URL credentials/query/hash/path. These are browser client controls; backend route authentication and authorization remain authoritative.
+- No navigator.serviceWorker registration call was found in the reviewed app components. A service-worker source file and manifest exist, but repository frontend source does not register the worker. Do not describe offline/PWA operation as active based solely on those files.
+- If separately registered by an external mechanism, the current service worker caches only the neutral root navigation and manifest, skips requests with Authorization, rejects cross-origin caching, and does not cache API or workspace routes. It deletes prior aranya-vN caches during activation. No authenticated data is deliberately cached by this source.
+- Root layout links the manifest but does not register a service worker. No custom token persistence or background sync implementation was found.
+- Browser storage findings are bounded to checked-in frontend source; browser extensions, injected scripts, hosting middleware, reverse proxies and external service-worker registrations are outside this source audit.
+
+### Forest workspace session and draft lifecycle
+- Forest login posts the supplied token to the scoped forest context route, then stores token/unit/mode in in-memory React session state and clears the password input. The shared API helper sends bearer token, no-store, redirect:error, credentials:omit.
+- Forest main workspace does not persist the bearer token or session/drafts in browser storage. Session-only manual drafts are bounded to 20 in-memory records. The optional explicit backup is encrypted with PBKDF2-SHA-256 derived AES-256-GCM; a separate passphrase is required. Restore requires a fresh server response before and after decryption and exact origin/API-origin/scope digest matching. Restore never auto-submits; retry is an explicit user action.
+- Draft backup is an export/import file workflow, not background synchronization or offline authentication. Old exported files may retain previously acknowledged drafts; users must manage/delete their own copies.
+- Forest workspace has no client-side expiry timer for its main session. Backend token checks remain the authority; an expired token can leave the UI appearing connected until a request is rejected. This is a UX/session-clearing gap, not evidence of backend authorization bypass.
+- Forest disconnect clears the in-memory session and unsent drafts only after explicit confirmation, then replaces the document. The UI correctly states this is local logout, not revocation of the separately issued bearer credential.
+- Forest fetch helper does not attach AbortController signals; disconnect performs full-document replacement. No local background retry or automatic draft submission found.
+- Forest actions validate receipt scope/digest/status and refresh server state after writes. Client-side receipt validation improves display/recovery but is not a substitute for server-side transaction authorization.
+
+### Economy workspace and administration sessions
+- Economy access token and returned identity/session are held in React state; login clears the password input. No browser persistence found. Fetches use no-store, redirect:error and credentials:omit.
+- The /api/v1/ai/session endpoint is an identity/session check only; its backend docstring explicitly says it does not issue or refresh credentials. It is served by the economy AI router when the economy domain is enabled.
+- Provider challenge/exchange UI is compile-time gated by NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB. The backend read-profile installer is stricter: only integrated test simulation on the exact aranya_lab PostgreSQL fixture is accepted, and it rejects non-GET operations except one precisely configured fixture transition/review/handover route. The public key is not a credential issuer or managed release authority.
+- Economy read-only epoch sessions get a client expiry timer; ordinary full commercial bearer sessions do not get the same explicit timer. Backend token/permission checks remain authoritative. Revocation is detected on a denied request, then UI state is cleared by the workspace flow.
+- Economy work, journey, evidence, review, handover and transaction screens use shared in-memory session props and per-operation AbortControllers. Cleanup aborts in-flight requests on unmount; unconfirmed write recovery is explicitly surfaced, and automatic retries/offline upload/settlement are not enabled.
+- Economy stakeholder administration and reviewer-grant UI clear in-memory tokens/data on disconnect, abort pending requests, apply bounded expiry timers to governed profiles and require exact request/digest confirmation before separate approval/execution. These controls are client-side workflow safeguards; server and database authority remain mandatory.
+
+### Qualification UI versus mounted backend routes
+| Frontend surface | Requested backend route family | Main bootstrap status | Interpretation |
+|---|---|---|---|
+| Forest workspace | /api/v1/forest/units/*, /api/v1/wildfire/units/* | Forest context/observation routes when forest enabled; advanced dossier/review/device/gateway/spatial/lifecycle routes only development/test + simulation | Simulation qualification, not production forest operations |
+| Forest stakeholder administration | /fixture/forest/administration/* | Not mounted by main.py; separate forest_identity_admin_lab app | Isolated fixture admin, not normal API production route |
+| Economy workspaces | /api/v1/ai, /api/v1/network, /api/v1/journeys, /api/v1/work, /api/v1/transactions, /api/v1/evidence | Mounted only when economy domain enabled | Commercial API still depends on backend principal and parent-scope checks |
+| Economy stakeholder administration | /api/v1/identity/requests* | Main app installs only the conditional epoch read-profile dependency; governed write implementation remains isolated fixture lab/unmounted | UI qualification candidate, not production identity administration |
+| Economy reviewer-grant administration | /api/v1/reviewer-grants* | Separate reviewer-grant HTTP lab is not mounted in main.py | Synthetic cross-org proof only; UI visibility is not backend route availability |
+| Provider credential challenge/exchange | /api/v1/identity/credential/challenge and /exchange | Build-flag UI only; read-profile backend has exact fixture-only gate and no general credential issuer | Not production IdP integration or credential issuance |
+
+### Action-to-authority observations
+- Forest workspace routes derive unit from encoded path and use separate observation, review, lifecycle, dossier, device, gateway, measurement, spatial and equipment endpoint families. The prior handler audits remain the source for action-level grants, locks and synthetic-only response semantics. The frontend does not supply a role or grant as authority.
+- Forest administration page uses a fixed organization/target fixture and the dedicated fixture endpoint. It validates bounded status/history/receipt shape, expiry and exact request digest; the backend fixture app checks token, exact database/login, actor separation and canonical status. Its source is not installed in normal main.py.
+- Economy identity admin UI's governed request/approval/execution controls are conditional on the returned profile, expiry and capability flags; exact digest confirmation and separate actor actions are required. The production administration service is explicitly described as not enabled. The main app's epoch read-profile dependency rejects non-GET writes except a single fixture path selected by runtime configuration.
+- Reviewer-grant UI checks profile, request/receipt linkage, capability actions, version and digest, independent confirmation and post-mutation readback. Its separate HTTP backend constructs a restricted fixture role and canonical stored routines; it is not a production route.
+- Build flag NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB changes which qualification UI is displayed; it does not install routes, issue credentials, grant permissions or authorize writes. Backend route registration and DB authority are separate.
+- Build profile validates explicit lab/staging/production domain and API origin. Managed profiles require HTTPS and a single named domain, credential-lab flag false, but the checked-in Next build enforcement intentionally authorizes only lab builds; managed frontend build remains HOLD. The existence of a profile string does not mean a managed frontend artifact was built.
+- The home page deliberately links forest and economy and labels both qualification/synthetic status. Backend domain gating, not hidden navigation, controls API route registration.
+
+### Frontend-to-backend issues retained for engineering freeze
+1. Add a bounded client session-expiry/clear mechanism to the main forest workspace, based on an authoritative server-provided expiry; do not invent expiry locally if the context response does not provide it. Backend must continue checking every request.
+2. Reconcile whether ordinary commercial sessions need the same client-side expiry UX as epoch read-only sessions; server-side expiry remains mandatory.
+3. Explicitly document service worker as unregistered/inactive unless an approved registration mechanism is added. If later registered, preserve strict public-shell-only cache behavior and test upgrade/deletion boundaries after authorization.
+4. Confirm production build/release pipeline intentionally remains blocked by lab-only build authorization; do not relax without separate domain and identity qualification.
+5. Keep fixture admin/provider/reviewer-grant screens visibly disabled or unavailable in managed builds and retain backend unmounted/fixture-only boundaries until a production identity control plane is independently designed and authorized.
+6. Continue static route/action reconciliation for all child panels and ensure every UI affordance corresponds to a registered backend route in the selected runtime profile. Do not use browser automation yet.
+
+### Audit limits and actions not taken
+- This was source-only review of checked-in frontend code and selected backend route/bootstrap modules; no browser session, browser storage inspection, local server, API call, token, service worker, test, build or deployment was used.
+- No code, route, identity, service-worker, cache, build-profile or schema change was made.
+- No tests/workflows, migrations, database probes, application startup, browser automation, API requests, object storage, MQTT, subprocess fixtures, scanner, Docker build, deployment or field activity performed.
+
+Status: ENGINEERING_OPEN — FRONTEND SESSION/STORAGE SOURCE AUDIT RECORDED — SERVICE WORKER PRESENT BUT NOT REGISTERED IN CHECKED-IN APP — IDENTITY ADMIN UIs DISTINCT FROM MOUNTED PRODUCTION ROUTES — FOREST CLIENT EXPIRY UX GAP — MANAGED FRONTEND BUILD HOLD — ACTION/ROUTE MATRIX PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
