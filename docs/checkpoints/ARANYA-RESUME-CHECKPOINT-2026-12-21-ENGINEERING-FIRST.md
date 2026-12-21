@@ -233,3 +233,16 @@ Status: ENGINEERING_OPEN — HIGH-RISK SOURCE REVIEW PARTIAL — AST INVENTORY U
 - Documentation commit: `45b2c53ff0cb504e3f419e0a9175c4c222a0b256`.
 
 Status: ENGINEERING_OPEN — SOURCE REVIEW EXPANDED — ADVISORY WORKER DIRECT CALLER IDENTIFIED — FULL ROUTE/CALLER/ENVIRONMENT/FRONTEND GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+### Frontend/API/build boundary source review — 21 December 2026
+
+- Inspected the forest workspace API helper and action flows, equipment/planning/ecology/preparedness/commissioning/lifecycle/readiness components, encrypted draft backup, service worker, package scripts, build-profile enforcement, CI workflow and selected API/frontend Dockerfiles.
+- The browser API helper allows HTTPS or loopback HTTP only, rejects URL credentials/query/fragment/non-root paths, sends bearer auth with no-store, redirect-error and credentials-omit behavior. The token is held in React session state and the entry field is cleared after context connection; no persistent browser storage use was found in the inspected path.
+- Manual observation drafts are synthetic/session-only. Explicit backup uses PBKDF2-SHA256 (600,000 iterations) and AES-256-GCM, binds to browser/API origins and server scope digest, rechecks scope around restore, and never auto-submits restored drafts. Service worker caches only neutral root/manifest and excludes authenticated/API responses.
+- Readiness UI joins separately authorized snapshots by canonical set ID, reports partial scope and treats missing rows as unknown. Frontend response checks are defense-in-depth only; backend remains the authority.
+- Managed frontend builds fail closed pending independent domain/identity qualification; the inspected frontend candidate Dockerfile builds with explicit lab profile/loopback API. Root API Dockerfile defaults to immutable Wolfi/evidence-locked OS package runtime, non-root UID 10001; source alone does not prove deployment.
+- CI workflow definitions include tests and lab build, but none were run in this increment. No browser, service worker, npm, Docker, API or deployment activity occurred.
+- Added architecture section 24 with frontend/API/build boundaries and remaining frontend/environment mapping work. Documentation commit: `c6069555d3b36f79dd8ada9fedd3ad665e432acd`.
+
+Status: ENGINEERING_OPEN — BACKEND SOURCE AUDIT PARTIAL — FRONTEND CORE SOURCE REVIEWED — COMPLETE ROUTE/CALLER/ENVIRONMENT MAP OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
