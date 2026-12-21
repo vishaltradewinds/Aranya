@@ -733,3 +733,52 @@ This is a source-derived route matrix, not a runtime route enumeration. Frontend
 - Tests, workflows, app startup, API calls, database operations, migrations, Docker builds, browser automation and deployment were not run.
 
 Status: ROUTE MATRIX — INITIAL SOURCE CROSSWALK RECORDED; FOREST COMPONENT/IDENTITY ROUTE ENUMERATION OPEN — BACKEND MODULE AUDIT PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD.
+
+
+## 27. Forest UI endpoint and identity qualification crosswalk — 21 December 2026
+
+This section extends section 26 from router-family ownership to the concrete endpoints called by the forest workspace and economy administration UI. It is still source-only; no running application or configured environment was inspected.
+
+### Forest workspace: concrete endpoint ownership
+
+| UI operation | Backend endpoint | Router owner | Gate / source authority |
+|---|---|---|---|
+| Lifecycle snapshot | `GET /api/v1/wildfire/units/{unit}/incident-lifecycle` | `wildfire_lifecycle.make_lifecycle_router` | Forest + development/test + simulation registration; forest principal; simulation check in handler. |
+| Device health | `GET /api/v1/forest/units/{unit}/device-health` | `device_health.make_device_health_router` | Forest + development/test + simulation registration; forest principal; `device:health:read`. |
+| Equipment workspace | `GET /api/v1/forest/units/{unit}/equipment-workspace` | `equipment_workspace.make_equipment_workspace_router` | Forest + development/test + simulation registration; forest principal; simulation plus one of equipment/measurement/health read capabilities. |
+| Spatial workspace | `GET /api/v1/forest/units/{unit}/spatial-workspace` | `spatial_workspace.make_spatial_router` | Forest + development/test + simulation registration; forest principal; `spatial:read`. |
+| Gateway workspace | `GET /api/v1/forest/units/{unit}/gateway-workspace` | `gateway_workspace.make_gateway_workspace_router` | Forest + development/test + simulation registration; forest principal; `gateway:diagnostic-read`. |
+| Dossier list / export | `GET /api/v1/forest/units/{unit}/dossiers`; `GET .../dossiers/{id}/engineering-export` | `deployment_dossier.make_dossier_router` | Simulation-only registration; forest principal; dossier action gates; source documents remain declarations, not independently verified. |
+| Dossier review | `GET /api/v1/forest/units/{unit}/dossier-review` and review actions | `dossier_review.make_dossier_review_router` | Simulation-only registration; forest principal and review role/action checks. |
+| Observation list / submit | `GET/POST /api/v1/wildfire/units/{unit}/observations` | `wildfire_observation.make_observation_router` | Forest domain registration; forest principal; writes retain simulation semantics. |
+| Review queue / reviewed candidates | `GET /api/v1/wildfire/units/{unit}/review-queue`; `GET .../reviewed-candidates` | `wildfire_review.make_review_router` | Simulation-only registration; forest principal; `wildfire:review`. |
+| Review an observation | `POST /api/v1/wildfire/units/{unit}/observations/{id}/review` | `wildfire_review.make_review_router` | Simulation-only registration; forest principal; review action check. |
+| Synthetic incident/response/closure/recovery | `POST /api/v1/wildfire/units/{unit}/observations/{id}/open-synthetic-incident`; synthetic incident assignment/execution/closure/recovery paths | `wildfire_incident`, `wildfire_response`, `wildfire_closure`, `wildfire_recovery` factories | Simulation-only registration and distinct test action permissions. Not operational dispatch or statutory incident command. |
+| Planning / preparedness / ecology | `POST /api/v1/forest/units/{unit}/site-design`, `.../site-design/preparedness`, `.../site-design/ecology`; dossier save | `site_design_api`, `deployment_dossier` factories | Simulation-only registration; forest principal; generated drafts and declared assumptions, not procurement/field authorization. |
+| Specialist advisory | `GET /api/v1/forest/units/{unit}/asu-sets/{set}/spatial-assessment`; `GET .../task-history` | `spatial_assessment.make_spatial_assessment_router` | Simulation-only registration; forest principal; requires spatial, measurement and wildfire review capabilities; advisory output only. |
+| ASU set workspace | `GET /api/v1/forest/units/{unit}/asu-sets` | `asu_sets.make_asu_sets_router` | Simulation-only registration; forest principal; telemetry-submit role gate; virtual ASU data only. |
+| Device registration/test approval/revocation | `POST /api/v1/forest/units/{unit}/asu-sets/{set}/devices` and `/{key}/approve-test`, `/{key}/revoke-test` | `device_provisioning.make_device_provision_router` | Simulation-only registration; forest principal; distinct device action checks; not physical key provisioning. |
+| Gateway registration/test approval/revocation/diagnostics | `/api/v1/forest/units/{unit}/asu-sets/{set}/gateway-keys/*` | `gateway_diagnostics.make_gateway_router` | Simulation-only registration; forest principal; action and expected-role checks; test credentials/diagnostics only. |
+| Measurement history | `GET /api/v1/forest/units/{unit}/asu-sets/{set}/devices/{key}/measurements` | `measurement_monitor.make_measurement_router` | Simulation-only registration; forest principal; `measurement:read`; synthetic telemetry. |
+| Spatial assessment fixture | `POST .../spatial-assessment/satellite-fixtures`; `GET .../spatial-assessment` | `spatial_assessment.make_spatial_assessment_router` | Simulation-only registration; forest principal; combined spatial/measurement/wildfire-review capabilities; satellite fixture, not provider integration. |
+
+The UI's action-path map is assembled in `frontend/app/forest/page.tsx`; the backend owner and handler checks above were confirmed in the corresponding router source. Components such as commissioning, qualification, lifecycle CSV export, spatial validation and readiness are predominantly local presentation/validation/export logic and do not independently call a production service. Gateway/equipment actions pass paths through the parent page's authenticated request helper.
+
+### Identity and reviewer-grant UI: actual qualification boundary
+
+- Economy identity administration calls `GET /api/v1/identity/requests`, `POST /api/v1/identity/requests`, `POST /api/v1/identity/requests/{id}/approval`, `POST /api/v1/identity/requests/{id}/execution` and `GET /api/v1/identity/requests/{id}/receipt`.
+- The read router factory in `commercial_identity_admin_read.py` owns list and receipt routes. The write-lab module owns request and approval operations; the page explicitly validates `GOVERNED_IDENTITY_LAB` and `production_authorized=false`. Execution and recovery semantics are separately governed by the qualification modules; this does not establish a production identity lifecycle.
+- The main application conditionally calls `install_read_profile(app,RUNTIME)` only when the epoch read key is configured. This is not a general production identity-admin router mount. The current source-only crosswalk does not establish that the UI's entire request/approval/execution contract is mounted in any live environment.
+- Reviewer-grant UI calls `/api/v1/reviewer-grants/requests`, `/capabilities`, `/history/{task}`, request creation, approval and execution. The router in `commercial_review_grant_admin_http_lab.py` is created by a dedicated lab app in its own qualification harness; it is not included in `main.py`'s normal router registration. Treat the page as a qualification interface, not a reachable normal-app production API.
+- Forest identity administration calls `/fixture/forest/administration/{request_id}/status`, `/request` and `/approve`. The lab installer is separate from the normal `main.py` route registration. Fixed synthetic IDs and fixture contracts remain non-production.
+- The UI flags `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB` and `NEXT_PUBLIC_ARANYA_API_URL` are client build/runtime inputs, not backend route-registration or authorization controls. A visible UI or configured URL is not proof that its corresponding qualification service is deployed.
+
+### Crosswalk disposition
+
+- Concrete forest workspace routes now have source owners and their visible feature, simulation and role gates recorded.
+- Important distinction: forest context and observation endpoints are registered for forest domain generally, while the majority of lifecycle/device/gateway/spatial/planning/review workflows are only registered under the development/test simulation condition.
+- The normal app does not mount the reviewer-grant lab app or forest identity fixture installer. The economy identity read profile is conditional and partial; production identity administration remains unavailable/unqualified.
+- Full endpoint-level review of every handler's SQL predicate and transaction boundary remains open; the route matrix is not a complete authorization audit.
+- No tests, app startup, browser requests, API calls, database operations, migrations, workflows or deployment were performed.
+
+Status: FOREST UI ENDPOINT OWNERSHIP — SOURCE CROSSWALK RECORDED; IDENTITY/REVIEWER LAB MOUNT BOUNDARIES — SOURCE CROSSWALK RECORDED; HANDLER-LEVEL AUTHORIZATION/SQL AUDIT — OPEN; TESTS_DEFERRED — PRODUCTION_HOLD.
