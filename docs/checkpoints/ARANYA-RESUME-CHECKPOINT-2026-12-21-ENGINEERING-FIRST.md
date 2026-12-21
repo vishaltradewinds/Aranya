@@ -48,3 +48,16 @@ No tests, test suites, workflows, migration replays, PostgreSQL probes, inventor
 7. Freeze engineering only after all source changes and documentation are complete; then run consolidated validation once on the frozen exact head.
 
 Checkpoint status: ENGINEERING_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Follow-on engineering increment — catalog coverage (21 Dec 2026)
+
+- Expanded `backend/app/schema_inventory.py` to capture partition metadata, PostgreSQL role security attributes, column-level grants and schema-scoped default privileges.
+- Corrected ORM/catalog parity comparison to use exact schema-qualified names instead of stripping schemas and risking false matches across schemas.
+- Anchored Alembic configuration discovery at the backend directory with a working-directory fallback.
+- Updated `docs/TENANT_ISOLATION_ARCHITECTURE_2026-12-21.md` with the exact scope and limitations of the new instrumentation and the unresolved canonical-ownership decisions.
+- This was a source/documentation change only. The inventory utility was not executed. No tests, workflows, migration replays, database probes or consolidated validation were started.
+- No tenant context mechanism, persistent RLS, role/grant migration, tenant credential lifecycle or production authorization service is claimed.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — CATALOG INSTRUMENTATION EXPANDED — TRUSTED TENANT CONTEXT UNRESOLVED — TESTS_DEFERRED — PRODUCTION_HOLD
