@@ -1,5 +1,6 @@
 """Fail-closed deployment settings; no I/O or credentials in error messages."""
 from dataclasses import dataclass, field
+import json
 from typing import Mapping
 from pathlib import PurePosixPath
 import re
