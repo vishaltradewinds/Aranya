@@ -159,3 +159,14 @@ Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — 
 - No tests, workflows, app startup, migration replay, inventory execution, database probe, external storage/MQTT operation, merge or deployment was performed. Tests remain deferred; PR #3 stays draft/open/unmerged; production remains HOLD.
 
 Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — TARGETED SIDE-EFFECT GAPS RECORDED — EXHAUSTIVE CALL-SITE AND ORM/ALEMBIC RECONCILIATION OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## ORM/Alembic source reconciliation increment — 21 December 2026
+
+- Read `backend/app/db.py` and compared conventional ORM definitions plus dynamic metadata registrations with frozen revision `0001`, commercial revisions `0024`–`0031`, and forest identity revisions `0032`–`0033` at source level.
+- Documented 24 conventional ORM table classes, dynamic commercial identity/review-grant/documentary-link metadata, and dynamic forest identity/consent metadata. Forest operational/context/wildfire/spatial/device/advisory schema from revisions `0002`–`0023` is migration-owned and is not fully represented by `Base.metadata`.
+- Identified default semantics requiring explicit classification: several Python-side ORM defaults are not database server defaults in frozen revision `0001`. Do not convert them without raw-SQL writer and caller compatibility review.
+- Documented dual definitions between application metadata helpers and independent frozen migration definitions, plus the broader schema object classes that `Base.metadata` cannot capture (functions, triggers, privileges, RLS, partitions, extensions and migration-only relations).
+- Architecture update commit: `8cd5fd218e455176dfd62a9750ea23cfac2594c7`. Source-only review; no Alembic import/replay, metadata comparison script, DB connection/catalog query, test, workflow, app startup or schema change.
+
+Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — CORE/COMMERCIAL/IDENTITY ORM-TO-MIGRATION SOURCE RECONCILIATION DOCUMENTED — AUTOMATED PARITY AND FULL OBJECT LEDGER OPEN — EXHAUSTIVE MODULE/CALL-SITE REVIEW OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
