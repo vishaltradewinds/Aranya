@@ -206,3 +206,15 @@ Status: ENGINEERING_OPEN — ALEMBIC CONFIGURATION SOURCE-REVIEWED — PARTIAL M
 - No CLI, Docker command, broker, subprocess, API request, DB query, fixture seed, migration, test or workflow was executed.
 
 Status: ENGINEERING_OPEN — CALLER TRACE PARTIAL — ADVISORY WORKER UNRESOLVED — FULL MODULE REFERENCE GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+### Backend module-to-runtime execution surface — 21 December 2026
+
+- Reconfirmed 201 Python files directly under backend/app/ at the current branch tree. This does not include nested packages or scripts outside that directory.
+- Added backend/tools/source_execution_map.py: read-only AST parser for imports, route decorators, __main__ guards, literal environment lookups and selected database/subprocess/network/filesystem/object-storage/scheduling signals. It never imports or executes application modules. It was not run; output is triage, not a complete call graph or security proof.
+- Source-reviewed high-risk application/identity modules (main.py, auth.py, runtime_config.py, db.py, forest context/RBAC), commercial router/write modules (evidence, network, journey, work, transaction), forest raw-SQL route modules (wildfire observation/review, device provisioning, gateway diagnostics, measurement), edge/sensor adapters and CLIs, and the spatial PostGIS fixture probe.
+- Confirmed commercial route writes remain application-scoped ORM flows; evidence object API performs S3 put_object before metadata commit; forest routes use migration-owned raw SQL and synthetic/test action gates; Modbus/register/FSi adapters are parsers without direct serial/network hardware I/O; MQTT/outbox CLIs can perform network or local queue side effects when invoked; spatial probe connects to DB, inserts/deletes synthetic fixture rows and calls loopback HTTP when explicitly run.
+- Pure helpers such as state transition, regulatory rule evaluation, provenance-chain shape checks and intent parsing are not authoritative legal, provenance or statutory decisions.
+- Added architecture section 22 with module groups, route reachability caveats, side-effect boundaries and remaining full-audit work.
+- No tests/workflows/startup/probe/CLI/Docker/DB/object-store/MQTT operation or field activity was executed. No runtime changes or schema migrations were made.
+
+Status: ENGINEERING_OPEN — HIGH-RISK SOURCE REVIEW PARTIAL — AST INVENTORY UTILITY ADDED, NOT EXECUTED — FULL 201-MODULE AND NESTED-PACKAGE AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
