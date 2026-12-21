@@ -28,9 +28,9 @@ LEFT JOIN users owner ON owner.id=s.owner_id
 LEFT JOIN organizations so ON so.id=s.organization_id"""
 
 def assess_review_grants(connection):
-    flags=",\\n".join(f"CASE WHEN ({predicate}) THEN 1 ELSE 0 END AS {key}" for key,predicate in REASONS.items())
+    flags=",\n".join(f"CASE WHEN ({predicate}) THEN 1 ELSE 0 END AS {key}" for key,predicate in REASONS.items())
     invalid=" OR ".join(f"{name}=1" for name in REASONS)
-    reason_counts=",\\n".join(f"COALESCE(SUM(CASE WHEN active=true THEN {name} ELSE 0 END),0) AS {name}" for name in REASONS)
+    reason_counts=",\n".join(f"COALESCE(SUM(CASE WHEN active=true THEN {name} ELSE 0 END),0) AS {name}" for name in REASONS)
     row=connection.execute(text(f"""
         WITH classified AS (
           SELECT g.active, {flags}
