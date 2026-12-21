@@ -184,3 +184,11 @@ Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — CORE/COMM
 - No Alembic import/invocation, metadata extraction, autogeneration, test, workflow, app startup, migration replay, DB connection/catalog query, or runtime change was performed.
 
 Status: ENGINEERING_OPEN — ALEMBIC CONFIGURATION SOURCE-REVIEWED — PARTIAL METADATA/AUTOGENERATION LIMITS DOCUMENTED — IMPORT-TIME ENGINE/BOOTSTRAP COUPLING CONFIRMED — FULL ENTRYPOINT/WORKER CALLER TRACE OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+### Container topology and worker source review — 21 December 2026
+
+- Read root `Dockerfile`, `docker-compose.yml`, local `compose.lab.yml`, and all three worker-named verifier modules.
+- Default Compose and both API Docker stages launch only the FastAPI/Uvicorn API; no resident worker/scheduler/migration service is declared there. The explicitly local simulation Compose defines a one-shot `alembic upgrade head` migration service, PostGIS database, API, web and optional MQTT service. This is not production deployment evidence.
+- Advisory, commercial and lifecycle worker modules are bounded stdin/stdout verifiers with no application DB/runtime or network imports. Their contracts are synthetic/documentary and explicitly do not verify provenance, statutory authority, or production authorization. A separate process is not an OS sandbox or independent identity.
+- Actual caller/subprocess tracing, process resource/time limits, environment/credential inheritance and external scheduler topology remain open. No worker was executed and no process, container, broker or database was started.
