@@ -118,3 +118,48 @@ A rollback-only probe that temporarily creates two roles and six policies is not
 7. Obtain independent security review and explicit staging approval before any staging provisioning. Production remains HOLD.
 
 Checkpoint: ARANYA-2026-12-21-TENANT-ISOLATION-DESIGN
+
+
+## 9. Source-level schema findings and inventory instrumentation — 21 December 2026
+
+### 9.1 Read-only inventory utility added
+
+backend/app/schema_inventory.py now provides a read-only inventory path for:
+- SQLAlchemy ORM table names and declared columns;
+- primary keys, foreign keys, unique constraints, indexes and check constraints;
+- database tables visible to the configured connection;
+- Alembic revision ancestry and current script heads;
+- PostgreSQL relation RLS flags and policy definitions;
+- the database, current role and session role used for the catalog read.
+
+The utility emits JSON and does not issue DDL or DML. It intentionally does not infer tenant ownership from table names. It has been added to this branch as engineering instrumentation; it has not been executed or validated. Its output is not yet a complete catalog because it only reports objects visible to the configured connection and its PostgreSQL RLS query currently covers relations, not every object class listed in section 4.
+
+### 9.2 Confirmed ORM design observations
+
+| Area | Source observation | Engineering consequence |
+|---|---|---|
+| Connection identity | One module-level SQLAlchemy engine and SessionLocal are created from one DATABASE_URL | No tenant-specific login or connection broker is established by this module |
+| Core business ownership | lots has producer_id but no organization_id; journeys has stakeholder_id but no organization_id | Tenant ownership must be resolved through canonical ownership relationships before adding a key or policy |
+| Polymorphic references | audit_events.entity_id, evidence.entity_id, and evidence_objects.entity_id are generic string references without a declared FK to one canonical parent | They require explicit entity-type/parent resolution and cannot safely receive a generic tenant predicate |
+| Actor references | Several actor, assigned_to, captured_by, accepted_by, from_party, to_party, payer and payee fields are strings without user FKs | Identity referential integrity and tenant ownership are not guaranteed by these columns |
+| Evidence references | network_links.evidence_id, work_outcomes.evidence_id, and handovers.evidence_id are not declared as FKs in the ORM source | Evidence relationship reconciliation is required before relying on parent-derived scope |
+| Commercial ownership | Separate commercial lot, journey and handover scope tables carry organisation and owner references; review-grant tables model cross-organisation reviewer access | Preserve these canonical scope/grant relationships; do not replace them with broad tenant equality |
+| Identity metadata | Commercial lifecycle, review-grant lifecycle, forest identity and consent metadata are registered into Base.metadata from separate modules | Inventory must include dynamically registered metadata, not only declarative classes |
+
+These are ORM-source observations only. The live migration chain and deployed database may add constraints or objects not represented by this source excerpt. No conclusion about deployed schema parity is permitted until the inventory is run against the exact migration chain and a disposable PostgreSQL catalog.
+
+### 9.3 Required follow-through before schema changes
+
+1. Run the inventory utility only after engineering freeze, against a disposable PostgreSQL 16 database created from the exact migration chain. This is an inventory/qualification operation and belongs to the later validation phase; no tests or validation have been started in this engineering increment.
+2. Reconcile each generic entity reference with its actual polymorphic type discriminator and write path. If no discriminator exists, specify a safe canonical reference model before changing schema.
+3. Resolve canonical organization ownership for lots and journeys, including producer ownership, multi-party workflows, handovers and cross-organisation review.
+4. Add FK and composite-ownership constraints only through a reviewed migration after source and migration parity is known. Do not silently reinterpret existing actor or stakeholder strings as user IDs.
+5. Extend the inventory to cover sequences, views/materialized views, partitions, triggers, functions, extensions, object owners, grants, default privileges and all schemas before claiming a complete database catalog.
+
+### 9.4 Engineering state
+
+- Implemented: read-only inventory utility source added on the existing PR #3 branch.
+- Source-reviewed: core ORM ownership and reference gaps listed above.
+- Not executed: inventory utility, tests, CI workflows or PostgreSQL catalog inspection.
+- Not implemented: persistent RLS, trusted tenant-context broker, tenant-specific DB credentials, runtime role grants, schema ownership migrations or production authorization service.
+- Gate: engineering remains open; testing and consolidated validation remain deferred until explicit engineering freeze.
