@@ -192,3 +192,17 @@ Status: ENGINEERING_OPEN — ALEMBIC CONFIGURATION SOURCE-REVIEWED — PARTIAL M
 - Default Compose and both API Docker stages launch only the FastAPI/Uvicorn API; no resident worker/scheduler/migration service is declared there. The explicitly local simulation Compose defines a one-shot `alembic upgrade head` migration service, PostGIS database, API, web and optional MQTT service. This is not production deployment evidence.
 - Advisory, commercial and lifecycle worker modules are bounded stdin/stdout verifiers with no application DB/runtime or network imports. Their contracts are synthetic/documentary and explicitly do not verify provenance, statutory authority, or production authorization. A separate process is not an OS sandbox or independent identity.
 - Actual caller/subprocess tracing, process resource/time limits, environment/credential inheritance and external scheduler topology remain open. No worker was executed and no process, container, broker or database was started.
+
+
+### Worker, subprocess and MQTT caller trace — 21 December 2026
+
+- Traced `lifecycle_verify_worker.py` to `infra/qualification/lifecycle_verifier.py` and the PR-triggered `lab-runtime.yml` networkless verifier step. It consumes synthetic packets and runs in a no-network, read-only, UID 10002, capability-dropped, resource-limited container without app credentials. CI host/Docker daemon remain the trust root.
+- Traced `commercial_verify_worker.py` to `infra/qualification/commercial_verifier.py` and the PR-triggered networkless commercial verifier step. Snapshot extraction is repeatable-read/read-only and fixed to synthetic identities. The verifier container is networkless/read-only and credentialless. Separately, the optional field-preparation fixture receives DB/JWT credentials and shares the API network namespace; it is not the verifier container.
+- No caller was found for `advisory_verify_worker.py` in the reviewed workflow/harness paths. Its active/dead-code status remains unresolved pending exhaustive repository reference tracing.
+- Traced CI MQTT journey: `lab_demo.py --mqtt` -> `mqtt_acceptance.py` -> local temporary Mosquitto broker + forked bridge + `mqtt_runtime` helpers. The harness requires disposable test Postgres and root in its fixture container; seeds synthetic records, writes a temporary SQLite queue, uses loopback HTTP and ephemeral TLS/password/ACL files, and cleans up child/broker processes.
+- `mqtt_runtime.py` CLI can read config/env credentials and perform broker network I/O/continuous bridge or queue drain when explicitly invoked; no default deployment service launches it. `edge_outbox.py` CLI creates a persistent local SQLite queue and can drain it to the lab HTTP API; no reviewed workflow/default service invokes the CLI.
+- `lab-runtime.yml` runs on every PR and manual dispatch; `ci.yml` runs on main pushes and PRs. These workflow definitions are source evidence only; no workflow or test was dispatched/executed during this increment.
+- Added architecture section 21 with caller chain, subprocess boundaries, credential distinctions, simulation limits and remaining repository-wide static call graph tasks.
+- No CLI, Docker command, broker, subprocess, API request, DB query, fixture seed, migration, test or workflow was executed.
+
+Status: ENGINEERING_OPEN — CALLER TRACE PARTIAL — ADVISORY WORKER UNRESOLVED — FULL MODULE REFERENCE GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
