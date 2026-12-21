@@ -411,3 +411,34 @@ The source review located direct SQL writes beyond ORM operations. This is a hig
 6. Only after this inventory is complete, draft additive integrity migrations with explicit legacy-row handling and separate review. Do not introduce RLS or tenant role migrations in the same change as unresolved schema repair.
 
 No code, schema, DDL/DML, runtime route, object-store behavior, test, workflow, replay or database probe was changed or executed in this increment.
+
+
+## 17. Application route exposure, runtime modes and bootstrap boundary
+
+A source review of `main.py`, `runtime_config.py`, and `db.py` adds the following release and reachability facts:
+
+### 17.1 Route registration
+
+- Commercial AI, network, journey, work, handover/settlement and evidence-object routers are registered only when `RUNTIME.economy_enabled` is true.
+- Forest context and wildfire observation routers are registered when `RUNTIME.forest_enabled` is true; observation router receives the configured `RUNTIME.simulation` flag.
+- The synthetic signed-intake, wildfire review/incident/response/closure/recovery, dossier/review, site-design, ASU, device, gateway, measurement, equipment and spatial routers are registered only when all three conditions hold: forest enabled, environment is `development` or `test`, and simulation mode is true.
+- Thus those synthetic workflow routers are not mounted by the reviewed source in staging/production mode. This is a source-derived route-registration result, not a live deployment observation.
+- `combined_lab` application domain is rejected in managed environments and whenever simulation is false. Staging must remain simulation-only; production rejects simulation mode.
+- The app has a commercial identity session-lab read profile installed only when its explicit epoch read key is configured; runtime config restricts that key to an isolated test lab.
+
+### 17.2 Release and schema bootstrap
+
+- `require_release_authority(RUNTIME)` is called at module import and in lifespan. Its current source explicitly rejects production startup with a release HOLD. This is an intentional hard gate, not a successful production readiness result.
+- `db.py` constructs a single global engine and session factory. `init_db()` calls ORM `Base.metadata.create_all(engine)` only for SQLite or when `RUNTIME.allow_create_all` is true; managed runtime rejects `allow_create_all` and requires explicit migrations.
+- `main.py` invokes `init_db()` at module import in addition to lifespan. The helper's guard means managed PostgreSQL should not be bootstrapped by `create_all`; nevertheless, import-time initialization is a lifecycle concern that should be moved behind explicit app startup/factory boundaries in future engineering, so module import has no schema side effect.
+- `check_database` and managed schema readiness are configured for startup/health paths, but no live runtime was started and no catalog/readiness check was run in this increment.
+
+### 17.3 Remaining route-governance work
+
+1. Build a route inventory from the actual app object for each runtime profile (development, test, staging, production) using source-level registration analysis first; any runtime route enumeration belongs in the deferred validation phase.
+2. Ensure production route policy is an explicit allowlist of intended domains and methods, not just router registration flags.
+3. Move import-time engine/schema initialization behind an explicit application factory/lifespan and make test/lab apps injectable without importing production globals.
+4. Verify every fixture, probe, native lab and candidate route is either unmounted or strongly unreachable in managed runtime; the route map above covers the principal synthetic forest routers, not every optional router attached by feature configuration.
+5. Keep the production release HOLD intact until independent identity, DB privilege/RLS, statutory authority, spatial evidence and operational acceptance gates are satisfied.
+
+No route, startup, runtime or schema bootstrap code was modified. No application was started, no route was enumerated at runtime, and no database was accessed.
