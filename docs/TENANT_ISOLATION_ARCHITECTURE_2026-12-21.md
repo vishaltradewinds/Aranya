@@ -275,3 +275,39 @@ This increment is a bounded source review, not a complete schema certification. 
 The inspected commercial revisions establish the current schema lineage for lot scope, journey/handover scope, task evidence, outcome manifests, handover packets, commercial identity, review grants, grant receipts and forest identity/consent. The initial revision establishes the core lot, organization, user, journey, task, outcome, handover, settlement and generic evidence tables. This does not certify revisions 0002–0023, all trigger/function behavior, or live catalog parity.
 
 No migration, DDL/DML, RLS policy, role, grant, credential, production authorization change or data repair was made. No tests, workflows, migration replay, inventory command or database probe was run. The constraints above are engineering candidates pending full source reconciliation and a later reviewed migration plan.
+
+
+## 14. Forest jurisdiction, statutory authority and spatial evidence boundary
+
+A source review of revisions `0002`, `0003`, `0008`, `0012`, and `0019`–`0023`, plus `forest_context.py`, `forest_rbac.py`, `spatial_workspace.py`, `spatial_assessment.py` and `statutory_policy.py`, establishes the following:
+
+### 14.1 What is implemented in source
+
+- `forest_units` is an organization-scoped parent tree. Its primary key is `(organization_id, id)`; `parent_id` is constrained back to `(organization_id, id)`, preventing cross-organization parent links. A self-parent check is present.
+- `forest_context_grants` maps a user to an organization/unit tuple; subsequent role-specific grants and ASU-set grants use composite references to the organization/unit context.
+- Wildfire observations and the synthetic incident/response/execution/closure/recovery chain bind source observation, organization, unit, actor and evidence digests through composite keys and checks. The migrations explicitly constrain these workflow records as simulated/synthetic.
+- ASU sets are organization/unit scoped; set grants bind to both the set and the underlying forest-context grant.
+- Spatial grants are organization/unit/user scoped and require the corresponding forest context grant.
+- The synthetic spatial envelope stores integer `min_x/min_y/max_x/max_y` bounds in a bounded local grid. Synthetic set points are tied to the envelope and ASU set through composite FKs.
+- Spatial workspace and assessment code use PostGIS `ST_MakeEnvelope` / `ST_SetSRID` with SRID 0 for containment of these synthetic local-grid coordinates. The assessment is deterministic evidence assembly and explicitly not fire inference.
+- `statutory_policy.py` describes itself as a pure synthetic readiness policy, not an authorization service. `forest_rbac.py` assigns no role to `statutory:approve`.
+
+### 14.2 What is not established
+
+- The `forest_units.kind` column is a free string in the inspected migration. The current schema does not itself establish an authoritative, validated division → range → sub-range → beat hierarchy or a statutory reserve/protected-area taxonomy.
+- A parent tree and context grant are not proof of statutory jurisdiction, delegated powers, land ownership, boundary notification, or the identity of the competent authority.
+- The inspected spatial tables are synthetic local-grid envelopes and points, not authoritative geographic polygons, surveyed coordinates, official cadastral/forest boundaries, or operational geospatial layers.
+- SRID 0 local-grid containment must not be described as geographic distance, area, geodesic containment, map alignment, or field-verified jurisdiction.
+- Satellite fixture ingestion/comparison is fixture-bound and does not establish authoritative satellite-provider integration, calibrated fire detection, operational alerting, or scientific validation.
+- The current statutory readiness model is a synthetic evidence checklist. It does not decide legal applicability, issue a statutory sanction, authorize field action, or replace an officer's recorded statutory decision.
+
+### 14.3 Engineering direction
+
+1. Preserve `forest_units` as an organization-scoped administrative container only until the authoritative MP Forest Department hierarchy and its official identifiers are sourced.
+2. Introduce a versioned jurisdiction model only after documenting official hierarchy types, parent/child rules, reserve/protected-area overlays, effective dates, boundary provenance and the competent authority for each decision. Do not infer statutory authority from a unit's parent chain.
+3. Model three separate dimensions: administrative jurisdiction, infrastructure/asset location and statutory decision authority. Each requires its own source, custodian, validity period and evidence.
+4. Spatial production layers must declare CRS/SRID, coordinate epoch where relevant, geometry type, accuracy/scale, source agency, survey or notification reference, effective date, transformation lineage and independent acceptance. Synthetic SRID-0 fixtures must remain segregated and visibly labelled.
+5. Keep statutory policy evaluation pure and advisory. A statutory action requires a separate authenticated authority record, delegated-power basis, human decision, evidence packet and immutable receipt; role membership alone is insufficient.
+6. Do not promote satellite fixtures or simulated wildfire observations to operational evidence. Provider adapters, calibration, quality controls, uncertainty, independent validation and field acceptance are separate engineering gates.
+
+No jurisdiction tables, statutory authority grants, geographic boundaries or field records were added in this increment. This is a source-grounded architecture decision and evidence boundary, not a claim of official departmental acceptance.
