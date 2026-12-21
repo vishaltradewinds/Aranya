@@ -483,3 +483,27 @@ No route, startup, runtime or schema bootstrap code was modified. No application
 - Keep the frozen revisions immutable. Any parity correction must be additive, historically compatible, reviewed against all raw SQL/ORM write paths, and separately approved before migration implementation.
 
 Status: source review identifies intentional partial ORM coverage and dual metadata definitions; **no full automated parity proof or live catalog parity is claimed**. No schema code or migrations were changed.
+
+
+## 20. Alembic environment, migration entrypoints and import side effects — 21 December 2026
+
+### Source reviewed
+
+- Read `backend/alembic.ini`, `backend/alembic/env.py`, `backend/app/db.py`, `backend/app/main.py`, `backend/pyproject.toml`, the backend CI workflow, and the API container build/entrypoint source.
+- The Alembic configuration sets `script_location = %(here)s/alembic` and `prepend_sys_path = %(here)s`. This anchors the migration directory and backend import path to the configuration file location rather than the caller's current working directory.
+- `backend/alembic/env.py` imports `Base` from `app.db` and assigns `target_metadata = Base.metadata`. No `include_object`, `include_name`, schema filter, version-table schema, naming convention, or explicit metadata-selection filter is configured in this environment.
+- Offline mode configures Alembic with the URL, literal binds and `compare_type=True`; online mode accepts an explicitly supplied connection through `config.attributes['connection']`, otherwise builds an engine with `engine_from_config` and `NullPool`. The caller-owned connection path is a useful integration seam, but the default online path owns a separate connection lifecycle.
+- The offline path still imports `app.db` before deciding which migration mode to use. `app.db` loads runtime configuration, constructs the global SQLAlchemy engine and session factory at import. The engine is not itself a connection, but configuration parsing and engine construction are still application-runtime coupling in the migration environment.
+- `main.py` imports the global engine/session factory and calls `init_db()` both at module import and during FastAPI lifespan. The API container starts `uvicorn app.main:app`; this makes the import-time bootstrap path part of the container startup contract. Managed runtime guards reject `create_all`, but local/test configurations may permit it.
+- The backend CI workflow invokes pytest and qualification-contract tests; the API container copies the Alembic directory/configuration but its command starts the FastAPI application, not Alembic. The reviewed source tree shows worker modules named `advisory_verify_worker.py`, `commercial_verify_worker.py`, and `lifecycle_verify_worker.py`; their existence alone does not establish scheduled deployment or an active worker process.
+
+### Implications and controls
+
+1. `Base.metadata` is intentionally partial: it does not include migration-owned forest operational tables from revisions `0002`–`0023`, nor trigger/function/privilege/policy objects. Alembic autogeneration against this target must not be treated as a complete schema diff or used to delete objects absent from ORM metadata.
+2. No schema filters are configured. Before enabling autogeneration or adding filters, establish the intended schema ownership boundary and explicitly represent migration-only objects; a broad filter could conceal drift, while an unfiltered partial metadata target can mislead operators about the completeness of generated diffs.
+3. Importing `app.db` in `env.py` couples migration tooling to application runtime configuration and global engine construction. A safer future design is a side-effect-free metadata module (or metadata factory) that declares models without loading runtime secrets/configuration or constructing engines; Alembic should import that declaration surface only.
+4. The FastAPI app should eventually use an explicit app factory and injected database/session dependencies. Schema creation should be an explicit local-only command or migration action, never an import side effect. This must preserve current deployment import contracts and all domain router configuration; do not perform a broad refactor until every entrypoint and caller is mapped.
+5. The default online Alembic engine path should be reviewed against the deployment migration runner and its credential/connection ownership. Prefer a single explicit caller-owned connection where orchestration needs coordinated transaction, observability or restricted migration credentials; do not change credentials or run a migration as part of this source review.
+6. Worker module names, CI commands and Docker entrypoints must be mapped to actual process definitions, scheduler configuration, import graph and deployment manifests before classifying workers as active, dormant or fixture-only.
+
+Status: Alembic target metadata and migration configuration are source-reviewed. No Alembic module was imported or invoked; no metadata extraction/autogeneration, test, workflow, app startup, migration replay, DB connection/catalog query or runtime mutation was performed. No runtime behavior or live catalog parity is claimed.
