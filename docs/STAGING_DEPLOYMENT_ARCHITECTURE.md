@@ -218,3 +218,17 @@ The overall artifact dependency workflow completed successfully because the Debi
 The current-head selected image-pair qualification gate is passed for this synthetic candidate. The broader Debian diagnostic findings remain unresolved and visible. **Do not infer staging or production readiness from this result.** No image was pushed to a registry; no staging or production service, database, DNS, secret, identity or configuration was changed; no merge, deployment, procurement, field activation or TRL advancement occurred.
 
 Checkpoint: `ARANYA-2026-12-19-EXACT-HEAD-WOLFI-NODE22-PAIR-PASSED`
+
+
+## Managed forest identity configuration increment — 21 Dec 2026
+
+PR #3 engineering head now includes the mounted managed forest verifier. A managed forest-domain runtime (`ARANYA_ENV=staging|production`, `ARANYA_APPLICATION_DOMAIN=forest`) must be provisioned with:
+
+- `ARANYA_FOREST_IDENTITY_ISSUER`: approved HTTPS identity issuer.
+- `ARANYA_FOREST_IDENTITY_VERIFY_KEYS`: JSON map of one or two distinct key IDs to Ed25519 public-key hex values.
+
+These are public verification keys, not signing secrets. The configuration is bounded and validated at startup. Managed forest requests are verified against the issuer/audience and current canonical forest identity epoch, receipt, binding and unrevoked proof. Missing trust material prevents managed forest startup; stale or inconsistent identity state denies authentication. Legacy HS256 fallback is not available in managed forest mode.
+
+This is source implementation only. No trust material has been issued or installed, no Forest Department identity provider has been approved, and no staging or production configuration has been changed. A real issuer, institutionally approved key custody/rotation, live database grants/RLS, transaction-bound authorization and independent identity lifecycle acceptance remain release blockers.
+
+Engineering commits were made on the existing PR #3 branch. No post-change validation suite was manually started; GitHub may independently schedule PR workflows in response to branch commits. The consolidated validation phase remains deferred until the engineering freeze.
