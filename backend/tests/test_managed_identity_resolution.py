@@ -19,6 +19,11 @@ def db():
             "CREATE TABLE commercial_identity_requests (id TEXT PRIMARY KEY,action TEXT,target_id TEXT,organization_id TEXT,identity_binding TEXT,target_role TEXT,request_digest TEXT)",
             "CREATE TABLE commercial_identity_execution_receipts (request_id TEXT PRIMARY KEY,target_id TEXT,request_digest TEXT,before_epoch INTEGER,after_epoch INTEGER)",
             "CREATE TABLE commercial_identity_enrollment_proofs (request_id TEXT PRIMARY KEY,binding TEXT,revoked BOOLEAN,verified_at TEXT,valid_until TEXT)",
+            "CREATE TABLE forest_identity_epochs (user_id TEXT PRIMARY KEY,epoch INTEGER,last_request_id TEXT,binding_sha256 TEXT)",
+            "CREATE TABLE forest_identity_bindings (user_id TEXT PRIMARY KEY,binding_sha256 TEXT,request_id TEXT,action TEXT)",
+            "CREATE TABLE forest_identity_receipts (request_id TEXT PRIMARY KEY,target_id TEXT,action TEXT,request_digest TEXT,result_digest TEXT,before_epoch INTEGER,after_epoch INTEGER,executed_at INTEGER)",
+            "CREATE TABLE forest_identity_requests (id TEXT PRIMARY KEY,organization_id TEXT,target_id TEXT,action TEXT,target_role TEXT,request_digest TEXT,binding_sha256 TEXT)",
+            "CREATE TABLE forest_identity_proofs (request_id TEXT PRIMARY KEY,user_id TEXT,binding_sha256 TEXT,action TEXT,revoked BOOLEAN,verified_at INTEGER,valid_until INTEGER)",
             "INSERT INTO organizations VALUES ('org','COMMERCIAL'),('forest','FOREST_DEPARTMENT')",
             "INSERT INTO users VALUES ('user','org','PRODUCER',true),('field','forest','FOREST_FIELD',true)",
             "INSERT INTO commercial_identity_epochs VALUES ('user',3),('field',3)",
@@ -26,6 +31,11 @@ def db():
             "INSERT INTO commercial_identity_requests VALUES ('r','INVITE','user','org','binding','PRODUCER','digest')",
             "INSERT INTO commercial_identity_execution_receipts VALUES ('r','user','digest',NULL,0)",
             "INSERT INTO commercial_identity_enrollment_proofs VALUES ('r','binding',false,datetime('now','-1 day'),datetime('now','+1 day'))",
+            "INSERT INTO forest_identity_epochs VALUES ('field',2,'forest-r','"+ "a".repeat(64) +"')",
+            "INSERT INTO forest_identity_bindings VALUES ('field','"+ "a".repeat(64) +"','forest-enroll','ENROLL')",
+            "INSERT INTO forest_identity_receipts VALUES ('forest-r','field','REACTIVATE','"+ "b".repeat(64) +"','"+ "c".repeat(64) +"',1,2,0)",
+            "INSERT INTO forest_identity_requests VALUES ('forest-r','forest','field','REACTIVATE','FOREST_FIELD','"+ "b".repeat(64) +"','"+ "a".repeat(64) +"')",
+            "INSERT INTO forest_identity_proofs VALUES ('forest-r','field','"+ "a".repeat(64) +"','REACTIVATE',false,0,4102444800)",
         ): c.exec_driver_sql(sql)
         yield c
     engine.dispose()
@@ -68,7 +78,7 @@ def test_real_signed_epoch_invalidation(db):
 
 def test_missing_schema_fails_closed(db):
     db.exec_driver_sql("DROP TABLE commercial_identity_epochs")
-    with pytest.raises(ValueError,match="unavailable"):
+    with pytest.raises(RuntimeError,match="unavailable"):
         resolve_current(db,"user","org","economy")
 
 
