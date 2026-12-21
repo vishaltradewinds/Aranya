@@ -159,7 +159,7 @@ def test_mounted_forest_auth_uses_managed_epoch_verifier_in_staging(monkeypatch)
 def test_managed_forest_auth_never_falls_back_to_legacy_token(monkeypatch):
     from fastapi import HTTPException
     from fastapi.security import HTTPAuthorizationCredentials
-    from app.auth import current_forest_principal,issue_token,Principal
+    from app.auth import current_forest_principal,issue_token,Principal,Role
     monkeypatch.setenv("ARANYA_ENV","staging")
     monkeypatch.delenv("ARANYA_FOREST_IDENTITY_ISSUER",raising=False)
     monkeypatch.delenv("ARANYA_FOREST_IDENTITY_VERIFY_KEYS",raising=False)
