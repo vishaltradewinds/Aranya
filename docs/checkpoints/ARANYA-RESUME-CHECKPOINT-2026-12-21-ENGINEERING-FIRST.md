@@ -148,3 +148,14 @@ Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — 
 - No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, runtime route enumeration or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — ALL 33 MIGRATION FILES SOURCE-REVIEWED — PRINCIPAL RAW WRITE PATHS CLASSIFIED — ROUTE/BOOTSTRAP BOUNDARIES DOCUMENTED — EXHAUSTIVE MODULE/CALL-SITE INVENTORY OPEN — DB INTEGRITY/RLS NOT IMPLEMENTED — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Backend package inventory and targeted side-effect review — 21 December 2026
+
+- Added `docs/BACKEND_MODULE_INVENTORY_2026-12-21.md`, covering all 201 Python paths directly under `backend/app/` at source tree head `76ec9c39e3627c8e5d6c07103462100fc2b043f3`. The labels are filename-based review queues only; full line-by-line source and caller tracing remains open.
+- Targeted source review found the evidence-object S3-before-DB-commit orphan/retry gap and import-time `init_db()` call in `main.py`; remediation is intentionally deferred until idempotency, outbox, compensation, entrypoints and deployment lifecycle are fully designed.
+- Reviewed commercial API/auth paths and synthetic edge/MQTT entrypoints. Application-level scoping and current identity checks do not create a DB-authenticated tenant boundary. Local SQLite outbox and MQTT CLI are synthetic transport components, not proof of production workers or physical integration.
+- New inventory/documentation commits: `d47a12127b894824682906939e38acf708f71d54` (module inventory), followed by the architecture and checkpoint updates in this commit chain.
+- No tests, workflows, app startup, migration replay, inventory execution, database probe, external storage/MQTT operation, merge or deployment was performed. Tests remain deferred; PR #3 stays draft/open/unmerged; production remains HOLD.
+
+Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — TARGETED SIDE-EFFECT GAPS RECORDED — EXHAUSTIVE CALL-SITE AND ORM/ALEMBIC RECONCILIATION OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
