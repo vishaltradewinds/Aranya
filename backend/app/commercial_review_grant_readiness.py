@@ -24,7 +24,7 @@ LEFT JOIN organizations ro ON ro.id=g.reviewer_org_id
 LEFT JOIN work_tasks t ON t.id=g.task_id
 LEFT JOIN journeys j ON j.id=t.journey_id
 LEFT JOIN commercial_journey_scope s ON s.journey_id=j.id
-LEFT JOIN users owner ON journey_owner.id=s.owner_id
+LEFT JOIN users journey_owner ON journey_owner.id=s.owner_id
 LEFT JOIN organizations so ON so.id=s.organization_id"""
 
 def assess_review_grants(connection):
