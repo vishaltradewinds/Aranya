@@ -170,3 +170,17 @@ Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — TARGETED 
 - Architecture update commit: `8cd5fd218e455176dfd62a9750ea23cfac2594c7`. Source-only review; no Alembic import/replay, metadata comparison script, DB connection/catalog query, test, workflow, app startup or schema change.
 
 Status: ENGINEERING_OPEN — 201 BACKEND PACKAGE PATHS INVENTORIED — CORE/COMMERCIAL/IDENTITY ORM-TO-MIGRATION SOURCE RECONCILIATION DOCUMENTED — AUTOMATED PARITY AND FULL OBJECT LEDGER OPEN — EXHAUSTIVE MODULE/CALL-SITE REVIEW OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Alembic configuration and migration-entrypoint review — 21 December 2026
+
+- Read `backend/alembic.ini`, `backend/alembic/env.py`, `backend/app/db.py`, `backend/app/main.py`, backend package metadata, backend CI workflow and the API container build/entrypoint.
+- Confirmed Alembic uses `%(here)s/alembic` and `%(here)s` for stable script/import paths; `target_metadata` is the partial `Base.metadata` imported from `app.db`; no include/exclude object filters or schema filters are configured.
+- Offline migration mode still imports `app.db`, which loads runtime configuration and constructs a global engine/session factory. Online mode accepts a caller-supplied connection, but otherwise creates its own NullPool engine/connection.
+- Confirmed the API container starts `uvicorn app.main:app`; `main.py` calls `init_db()` at import and in lifespan. Managed runtime forbids `create_all`, but local/test import may still trigger schema bootstrap. This reinforces the need for an explicit, side-effect-free metadata declaration surface and app factory, after entrypoint contracts are fully mapped.
+- Confirmed Alembic metadata is incomplete by design: forest operational schema and migration-only functions/triggers/privileges/policies are outside `Base.metadata`. Autogeneration must not treat absent ORM objects as safe drops or a complete schema diff.
+- Reviewed CI invocation and identified three worker-named modules, but did not infer deployed workers or scheduler activity from filenames. Actual import graph, process/scheduler manifests and all CLI entrypoints remain to be traced.
+- Architecture section 20 records configuration, side-effect boundaries, autogeneration risks and required future design controls.
+- No Alembic import/invocation, metadata extraction, autogeneration, test, workflow, app startup, migration replay, DB connection/catalog query, or runtime change was performed.
+
+Status: ENGINEERING_OPEN — ALEMBIC CONFIGURATION SOURCE-REVIEWED — PARTIAL METADATA/AUTOGENERATION LIMITS DOCUMENTED — IMPORT-TIME ENGINE/BOOTSTRAP COUPLING CONFIRMED — FULL ENTRYPOINT/WORKER CALLER TRACE OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
