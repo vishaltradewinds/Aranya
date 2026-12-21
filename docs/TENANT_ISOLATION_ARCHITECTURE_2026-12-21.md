@@ -442,3 +442,15 @@ A source review of `main.py`, `runtime_config.py`, and `db.py` adds the followin
 5. Keep the production release HOLD intact until independent identity, DB privilege/RLS, statutory authority, spatial evidence and operational acceptance gates are satisfied.
 
 No route, startup, runtime or schema bootstrap code was modified. No application was started, no route was enumerated at runtime, and no database was accessed.
+
+
+## 18. Exhaustive package path inventory and targeted side-effect review (21 December 2026)
+
+- Inspected the repository tree at `76ec9c39e3627c8e5d6c07103462100fc2b043f3`: exactly 201 Python files directly under `backend/app/`. Added `docs/BACKEND_MODULE_INVENTORY_2026-12-21.md` at commit `d47a12127b894824682906939e38acf708f71d54`, listing every path and placing each in a conservative filename-based review queue. This is path coverage, not a claim that all 201 modules have been read line-by-line or that labels prove reachability.
+- Targeted source review reconfirmed that `main.py` calls `init_db()` at import time as well as in lifespan. This is an avoidable import side effect; a future app-factory/bootstrap refactor must first map all entrypoints and import contracts.
+- `evidence_objects_api.py` uploads to S3 before committing its metadata row. A later DB failure can orphan the object; random object IDs make client retries non-idempotent. When S3 credentials are absent, the route records an `evidence://` URI with `RECEIVED`, which must not be represented as durable storage. No storage operation was performed.
+- Safe evidence-storage remediation needs durable intent/outbox, client idempotency, staged object keys, checksum verification, explicit promotion/compensation, bounded retry/reconciliation and retention policy. Cross-system atomicity must not be claimed. No migration or storage action is authorized by this review.
+- `edge_outbox.py` is a bounded local SQLite synthetic queue; `mqtt_runtime.py` can perform network I/O when invoked as a CLI. They are not proof of deployed workers or physical-device integration. Entrypoint, secret, filesystem and egress review remains open.
+- `ai_api.py` has process-local rate limits and semaphore capacity; these are not distributed quotas. `network_api.py` enforces same-organization endpoint visibility in application code and rejects evidence binding as not qualified. `journey_api.py` writes journey and scope in one DB transaction. `work_api.py` and `transaction_api.py` rely on parent-scoped application guards and exact handover checks, with DB composite integrity gaps already documented.
+- `commercial_identity.py` performs current identity checks against the shared DB connection; `managed_identity_resolution.py` explicitly describes a pre-request snapshot and requires transaction-bound authorization for writes. Neither establishes tenant identity to PostgreSQL itself.
+- No tests, workflows, app startup, migration replay, inventory execution, DB probe, or external storage/MQTT operation was performed. The 201-path inventory remains a triage baseline; exhaustive module/call-site tracing and ORM/Alembic reconciliation are still open.
