@@ -310,3 +310,15 @@ Status: ENGINEERING_OPEN — CORE FOREST HANDLER SOURCE AUDIT RECORDED — TRANS
 - No schema/RLS/trigger changes, tests, workflows, app startup, API/browser calls, database operations, migrations, scanners, Docker builds, runtime validation or deployments performed.
 
 Status: ENGINEERING_OPEN — DEVICE/GATEWAY/MEASUREMENT HANDLER SOURCE AUDIT RECORDED — PROVISIONING DB TRANSITION GUARD OPEN — HISTORICAL READ POLICY OPEN — READ-GRANT RECONCILIATION OPEN — IDENTITY EPOCH TRANSACTION BINDING OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Spatial, dossier, site-design and equipment audit — 21 December 2026
+
+- Source-reviewed spatial workspace/assessment, dossier intake/review, site-design/preparedness/ecology previews, equipment workspace, FSI fixture storage, advisory task history and migrations `0006`–`0008`, `0012`, `0014`, `0017`, `0018`.
+- Confirmed scoped simulation-only spatial and dossier grants, digest-bound dossier idempotency, independent reviewer separation, FSI fixture content hashing/append-only guards, bounded signed-evidence assembly, actor-scoped immutable advisory task/run history, and non-persistent planning/research previews.
+- Open schema gaps: synthetic spatial point containment is checked by handlers but not enforced against envelope by DB constraints; spatial envelope/point rows lack immutability guards; dossier payload and review history lack DB append-only triggers.
+- Corrected `backend/app/equipment_workspace.py`: `can_measure` now requires approved + active + non-revoked device key, rather than approval alone. This is a UI projection correction; endpoint mutations continue to reauthorize and historical evidence semantics remain separate.
+- Architecture findings recorded in “Spatial, dossier, site-design and equipment handler audit”.
+- No tests, workflows, startup, browser/API calls, database operations, migration replay, scanner, Docker build, runtime validation, field activity or deployment performed.
+
+Status: ENGINEERING_OPEN — SPATIAL/DOSSIER/PLANNING/EQUIPMENT SOURCE AUDIT RECORDED — EQUIPMENT CAPABILITY PROJECTION CORRECTED, NOT TESTED — SPATIAL DB INTEGRITY/IMMUTABILITY OPEN — DOSSIER APPEND-ONLY HISTORY OPEN — IDENTITY/TENANT BOUNDARY OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
