@@ -218,3 +218,18 @@ Status: ENGINEERING_OPEN — CALLER TRACE PARTIAL — ADVISORY WORKER UNRESOLVED
 - No tests/workflows/startup/probe/CLI/Docker/DB/object-store/MQTT operation or field activity was executed. No runtime changes or schema migrations were made.
 
 Status: ENGINEERING_OPEN — HIGH-RISK SOURCE REVIEW PARTIAL — AST INVENTORY UTILITY ADDED, NOT EXECUTED — FULL 201-MODULE AND NESTED-PACKAGE AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+### Advisory, engineering-planning and institutional fixture source review — 21 December 2026
+
+- Extended the source review to advisory ledger/task lifecycle and verifier, ASU inventory, site-design API and snapshot export, hierarchy/site BOM, OEM qualification/interoperability, asset commissioning/lifecycle declarations, institutional source fixtures, ecological research fixtures, preparedness planning, and specialist triage.
+- Corrected the prior advisory worker status: `advisory_verify_worker.py` is directly launched by `advisory_ledger.py` as a bounded isolated Python child with empty environment; it is not an orphan. The advisory ledger/task functions themselves have no public route identified in the inspected files; complete caller/entrypoint reachability remains open.
+- Advisory task transitions are transaction-bound, actor/run scoped, append-only simulation events with bounded attempts and hashed leases; completion requires a verified advisory receipt. No scheduler, autonomous runner, automatic retry loop or external operational action was found in these modules.
+- Site design/preparedness/ecology previews are simulation-gated, scoped and non-persistent; preparedness concurrency is process-local. Site/BOM outputs are planning calculations, not surveyed engineering, field coverage, procurement or deployment authority.
+- OEM qualification, commissioning and lifecycle objects bind declarations/evidence references to candidate quantities and immutable digests, but do not fetch/verify document bytes, vendor certification, physical identity, installation, calibration, warranty or independent acceptance. Status remains HOLD_UNVERIFIED; procurement and physical activation remain zero/false.
+- OEM interoperability profiles are a closed offline fixture registry. Institutional source catalog and publisher namespaces are fictional fixture references; no official endpoint, live authentication, DB persistence, durable custody, authority or writeback is implemented. Ecological fixtures remain research-only with no approved method/credit eligibility.
+- Preparedness planning is deterministic bounded scenario optimization over declared synthetic resources; it does not dispatch or predict fire. Optional specialist model assistance sends only review-code vocabulary to a fixed loopback Ollama endpoint; it is not a managed/production AI service.
+- Added architecture section 23 with source boundaries and remaining call graph tasks. No tests, workflows, startup, CLI, subprocess, local model endpoint, DB/migration, object storage, MQTT, filesystem mutation or field activity was executed.
+- Documentation commit: `45b2c53ff0cb504e3f419e0a9175c4c222a0b256`.
+
+Status: ENGINEERING_OPEN — SOURCE REVIEW EXPANDED — ADVISORY WORKER DIRECT CALLER IDENTIFIED — FULL ROUTE/CALLER/ENVIRONMENT/FRONTEND GRAPH OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
