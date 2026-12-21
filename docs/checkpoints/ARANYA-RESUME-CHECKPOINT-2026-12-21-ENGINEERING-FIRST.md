@@ -322,3 +322,21 @@ Status: ENGINEERING_OPEN — DEVICE/GATEWAY/MEASUREMENT HANDLER SOURCE AUDIT REC
 - No tests, workflows, startup, browser/API calls, database operations, migration replay, scanner, Docker build, runtime validation, field activity or deployment performed.
 
 Status: ENGINEERING_OPEN — SPATIAL/DOSSIER/PLANNING/EQUIPMENT SOURCE AUDIT RECORDED — EQUIPMENT CAPABILITY PROJECTION CORRECTED, NOT TESTED — SPATIAL DB INTEGRITY/IMMUTABILITY OPEN — DOSSIER APPEND-ONLY HISTORY OPEN — IDENTITY/TENANT BOUNDARY OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Repository-wide surface reconciliation — increment 1 — 21 December 2026
+
+- Recursive Git tree source inventory: 512 blobs, no truncation; 353 backend paths including 33 active Alembic revisions; approximately 200 top-level backend app Python modules; 57 frontend paths; four GitHub workflows.
+- Identified separate root legacy Alembic tree and active packaged `backend/alembic/`; runtime/package/Docker paths point to backend tree. Do not remove root tree until all external/tool references are reconciled.
+- Reviewed app bootstrap/domain router gates, runtime config, readiness, packaging, root API Dockerfile, lab Compose, workflow command surfaces, frontend API helpers and build profile.
+- Confirmed duplicate import-time/lifespan `init_db()` calls remain in `main.py`; department read/dossier projection modules are not registered by the normal router list and are simulation/login gated.
+- Sampled remaining backend side-effect families: S3 evidence upload before DB commit; local SQLite edge outbox and optional HTTP drain; CLI MQTT TLS broker/publish/bridge; synthetic lab seeding; local Mosquitto acceptance fixture; protocol/OEM/asset helpers. No such operations were executed.
+- Frontend forest/economy fetch helpers use bearer tokens, no-store, redirect:error and credentials:omit. Build-time public API/credential-lab flags are not authorization. Session storage and service-worker cache behavior remain to inspect.
+- Source-declared runtime/lab/storage/MQTT/frontend environment names recorded in architecture. This is not a live environment or secret-manager inventory.
+- Deployment source inventory found API-only root Compose and explicit local simulation Compose; no Kubernetes/Helm/Terraform/Render/Vercel/systemd manifest in the repository tree. External deployment config not ruled out.
+- Workflow source reviewed at command-surface level only. No workflow, test, scanner, build, startup, DB operation, migration, broker, edge CLI, object-store operation, browser/API call, deployment or field activity performed.
+- Full module-by-module writer map and session/service-worker/infra-script reconciliation remain open.
+
+Architecture record: “Repository-wide surface reconciliation — increment 1”.
+
+Status: ENGINEERING_OPEN — STRUCTURAL INVENTORY RECORDED, NOT FULL SOURCE AUDIT — FULL WRITER/SESSION/ENV/INFRA RECONCILIATION OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
