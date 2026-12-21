@@ -103,3 +103,18 @@ Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — 
 - No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
 
 Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — FOREST JURISDICTION/GIS AUTHORITY BOUNDARY DOCUMENTED — SOURCE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Further engineering increment — database tenant-context trust boundary (21 Dec 2026)
+
+- Reviewed `db.py`, `auth.py`, `managed_identity_token.py`, `managed_identity_resolution.py`, `db_security_probe.py`, `db_login_probe.py` and `runtime_config.py`.
+- Confirmed runtime currently has one process-global SQLAlchemy engine/session factory; no tenant-specific connection routing or authenticated database tenant identity is implemented.
+- Managed identity verifies EdDSA token claims and resolves current canonical identity in application code, but this does not bind the PostgreSQL session to the tenant.
+- Reaffirmed caller-writable GUC-only tenant authorization is rejected.
+- Distinguished the source-only synthetic rollback RLS probe and temporary direct-login experiment from production runtime isolation. Neither probe was run in this increment; no live roles, policies or database login separation are claimed.
+- Documented the option trade-off: tenant-bound login plus connection broker is a viable lab candidate but needs credential/pool lifecycle and fail-closed routing design; signed context requires an independently verifiable database-side cryptographic primitive and key custody not yet established. No mechanism was selected.
+- Added threat-model acceptance requirements for SQL injection/application compromise, pool reuse, workers, privileged operators, cross-tenant grants, revocation, BYPASSRLS, FORCE RLS and fail-closed behavior.
+- Documentation commit: `efd2b3362fea7556be4044a27691ee1cef65e54a`.
+- No tests, workflows, migration replays, inventory execution, PostgreSQL probes, DDL/DML, persistent roles/RLS, tenant credentials, or production changes were initiated. PR #3 remains draft/unmerged; production remains HOLD.
+
+Current status: ENGINEERING_OPEN — COMMERCIAL OWNERSHIP MATRIX DOCUMENTED — FOREST JURISDICTION/GIS AUTHORITY BOUNDARY DOCUMENTED — DB TENANT TRUST MECHANISM UNDECIDED — SOURCE/MIGRATION RECONCILIATION INCOMPLETE — TESTS_DEFERRED — PRODUCTION_HOLD
