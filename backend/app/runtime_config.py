@@ -77,14 +77,14 @@ def load_runtime(env: Mapping[str, str]) -> RuntimeConfig:
             parsed_issuer=urlsplit(issuer)
             _=parsed_issuer.port
             keys=json.loads(raw_keys,object_pairs_hook=unique_pairs)
-            valid_issuer=(parsed_issuer.scheme=="https" and parsed_issuer.hostname
+            valid_issuer=(1<=len(issuer)<=512 and parsed_issuer.scheme=="https" and parsed_issuer.hostname
                 and not parsed_issuer.username and not parsed_issuer.password
                 and not parsed_issuer.query and not parsed_issuer.fragment
                 and issuer.strip()==issuer and not any(c.isspace() for c in issuer)
                 and parsed_issuer.hostname not in ("localhost","127.0.0.1","::1")
                 and not parsed_issuer.hostname.endswith(".localhost")
                 and not parsed_issuer.hostname.endswith("."))
-            valid_keys=(isinstance(keys,dict) and 1<=len(keys)<=2
+            valid_keys=(len(raw_keys)<=512 and isinstance(keys,dict) and 1<=len(keys)<=2
                 and all(isinstance(k,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",k) for k in keys)
                 and all(isinstance(v,str) and re.fullmatch(r"[0-9a-f]{64}",v) for v in keys.values())
                 and len(set(keys.values()))==len(keys))
