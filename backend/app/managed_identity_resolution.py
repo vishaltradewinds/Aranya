@@ -28,7 +28,7 @@ WHERE u.id=:user AND u.organization_id=:org AND u.active=true
   AND x.target_id=u.id AND x.request_digest=r.request_digest
   AND x.before_epoch IS NULL AND x.after_epoch=0
   AND p.binding=b.binding AND p.revoked=false
-  AND p.verified_at<=:now AND p.valid_until>:now
+  AND p.verified_at<=CURRENT_TIMESTAMP AND p.valid_until>CURRENT_TIMESTAMP
   AND e.epoch BETWEEN 0 AND 2147483647
 """)
 
@@ -67,9 +67,11 @@ def resolve_current(connection,user_id,organization_id,domain):
            for v in (user_id,organization_id)):
         return None
     statement = _CURRENT_FOREST if domain == "forest" else _CURRENT_COMMERCIAL
+    params={"user":user_id,"org":organization_id}
+    if domain == "forest":
+        params["now"]=int(time.time())
     try:
-        row=connection.execute(statement,{"user":user_id,"org":organization_id,
-                                          "now":int(time.time())}).mappings().one_or_none()
+        row=connection.execute(statement,params).mappings().one_or_none()
     except SQLAlchemyError:
         raise RuntimeError("Managed identity resolution unavailable") from None
     if row is None:
