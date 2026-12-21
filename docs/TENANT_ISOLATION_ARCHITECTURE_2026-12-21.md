@@ -172,3 +172,26 @@ The current spatial implementation remains a synthetic local-grid workspace. The
 The engineering work still required before any geographic or field claim includes: a governed spatial reference system and CRS transformation policy; canonical geometry sources and provenance; surveyed boundary/asset evidence with accuracy metadata; jurisdiction-versus-infrastructure-versus-statutory-authority separation; spatial versioning and approval; PostGIS indexes and topology/validity controls; and explicit separation of synthetic fixtures from operational observations. No CRS or boundary source should be selected by assumption.
 
 Status: source-reviewed boundary only; no tests or spatial qualification run on the current head.
+
+
+## 8. Catalog instrumentation increment — engineering implementation
+
+The read-only inventory utility now additionally records:
+
+- PostgreSQL partition status and partition-bound expressions for catalog relations;
+- role security attributes, including superuser, role inheritance, role creation, database creation, login, replication and BYPASSRLS flags;
+- column-level grants, separately from table-level grants;
+- schema-scoped default privilege ACLs;
+- exact schema-qualified ORM/catalog table parity rather than comparing only unqualified relation names;
+- Alembic configuration resolution anchored at the backend directory, with working-directory fallback.
+
+These are source changes only. The utility has not been executed, so no live catalog, role, grant, partition or migration-chain result is claimed. Catalog visibility remains subject to the connected database role's privileges; a partial result must be labelled as such. This increment does not create roles, grants, policies, tenant credentials or database objects.
+
+## 9. Remaining engineering decisions — not waived by inventory
+
+1. A complete inventory requires exact disposable PostgreSQL 16 migration replay and catalog output, then reconciliation with raw SQL and metadata. This is deliberately deferred to the post-freeze validation phase under the current user instruction.
+2. Canonical ownership of lots and journeys must be resolved from authoritative domain relationships before introducing tenant keys or composite constraints.
+3. Generic audit/evidence references need a typed parent model or an explicit registry/constraint strategy; a generic entity identifier is not sufficient tenant proof.
+4. Actor, assignee, sender, recipient, payer, payee and custodian identifiers need a consistent identity-reference strategy while preserving cross-organisation workflow semantics.
+5. Database-authenticated tenant context remains undecided. No policy may trust an arbitrary application-set GUC. A connection broker or signed context verifier requires a concrete threat model, supported primitive, key lifecycle and independent review before implementation.
+6. Persistent RLS and role migrations remain blocked until the complete object inventory and trusted context are approved. No partial rollout is acceptable.
