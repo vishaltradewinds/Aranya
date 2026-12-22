@@ -101,7 +101,7 @@ def _builder_paths(source: str) -> dict[str, set[str]]:
 
 
 def _normalize_path(path: str) -> str:
-    return re.sub(r"\\{[^{}]+\\}", "{}", path)
+    return re.sub(r"\{[^{}]+\}", "{}", path)
 
 
 def _openapi_document() -> dict:
@@ -130,13 +130,13 @@ def _openapi_document() -> dict:
 
 def _typescript_fields(source: str, type_name: str) -> set[str]:
     match = re.search(
-        rf"export type\\s+{re.escape(type_name)}\\s*=\\s*\\{{(.*?)^\\}}",
+        rf"export type\s+{re.escape(type_name)}\s*=\s*\{{(.*?)^\}}",
         source,
         re.MULTILINE | re.DOTALL,
     )
     if not match:
         raise RuntimeError(f"Missing frontend request contract: {type_name}")
-    return set(re.findall(r"^\\s{2}([A-Za-z_][A-Za-z0-9_]*)\\??:", match.group(1), re.MULTILINE))
+    return set(re.findall(r"^\s{2}([A-Za-z_][A-Za-z0-9_]*)\??:", match.group(1), re.MULTILINE))
 
 
 def _schema_ref_name(schema: dict) -> str | None:
