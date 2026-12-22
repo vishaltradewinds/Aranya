@@ -322,6 +322,27 @@ def _check_recovery_response_contract(document: dict, source: str) -> int:
     return 1 + len(nested)
 
 
+def _check_review_assignment_response_contract(document: dict, source: str) -> int:
+    path = "/api/v1/work/review-assignments"
+    paths = {_normalize_path(route): methods for route, methods in document.get("paths", {}).items()}
+    operation = paths.get(path, {}).get("get")
+    if not isinstance(operation, dict):
+        raise RuntimeError(f"Missing review assignment response operation: GET {path}")
+    schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+    backend_name = _schema_ref_name(schema)
+    if backend_name != "ReviewAssignmentPageResponse":
+        raise RuntimeError(f"Review assignment response schema changed: expected ReviewAssignmentPageResponse, found {backend_name}")
+    schemas = document.get("components", {}).get("schemas", {})
+    if _typescript_fields(source, "ReviewAssignmentPageContract") != set(schemas.get(backend_name, {}).get("properties", {})):
+        raise RuntimeError("ReviewAssignmentPageContract fields differ from OpenAPI")
+    item_schema = schemas.get(backend_name, {}).get("properties", {}).get("items", {}).get("items", {})
+    if _schema_ref_name(item_schema) != "ReviewAssignmentItemResponse":
+        raise RuntimeError("Unexpected review assignment page item schema")
+    if _typescript_fields(source, "ReviewAssignmentContract") != set(schemas.get("ReviewAssignmentItemResponse", {}).get("properties", {})):
+        raise RuntimeError("ReviewAssignmentContract fields differ from OpenAPI")
+    return 2
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -337,6 +358,7 @@ def main() -> int:
     response_contract_count = _check_response_schema_contracts(document, source)
     economy_response_contract_count = _check_economy_response_schema_contracts(document, source)
     recovery_response_contract_count = _check_recovery_response_contract(document, source)
+    review_assignment_contract_count = _check_review_assignment_response_contract(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -356,7 +378,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count} response/nested schemas field-checked."
     )
     return 0
 
