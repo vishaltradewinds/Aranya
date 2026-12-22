@@ -1,5 +1,6 @@
 "use client"
 import {useEffect,useRef,useState} from "react"
+import {apiFetch} from "../../../lib/aranya-api"
 
 type Receipt={request_id:string;request_digest:string;before_version:number;before_digest:string;after_version:number;after_digest:string;executed_at:string}
 type Row={id:string;task_id:string;reviewer_id:string;action:"ISSUE"|"REVOKE";authority_ref:string;expected_version:number;expected_grant_digest:string;request_digest:string;created_at:string;expires_at:string;state:"PENDING"|"APPROVED"|"EXECUTED"|"EXPIRED";receipt:Receipt|null}
@@ -61,14 +62,10 @@ function validateHistory(value:unknown,task:string):History{
   return h
 }
 async function request(token:string,signal:AbortSignal,path="",body?:Record<string,unknown>,historyTask?:string){
-  const u=new URL(API)
-  if(!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname)))||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Untrusted API")
   if(historyTask!==undefined&&(!id(historyTask)||body||path))throw new Error("Invalid history request")
   const endpoint=historyTask===undefined?"/requests"+path:"/history/"+encodeURIComponent(historyTask)
-  const response=await fetch(u.origin+"/api/v1/reviewer-grants"+endpoint,{headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},method:body?"POST":"GET",body:body?JSON.stringify(body):undefined,signal,cache:"no-store",redirect:"error",credentials:"omit"})
-  if(response.status===401||response.status===403)throw new Error("Access denied")
-  if(!response.ok)throw new Error("Unavailable")
-  return response.json()
+  try{return await (await apiFetch("/api/v1/reviewer-grants"+endpoint,{token,signal,body})).json()}
+  catch(error){if(error instanceof Error&&"status" in error&&[401,403].includes(Number((error as {status:number}).status)))throw new Error("Access denied");throw new Error("Unavailable")}
 }
 export default function ReviewerGrants(){
   const [input,setInput]=useState("")
