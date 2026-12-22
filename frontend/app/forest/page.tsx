@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract,SpatialAssessmentContract,AdvisoryTaskHistoryContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -518,7 +518,7 @@ export default function ForestWorkspace() {
         </> : <p>Equipment status unavailable. No health assumption.</p>}
       </section>}
       {advancedAvailable&&<div id="spatial-workspace"><SpatialPanel data={spatial}/></div>}
-      {advancedAvailable&&session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,apiPaths.forest.asuSpatialTaskHistory(session.unit,set)+"?run="+encodeURIComponent(run))} request={(set,run)=>call(session,apiPaths.forest.asuSpatialAssessment(session.unit,set)+"?run="+encodeURIComponent(run))}/>}
+      {advancedAvailable&&session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call<AdvisoryTaskHistoryContract>(session,apiPaths.forest.asuSpatialTaskHistory(session.unit,set)+"?run="+encodeURIComponent(run))} request={(set,run)=>call<SpatialAssessmentContract>(session,apiPaths.forest.asuSpatialAssessment(session.unit,set)+"?run="+encodeURIComponent(run))}/>}
       {advancedAvailable&&<div id="equipment-registry"><EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} unit={session.unit} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/></div>}
       {advancedAvailable&&<div id="gateway-workspace"><GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} unit={session.unit} busy={busy} action={action}/></div>}
       {advancedAvailable&&session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,apiPaths.forest.siteDesign(session.unit),body)} save={body=>action(apiPaths.forest.dossiers(session.unit),body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
