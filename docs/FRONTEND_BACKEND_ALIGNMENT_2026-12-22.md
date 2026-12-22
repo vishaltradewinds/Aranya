@@ -339,3 +339,15 @@ Status: PHASE_8_CORE_ECONOMY_RESPONSE_MODELS_AND_UI_LIST_ALIGNMENT_SOURCE_IMPLEM
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_9_TASK_RECOVERY_RESPONSE_MODEL_AND_NESTED_CONTRACT_GUARD_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 10 — Independent review assignment discovery alignment — 22 Dec 2026
+
+- Added explicit backend response models for the compliance review-assignment page and its item rows.
+- Converted the review-assignment list handler to return a typed dictionary and preserve no-store/nosniff headers, enabling FastAPI response-model validation.
+- Added the matching frontend page contract and updated the Economy reviewer workspace to consume it.
+- Extended the OpenAPI drift guard to compare the review-assignment response envelope and nested row fields.
+- Remaining work includes outcome creation/review/receipt contracts, evidence capture/read contracts, handover packet/receipt contracts, and the remaining Forest dossier/equipment/gateway/spatial/scientific read models. Source alignment is still partial.
+- No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+
+Status: PHASE_10_REVIEW_ASSIGNMENT_RESPONSE_AND_UI_ALIGNMENT_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
