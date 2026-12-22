@@ -315,3 +315,16 @@ Status: PHASE_6_OPENAPI_ROUTE_AND_SELECTED_REQUEST_SCHEMA_GUARD_SOURCE_IMPLEMENT
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_7_FOREST_RESPONSE_MODELS_AND_SELECTED_RESPONSE_DRIFT_GUARD_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 8 — Economy journey/task response alignment — 22 Dec 2026
+
+- Added explicit FastAPI response models for journey detail/create/advance, journey discovery pages, task detail/create/state, and task discovery pages.
+- Converted journey/task discovery handlers from pre-serialized `JSONResponse` objects to typed dictionaries while preserving `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; this allows FastAPI response-model validation to run rather than bypassing it.
+- Aligned frontend journey/task detail contracts to the complete backend response fields and added distinct list-item/page contracts for discovery responses.
+- Updated the Economy UI to consume the exact journey and task list-item contracts rather than treating discovery rows as full detail records.
+- Extended the OpenAPI drift guard to compare these eight endpoint response schemas and both nested page-item field sets.
+- The response guard now covers selected high-use Forest and Economy read/write surfaces. Evidence, outcome/review, handover/receipt, dossier, equipment/gateway, spatial, preparedness/ecology, and several other routes still require source reconciliation and explicit response models where justified.
+- No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+
+Status: PHASE_8_CORE_ECONOMY_RESPONSE_MODELS_AND_UI_LIST_ALIGNMENT_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
