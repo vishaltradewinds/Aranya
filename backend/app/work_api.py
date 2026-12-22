@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, and_, or_, func
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from .auth import Principal
 from .commercial_receipt_read import review_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_transition, execute_review
@@ -21,6 +21,39 @@ from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_ta
 import hashlib
 
 router=APIRouter(prefix="/api/v1/work",tags=["work"])
+class TaskContractResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    journey_id: str
+    network_id: str | None
+    assigned_to: str | None
+    task_type: str
+    title: str
+    state: str
+    quantity: float | None
+    unit: str | None
+    location: str | None
+    due_at: datetime | None
+    evidence_required: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskListItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    journey_id: str
+    title: str
+    state: str
+    evidence_required: list[str]
+
+
+class TaskPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[TaskListItemResponse]
+    next_cursor: str | None
+
+
 class TaskIn(BaseModel):
     journey_id:str
     network_id:str|None=None
@@ -42,7 +75,7 @@ class OutcomeIn(BaseModel):
 def task_view(t):
     return {"id":t.id,"journey_id":t.journey_id,"network_id":t.network_id,"assigned_to":t.assigned_to,"task_type":t.task_type,"title":t.title,"state":t.state,"quantity":t.quantity,"unit":t.unit,"location":t.location,"due_at":t.due_at,"evidence_required":t.evidence_required or [],"created_at":t.created_at,"updated_at":t.updated_at}
 
-@router.post("/tasks",status_code=201)
+@router.post("/tasks",status_code=201,response_model=TaskContractResponse)
 def create_task(p:TaskIn,principal:Principal=require_active_permission("work:create")):
     with SessionLocal() as db:
         j=scoped_journey(db,p.journey_id,principal,write=True)
@@ -54,8 +87,8 @@ def create_task(p:TaskIn,principal:Principal=require_active_permission("work:cre
         t=WorkTaskRecord(id=f"ART-{uuid4().hex[:12].upper()}",journey_id=p.journey_id,network_id=p.network_id,assigned_to=None,task_type=p.task_type,title=p.title,state="OPEN",quantity=p.quantity,unit=p.unit,location=p.location,due_at=p.due_at,evidence_required=p.evidence_required,created_at=now,updated_at=now)
         db.add(t);db.commit();db.refresh(t);return task_view(t)
 
-@router.get("/tasks")
-def list_tasks(journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
+@router.get("/tasks",response_model=TaskPageResponse)
+def list_tasks(response:Response,journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
                limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ART-[A-F0-9]{12}$"),
                principal:Principal=require_active_permission("work:read")):
     if RUNTIME.managed:
@@ -121,13 +154,13 @@ def recover_task(task_id:str,principal:Principal=require_active_permission("work
             "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False},
             headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
-@router.get("/tasks/{task_id}")
+@router.get("/tasks/{task_id}",response_model=TaskContractResponse)
 def get_task(task_id:str,principal:Principal=require_active_permission("work:read")):
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal)
         return task_view(t)
 
-@router.post("/tasks/{task_id}/state")
+@router.post("/tasks/{task_id}/state",response_model=TaskContractResponse)
 def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_permission("work:update")):
     if RUNTIME.commercial_writer_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # Do not hold an owner transaction across the restricted write.
