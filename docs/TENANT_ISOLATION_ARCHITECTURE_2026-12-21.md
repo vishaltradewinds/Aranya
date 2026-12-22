@@ -1229,3 +1229,14 @@ Status: ENGINEERING_OPEN — FOREST CHILD-PANEL ACTION/ROUTE MATRIX SOURCE-MAPPE
 - Preserved explicit synthetic/qualification labeling and the distinction between registry/receipt evidence and physical inventory, health, field readiness or statutory authority.
 - Source-only implementation. No tests, typecheck, lint, build, workflow, browser, API, database, migration, runtime, Docker, deployment or field operation was run. Visual rendering and responsive behavior remain unverified pending the post-engineering validation phase.
 - Production remains HOLD; PR #3 remains draft/open/unmerged.
+
+
+## Stakeholder directory expansion — 22 Dec 2026
+
+- Expanded the Forest Operations Centre page with a persistent stakeholder directory visible before authentication, so the operating-model map is available to all page visitors and not dependent on an active workspace session.
+- Added 17 stakeholder groups with participant examples, responsibilities, ARANYA platform touchpoints, and explicit authority/evidence boundaries: state leadership; circle/division/reserve leadership; sub-division/range/beat administration; frontline personnel; wildfire control room; protected-area/biodiversity teams; GIS/remote sensing/data providers; equipment/ICT/telemetry; statutory/regulatory/law-enforcement authorities; district/disaster-management partners; local communities and community institutions; research/training institutions; civil-society/conservation partners; OEMs/vendors/service providers; independent auditors/verifiers; finance/procurement/programme/funding stakeholders; citizens/public-information users; and central/cross-government institutions.
+- The directory is explicitly a proposed role-based ecosystem map, not a verified MP Forest Department organogram, named-person directory, statutory delegation, signed partnership or live integration. Current titles, authority, jurisdiction, data-sharing agreements and access grants must be verified before operational use.
+- Each stakeholder entry distinguishes responsibilities from platform touchpoints and states a specific boundary so that platform access, submitted evidence, provider names, planning outputs or a generated digest are not mistaken for statutory authority, source authenticity, field truth, procurement approval or independent acceptance.
+- Added responsive three/two/one-column layout and keyboard-visible navigation anchor. No API, auth, route, RBAC, database or runtime behavior was changed.
+- Source-only implementation. No tests, typecheck, lint, build, workflow, browser, API, database, migration, runtime, Docker, deployment or field operation was run. Visual rendering and responsive behavior remain unverified pending engineering freeze and explicit validation authorization.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
