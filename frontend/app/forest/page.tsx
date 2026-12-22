@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -111,7 +111,7 @@ function hasEngineering(payload:unknown):boolean {
     return !!value&&typeof value==="object"&&value.engineering?.contract==="ARANYA-ASU-DESIGN/1"
   }catch{return false}
 }
-type DesignExport={contract:string;dossier_id:string;dossier_sha256:string;unit_id:string;simulated:boolean;physical_activation_authorized:boolean;procurement_authorized_inr:number;engineering:{result:{equipment:Record<string,unknown>[]}}}
+type DesignExport=DesignExportContract
 function downloadExport(name:string,content:string,type:string){
   const url=URL.createObjectURL(new Blob([content],{type}))
   const a=document.createElement("a")
