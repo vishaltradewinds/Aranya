@@ -1,18 +1,19 @@
 "use client"
 import styles from "./workspace.module.css"
 import type {Qualification} from "./qualification"
+import type {CommissioningAssetContract,CommissioningCheckContract,CommissioningRequest,OemEvidenceRefContract} from "../../lib/aranya-contracts"
 
-const checkKinds=["ASSET_IDENTITY","INSTALLATION_INSPECTION","CALIBRATION","FUNCTIONAL_TEST","INDEPENDENT_ACCEPTANCE"] as const
+const checkKinds=["ASSET_IDENTITY","INSTALLATION_INSPECTION","CALIBRATION","FUNCTIONAL_TEST","INDEPENDENT_ACCEPTANCE"] as const satisfies readonly CommissioningCheckContract["kind"][]
 type Kind=typeof checkKinds[number]
-type Disposition="DECLARED_PASS"|"DECLARED_FAIL"|"DECLARED_NOT_APPLICABLE"
+type Disposition=CommissioningCheckContract["disposition"]
 const evidenceKinds:Record<Kind,string[]>={
   ASSET_IDENTITY:["ASSET_RECORD"],INSTALLATION_INSPECTION:["SITE_SURVEY","TEST_REPORT"],
   CALIBRATION:["CALIBRATION"],FUNCTIONAL_TEST:["TEST_REPORT"],INDEPENDENT_ACCEPTANCE:["TEST_REPORT","CERTIFICATE"]
 }
-type Evidence={kind:string;reference:string;revision:string;source_date:string;document_sha256:string|null}
-type Check={kind:Kind;disposition:Disposition;evidence:Evidence|null;reason:string|null}
-type Asset={candidate_index:number;serial_number:string;asset_tag:string;declared_firmware:string|null;declaration_date:string;checks:Check[]}
-export type Commissioning={basis:Qualification["basis"];assets:Asset[]}
+type Evidence=OemEvidenceRefContract
+type Check=CommissioningCheckContract
+type Asset=CommissioningAssetContract
+export type Commissioning=CommissioningRequest
 export const emptyCommissioning=(basis:Qualification["basis"]="SYNTHETIC_SCENARIO"):Commissioning=>({basis,assets:[]})
 const blankEvidence=(kind:Kind):Evidence=>({kind:evidenceKinds[kind][0],reference:"",revision:"",source_date:"",document_sha256:null})
 
