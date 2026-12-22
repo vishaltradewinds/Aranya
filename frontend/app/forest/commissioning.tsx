@@ -15,7 +15,7 @@ type Check=CommissioningCheckContract
 type Asset=CommissioningAssetContract
 export type Commissioning=CommissioningRequest
 export const emptyCommissioning=(basis:Qualification["basis"]="SYNTHETIC_SCENARIO"):Commissioning=>({basis,assets:[]})
-const blankEvidence=(kind:Kind):Evidence=>({kind:evidenceKinds[kind][0],reference:"",revision:"",source_date:"",document_sha256:null})
+const blankEvidence=(kind:Kind):Evidence=>({kind:evidenceKinds[kind][0] as Evidence["kind"],reference:"",revision:"",source_date:"",document_sha256:null})
 
 export default function CommissioningEditor({qualification,value,onChange}:{qualification:Qualification;value:Commissioning;onChange:(v:Commissioning)=>void}){
   const counts=qualification.candidates.map((_,i)=>value.assets.filter(a=>a.candidate_index===i).length)
@@ -49,7 +49,7 @@ export default function CommissioningEditor({qualification,value,onChange}:{qual
           </select></label>
           {x?.disposition==="DECLARED_NOT_APPLICABLE"&&<label>Non-applicability reason<input required maxLength={300} value={x.reason??""} onChange={e=>patchCheck(i,kind,{reason:e.target.value})}/></label>}
           {ev&&<>
-            <label>Evidence kind<select value={ev.kind} onChange={e=>patchCheck(i,kind,{evidence:{...ev,kind:e.target.value}})}>{evidenceKinds[kind].map(k=><option key={k}>{k}</option>)}</select></label>
+            <label>Evidence kind<select value={ev.kind} onChange={e=>patchCheck(i,kind,{evidence:{...ev,kind:e.target.value as Evidence["kind"]}})}>{evidenceKinds[kind].map(k=><option key={k}>{k}</option>)}</select></label>
             <label>Instance evidence reference<input required maxLength={300} value={ev.reference} onChange={e=>patchCheck(i,kind,{evidence:{...ev,reference:e.target.value}})}/></label>
             <label>Instance evidence revision<input required maxLength={80} value={ev.revision} onChange={e=>patchCheck(i,kind,{evidence:{...ev,revision:e.target.value}})}/></label>
             <label>Instance evidence date<input required type="date" max={a.declaration_date||undefined} value={ev.source_date} onChange={e=>patchCheck(i,kind,{evidence:{...ev,source_date:e.target.value}})}/></label>
