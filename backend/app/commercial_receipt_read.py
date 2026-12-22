@@ -5,8 +5,6 @@ existing immutable receipt and packet/manifest are authoritative; no new
 mutation, replay or historical evidence backfill is performed.
 """
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
-from fastapi.encoders import jsonable_encoder
 from .db import (CommercialOutcomeReview,CommercialOutcomeManifest,WorkOutcomeRecord,
                  CommercialHandoverAcknowledgement,CommercialHandoverPacket,CommercialHandoverScope,
                  CommercialJourneyScope,JourneyRecord,WorkTaskRecord,HandoverRecord)
@@ -20,8 +18,7 @@ def conflict():
     return HTTPException(409,"Receipt requires reconciliation")
 
 def response(body):
-    return JSONResponse(jsonable_encoder(body),headers={"Cache-Control":"no-store",
-        "X-Content-Type-Options":"nosniff"})
+    return body
 
 def review_receipt(db,task_id,outcome_id,principal):
     task,scope,_=reviewer_task(db,task_id,principal,write=True)
