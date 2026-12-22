@@ -95,6 +95,20 @@ class RecoveryResponse(BaseModel):
     payable: Literal[False]
 
 
+class ReviewAssignmentItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    task_id: str
+    title: str
+    state: str
+
+
+class ReviewAssignmentPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[ReviewAssignmentItemResponse]
+    next_cursor: str | None
+
+
 class TaskIn(BaseModel):
     journey_id:str
     network_id:str|None=None
@@ -299,8 +313,8 @@ def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_a
             "Content-Disposition":'attachment; filename="task-evidence.bin"',
             "X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
 
-@router.get("/review-assignments")
-def list_review_assignments(limit:int=Query(25,ge=1,le=50),
+@router.get("/review-assignments",response_model=ReviewAssignmentPageResponse)
+def list_review_assignments(response:Response,limit:int=Query(25,ge=1,le=50),
         after:str|None=Query(None,pattern=r"^ARO-[A-F0-9]{12}$"),
         principal:Principal=require_active_permission("evidence:review")):
     if principal.role.value!="COMPLIANCE":
@@ -324,9 +338,10 @@ def list_review_assignments(limit:int=Query(25,ge=1,le=50),
                     r.reviewer_org_id==principal.organization_id)))
         if after is not None:q=q.where(o.id>after)
         rows=db.execute(q.order_by(o.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(row) for row in rows[:limit]],
-            "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(row) for row in rows[:limit]],
+            "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None}
 
 @router.get("/tasks/{task_id}/outcomes/{outcome_id}/review")
 def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=require_active_permission("evidence:review")):
