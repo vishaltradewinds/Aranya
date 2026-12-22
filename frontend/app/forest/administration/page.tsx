@@ -9,7 +9,6 @@ const ACTIONS={ "synthetic-fi-auth-login-enroll":"ENROLL", "synthetic-fi-auth-lo
 type Id=keyof typeof ACTIONS
 type Receipt={request_id:Id;action:string;request_digest:string;result_digest:string;before_epoch:number|null;after_epoch:number;executed_at:number}
 type Status={request_id:Id;request_digest:string;organization_id:string;target_id:string;target_role:string;action:string;expected_epoch:number|null;current_epoch:number|null;active:boolean;state:string;history:Receipt[];mutation_enabled:boolean;access_profile?:string;actor_id?:string;stage?:string;session_expires?:number;can_record?:boolean;can_approve?:boolean;can_execute?:boolean;execution_authorized:false;synthetic:true;production_authorized:false}
-const API=process.env.NEXT_PUBLIC_ARANYA_API_URL||"http://localhost:8000"
 const hex=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const own=(v:unknown):v is Id=>typeof v==="string"&&Object.prototype.hasOwnProperty.call(ACTIONS,v)
 const expected=(id:Id)=>ACTIONS[id]==="ENROLL"?null:ACTIONS[id]==="REVOKE"?0:1
