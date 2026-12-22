@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from pydantic import BaseModel, ConfigDict, Field
 from .auth import Principal
@@ -67,7 +66,7 @@ def start_journey(payload:JourneyStartIn,principal:Principal=require_active_perm
         db.commit();db.refresh(j);return view(j)
 
 @router.get("",response_model=JourneyPageResponse)
-def list_journeys(limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ARJ-[A-F0-9]{12}$"),
+def list_journeys(response:Response,limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ARJ-[A-F0-9]{12}$"),
                   principal:Principal=require_active_permission("journey:read")):
     if RUNTIME.managed:
         raise HTTPException(503,"Restricted discovery not qualified for managed runtime")
@@ -80,9 +79,10 @@ def list_journeys(limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,patte
         if after is not None:
             q=q.where(JourneyRecord.id>after)
         rows=db.execute(q.order_by(JourneyRecord.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(r) for r in rows[:limit]],
-            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(r) for r in rows[:limit]],
+            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
 
 @router.get("/{journey_id}",response_model=JourneyContractResponse)
 def get_journey(journey_id:str,principal:Principal=require_active_permission("journey:read")):
