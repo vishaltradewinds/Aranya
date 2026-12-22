@@ -33,6 +33,39 @@ FROM wildfire_observations WHERE organization_id=:org AND unit_id=:unit AND subm
 """)
 
 
+class ObservationHistoryItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    client_event_id: str
+    kind: Literal["SMOKE", "FLAME", "HEAT", "OTHER"]
+    observed_at: AwareDatetime
+    received_at: AwareDatetime
+    note: str
+    payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ObservationHistoryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_id: str
+    draft_scope_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    items: list[ObservationHistoryItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+
+
+class ObservationReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    client_event_id: str
+    kind: Literal["SMOKE", "FLAME", "HEAT", "OTHER"]
+    observed_at: AwareDatetime
+    received_at: AwareDatetime
+    payload_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    simulated: Literal[True]
+    status: Literal["OBSERVATION_ONLY"]
+
+
 class ObservationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     client_event_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
@@ -45,7 +78,7 @@ class ObservationIn(BaseModel):
 def make_observation_router(engine, *, simulation: bool):
     router = APIRouter(prefix="/api/v1/wildfire", tags=["wildfire-observations"])
 
-    @router.get("/units/{unit_id}/observations")
+    @router.get("/units/{unit_id}/observations", response_model=ObservationHistoryResponse)
     def own_history(response: Response,
                     unit_id: str = Path(min_length=1, max_length=40),
                     principal: Principal = Depends(current_forest_principal)):
@@ -78,7 +111,7 @@ def make_observation_router(engine, *, simulation: bool):
         return dict(unit_id=unit_id, draft_scope_sha256=scope_digest, items=[dict(r) for r in rows[:100]],
                     has_more=len(rows)>100, simulated=True, operational_incident=False)
 
-    @router.post("/units/{unit_id}/observations", status_code=201)
+    @router.post("/units/{unit_id}/observations", status_code=201, response_model=ObservationReceiptResponse)
     def submit(payload: ObservationIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                principal: Principal = Depends(current_forest_principal)):
