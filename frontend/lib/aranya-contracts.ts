@@ -125,17 +125,22 @@ export type OutcomeReviewReceiptContract = {
   payable: false
 }
 export type DocumentaryReceiptContract = {
-  kind: string
+  kind: "documentary_review"
   receipt_state: "RECORDED"
   outcome_id: string
   task_id: string
   reviewer_id: string
   reviewer_org_id: string
   outcome_digest: string
-  physical_outcome_verified: false
-  payable: false
+  evidence_id: string
+  content_hash: string
   note: string
   recorded_at: string
+  manifest_version: number
+  current_evidence_verified: false
+  historical_authority_verified: false
+  physical_outcome_verified: false
+  payable: false
 }
 
 export type HandoverProposalContract = {
@@ -179,15 +184,16 @@ export type HandoverPacketContract = {
   packet: HandoverPacketBodyContract
 }
 export type HandoverReceiptContract = {
-  kind: string
-  receipt_state: string
+  kind: "handover_acknowledgement"
+  receipt_state: "RECORDED"
   handover_id: string
   task_id: string
   recipient_id: string
   packet_digest: string
   note: string | null
   recorded_at: string
-  current_evidence_verified: boolean
+  current_evidence_verified: false
+  historical_authority_verified: false
   physical_outcome_verified: false
   payable: false
 }
