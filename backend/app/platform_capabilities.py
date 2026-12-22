@@ -20,13 +20,28 @@ def capability_document(app, runtime) -> dict:
 
     forest_context = runtime.forest_enabled and suffix("/context")
     forest_observations = runtime.forest_enabled and suffix("/observations")
+    advanced_routes = (
+        "/incident-lifecycle",
+        "/device-health",
+        "/equipment-workspace",
+        "/spatial-workspace",
+        "/gateway-workspace",
+        "/dossier-review",
+    )
     advanced = (
         runtime.forest_enabled
         and runtime.environment in {"development", "test"}
         and runtime.simulation
-        and suffix("/incident-lifecycle")
+        and all(suffix(route) for route in advanced_routes)
     )
-    economy = runtime.economy_enabled and exact("/api/v1/ai/session")
+    economy_routes = (
+        "/api/v1/ai/session",
+        "/api/v1/journeys",
+        "/api/v1/work/tasks",
+        "/api/v1/transactions/handovers",
+        "/api/v1/evidence-objects",
+    )
+    economy = runtime.economy_enabled and all(exact(route) for route in economy_routes)
     simulated = runtime.simulation
     return {
         "contract": "ARANYA-CAPABILITIES/1",
