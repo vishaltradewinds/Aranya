@@ -473,3 +473,33 @@ Remaining phase 2: complete request/response contracts against backend Pydantic 
 No tests, typecheck, lint, build, browser, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run. This is source implementation only; capability route behavior, UI type correctness and visual behavior remain unverified. Production HOLD.
 
 Branch head at checkpoint write will be refreshed and verified after commit; PR #3 must remain open/draft/unmerged.
+
+
+## Frontend–backend alignment phase 2 — route builders and core wire contracts — 22 Dec 2026
+
+User's directive remains: align the complete ARANYA frontend to the backend. Phase 2 extended the capability-gated foundation:
+
+- Expanded `frontend/lib/aranya-api.ts` with named Forest/Economy route builders for all current primary screen operations, including observations/review, synthetic incident lifecycle, dossiers, site design/preparedness/ecology, ASU device/gateway lifecycle and measurements, spatial assessment/history, journeys, work tasks, evidence, independent review and handovers.
+- Primary Forest and Economy pages now use named route builders rather than inline endpoint concatenation. Equipment and gateway panels now receive the authorized unit and use canonical route builders.
+- Added `frontend/lib/aranya-contracts.ts` shared wire types for Economy journey/task/evidence/review/handover flows; Forest context/observation/review/dossier/lifecycle; site design/preparedness/ecology; and device/gateway provisioning actions.
+- Replaced Economy local type declarations with shared contracts and added request-level `satisfies` checks for core writes.
+- Replaced Forest context/dossier/observation/history/reviewed-candidate types with shared contracts; added typed observation, review, dossier, lifecycle and planning request payloads.
+- Offline draft backup now shares the exact observation submission kind union with the API contract. Planning's SiteDesign request explicitly enumerates all fields, models backend strict equipment line schema, and validates integer counts and reuse bounds. Preparedness/ecology profile/fixture enums are narrowed to backend enums.
+- Forest refresh now makes initial route decisions from the newly fetched capability document. Advanced Forest panels and field observation retry actions are hidden/disabled when their route groups are not registered.
+- Added typed device/gateway registration and approval/revocation request contracts; their child panels use the canonical path builders.
+- Updated `docs/FRONTEND_BACKEND_ALIGNMENT_2026-12-22.md` with phase 2 and remaining contract work.
+
+Phase 2 notable commits include:
+- Route builder families: `59bd5a616f98b0c5edc539cc4e8c4854417135cb`, `36b34edbf7e7eb65be7fc388a3aeacb556667559`, `d52057af577e519dcc434d6f1e1bf6333e5dd8a6`
+- Economy request/response contract alignment: `623c9f5bd70e0a62972d1884ab0cf0124e98e846`, `013011bb5e1d3eb5c6c9026abd31845ff1e0cb95`, `f9ffefbf217d7874c0219fe2e7ddb2f2285a6fec`
+- Forest request/response contract alignment: `f85c70f042fa523010e6e24a20cc94b48105af65`, `bba6c34ecd869a8b0beb882a08d2085ef3a1d290`, `c4db23423693921c52b9be23c0e0deec92977c2a`
+- Site design/preparedness/ecology request alignment: `61f055352d5991bfdb65c1c4cdbd096a272082df`, `9f5d1c8511348d7b621e0a3f18b1bf40e20ad5a3`, `74a12c6a9bab5884699626f94617ee47fc41e5b2`, `45eaebea18c188a5857fba304ca1b8b5c696036d`
+- Device/gateway contracts and panels: `c041cb702897bc47a54bb79ab3a15fc81903728e`, `de45972c508a8e7189966735d8e19cb7c3f42c2e`, `7be0d6cda479c749a8b51aa837a13b495f5d0105`
+- Capability route-family hardening: `a7d4d0cdd462d3f8e5829fc66f9e76b17492205c`, `1d0efd51f04e1e3812f7cdf19f827aeb0ff8e1be`
+- Phase 2 register update: `5b87c004728563ec8d66e2b7363d35ab0b6acf4a`
+
+Remaining work: field-by-field response contract reconciliation for complex equipment, gateway, spatial, device-health, lifecycle, dossier-export and specialist responses; nested commissioning/qualification payloads; OpenAPI-driven drift prevention; explicit backend-only classification for networks, lots/audit/legacy evidence and settlements. Identity administration, credential challenge/exchange and reviewer-grant screens remain intentionally blocked pending separate governed backend services.
+
+No typecheck, lint, tests, build, browser, workflow, API/runtime probe, DB query, migration, Docker build, deployment, identity provisioning or production config change was run. Route behavior, TypeScript assignability and visual behavior remain unverified. Production HOLD; PR #3 remains open/draft/unmerged.
+
+Status: PHASE_2_ROUTE_AND_CORE_WIRE_CONTRACT_ALIGNMENT_SOURCE_IMPLEMENTED — COMPLEX_RESPONSE_CONTRACT_RECONCILIATION_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
