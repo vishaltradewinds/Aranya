@@ -503,3 +503,19 @@ Remaining work: field-by-field response contract reconciliation for complex equi
 No typecheck, lint, tests, build, browser, workflow, API/runtime probe, DB query, migration, Docker build, deployment, identity provisioning or production config change was run. Route behavior, TypeScript assignability and visual behavior remain unverified. Production HOLD; PR #3 remains open/draft/unmerged.
 
 Status: PHASE_2_ROUTE_AND_CORE_WIRE_CONTRACT_ALIGNMENT_SOURCE_IMPLEMENTED — COMPLEX_RESPONSE_CONTRACT_RECONCILIATION_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend–backend alignment phase 3 — complex Forest read models and nested dossier declarations — 22 Dec 2026
+
+- Added shared wire response types for device health/continuity, equipment workspace, gateway workspace and diagnostic receipts, signed measurement pages/frames, spatial workspace, synthetic lifecycle, specialist assessment/triage, advisory task history, dossier queues and verified engineering export.
+- Updated Equipment/Gateway/Spatial/Readiness/Specialist and Forest Operations Centre components to use shared response contracts. Specialist assessment/history callbacks are now typed, and history validation checks the source backend's lease, algorithm and digest fields before displaying a summary.
+- Added strict nested request contracts for OEM qualification, per-asset commissioning and candidate lifecycle planning, based on `oem_qualification.py`, `asset_commissioning.py` and `asset_lifecycle.py`. Qualification, commissioning and lifecycle editor components now use these shared contracts.
+- Tightened the dossier draft wire contract so engineering, qualification, commissioning and lifecycle subdocuments are typed rather than arbitrary objects. Added shared verified engineering export envelope.
+- Added dedicated dossier and wildfire review queue response contracts.
+- Updated the alignment register with phase 3, remaining response contract gaps and validation boundary.
+
+Still open: site-design calculation, preparedness/ecology preview, offline OEM catalog, full nested specialist scientific evidence, qualification/commissioning/lifecycle snapshot responses and diagnostic snapshot contracts; full backend-only API disposition; OpenAPI-driven drift prevention.
+
+No tests, typecheck, lint, build, browser, workflow, API/runtime probe, DB query, migration, Docker build, deployment, identity provisioning or production config change was run. JSX/TypeScript correctness and runtime behavior remain unverified. Production HOLD.
+
+Status: PHASE_3_COMPLEX_FOREST_CONTRACT_SOURCE_IMPLEMENTED — PREVIEW_AND_SNAPSHOT_CONTRACT_RECONCILIATION_OPEN — OPENAPI_DRIFT_GUARD_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
