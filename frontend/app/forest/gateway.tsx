@@ -47,7 +47,7 @@ export default function GatewayPanel({data,unit,busy,action}:{data:GatewayWorksp
         <label>Gateway Ed25519 public key (hex)<input required pattern="[0-9a-f]{64}" value={pub} onChange={e=>setPub(e.target.value)} disabled={busy}/></label>
         <p>Public key only. Never enter a private key.</p><button disabled={busy}>Register test gateway</button><button type="button" disabled={busy} onClick={()=>setRegister(null)}>Cancel gateway registration</button>
       </form>}
-      {confirm&&<div className={styles.record}><p>Confirm {confirm.verb==="approve-test"?"independent test approval":"terminal test revocation"} for {confirm.key.key_id} in {confirm.set}. No operational authority.</p><button disabled={busy} onClick={()=>void action(path(confirm.set)+"/"+encodeURIComponent(confirm.key.key_id)+"/"+confirm.verb,{binding_sha256:confirm.key.binding_sha256},"Gateway test credential decision recorded")}>Confirm gateway decision</button><button disabled={busy} onClick={()=>setConfirm(null)}>Cancel gateway decision</button></div>}
+      {confirm&&<div className={styles.record}><p>Confirm {confirm.verb==="approve-test"?"independent test approval":"terminal test revocation"} for {confirm.key.key_id} in {confirm.set}. No operational authority.</p><button disabled={busy} onClick={()=>void action(apiPaths.forest.gatewayKeyAction(unit,confirm.set,confirm.key.key_id,confirm.verb),{binding_sha256:confirm.key.binding_sha256},"Gateway test credential decision recorded")}>Confirm gateway decision</button><button disabled={busy} onClick={()=>setConfirm(null)}>Cancel gateway decision</button></div>}
     </>}
   </section>
 }
