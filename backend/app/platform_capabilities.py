@@ -27,6 +27,12 @@ def capability_document(app, runtime) -> dict:
         "/spatial-workspace",
         "/gateway-workspace",
         "/dossier-review",
+        "/review-queue",
+        "/reviewed-candidates",
+        "/dossiers",
+        "/site-design",
+        "/asu-sets",
+        "/measurements",
     )
     advanced = (
         runtime.forest_enabled
@@ -40,6 +46,9 @@ def capability_document(app, runtime) -> dict:
         "/api/v1/work/tasks",
         "/api/v1/transactions/handovers",
         "/api/v1/evidence-objects",
+        "/api/v1/work/review-assignments",
+        "/api/v1/transactions/tasks/{task_id}/handover",
+        "/api/v1/work/tasks/{task_id}/outcomes/{outcome_id}/review",
     )
     economy = runtime.economy_enabled and all(exact(route) for route in economy_routes)
     simulated = runtime.simulation
