@@ -3,15 +3,15 @@
 import { useState } from "react"
 import styles from "./workspace.module.css"
 import {apiPaths} from "../../lib/aranya-api"
-import type {DeviceRegisterRequest,DeviceDecisionRequest,EquipmentWorkspaceContract,EquipmentDeviceRecord,EquipmentSetRecord} from "../../lib/aranya-contracts"
+import type {DeviceRegisterRequest,DeviceDecisionRequest,EquipmentWorkspaceContract,EquipmentDeviceRecord,EquipmentSetRecord,MeasurementPageContract,SyntheticMeasurementContract,MeasurementFrameContract,GatewayDiagnosticFrameContract} from "../../lib/aranya-contracts"
 
 type Device = EquipmentDeviceRecord
 type SetRecord = EquipmentSetRecord
 export type EquipmentWorkspace = EquipmentWorkspaceContract
-type Measurement = { channel: string; unit: string; value: number; uncertainty: number; calibration_ref: string; quality: string }
-type Frame = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; measurements: Measurement[] }
-type Diagnostic = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; infrastructure_diagnostics: { profile: string; quality: string; supply_voltage_v: number | null; battery_charge_percent: number | null; solar_input_w: number | null; link_state: string; signal_strength_dbm: number | null; storage_free_percent: number | null; queue_pending: number | null; queue_blocked: number | null } }
-type Page = { items: Frame[]; diagnostics?: Diagnostic[]; scanned: number; has_more: boolean; next_after: number | null; key_id: string; set_id: string; run: string; credential_active: boolean; simulated: boolean; physical_calibration_verified: boolean; physical_activation_authorized: boolean }
+type Measurement = SyntheticMeasurementContract
+type Frame = MeasurementFrameContract
+type Diagnostic = GatewayDiagnosticFrameContract
+type Page = MeasurementPageContract
 type Request = <T>(path: string, body?: object) => Promise<T>
 type Selection = { set: string; device: Device }
 const pathFor = (unit: string, set: string) => apiPaths.forest.deviceKeys(unit,set)
