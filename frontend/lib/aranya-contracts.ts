@@ -267,3 +267,12 @@ export type ForestObservationQueueItem = {
   note: string
   payload_sha256: string
 }
+
+export type JourneyAdvanceRequest = { state: string; next_action: string }
+export type TaskStateRequest = { state: string }
+export type OutcomeCreateRequest = {
+  outcome_type: string
+  evidence_id?: string | null
+  evidence_ids?: string[] | null
+  notes?: string | null
+}
