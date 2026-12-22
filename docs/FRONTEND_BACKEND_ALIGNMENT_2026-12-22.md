@@ -179,3 +179,37 @@ Source implementation committed on the existing branch:
 - Existing PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: PHASE_1_CAPABILITY_CONTRACT_AND_FRONTEND_GATES_SOURCE_IMPLEMENTED — CONTRACT_DRIFT_RECONCILIATION_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 2 — route builders and wire contracts — 22 Dec 2026
+
+Continued source alignment beyond the initial capability layer:
+
+- Expanded `frontend/lib/aranya-api.ts` into named route builders for the complete current Forest and Economy UI call surface: context, observations/review, synthetic incident lifecycle, dossier create/list/review/export, site-design/preparedness/ecology, ASU device and gateway provisioning/decisions, measurements, spatial assessment/task history, journeys, tasks/state/outcomes/evidence, independent review and handover packet/receipt/acceptance.
+- Replaced primary Forest and Economy page path concatenation with those route builders. Equipment and gateway child panels now receive the authorized unit identifier and use canonical route builders rather than assembling URL paths themselves.
+- Added `frontend/lib/aranya-contracts.ts` with shared request/response wire contracts for the current Economy journey/task/evidence/review/handover flows and core Forest context/observation/review/dossier/lifecycle, site-design, preparedness/ecology and device/gateway mutation payloads.
+- Replaced duplicated Economy page response declarations with shared contract aliases. Added `satisfies` checks to core Economy mutations: journey start/advance, task create/state, outcome claim, documentary review and handover create/accept.
+- Replaced Forest page response declarations for context, dossiers, observations/history and reviewed-candidate handoff with shared contract aliases. Added typed request payloads for observation submission, wildfire review, dossier create/review and synthetic lifecycle actions.
+- Offline observation backup now uses the same strict observation-submission type as the API contract; signal kind is constrained to the backend enum.
+- Planning now sends a typed `SiteDesignRequest` that mirrors the backend's strict `SiteDesign` model, including all nullable numeric fields and explicit equipment-line fields. It rejects non-integer equipment counts and reusable counts greater than required counts before submission. The resulting draft handoff uses `DossierDraftRequest`.
+- Preparedness and ecology preview forms now constrain profile/fixture values to the backend enums and use shared request contracts.
+- Device and gateway provisioning/approval/revocation requests now use shared request contracts and canonical route builders.
+- Corrected the capability-driven Forest refresh to use the freshly received capability response for its initial request decision (not stale React state), and gated advanced panel rendering and field observation retries when their backend route groups are unavailable.
+- Expanded backend capability route-family checks to require the complete current set of advanced Forest and Economy routes used by the frontend.
+
+### Remaining contract work
+
+- Shared response contracts are now in place for the core Forest and Economy paths, but some complex response schemas remain local to the equipment, gateway, spatial, device-health, lifecycle, dossier-export and specialist components. These still need a field-by-field reconciliation against their backend response dictionaries.
+- Some planning/commissioning/qualification nested dossier payloads are represented as typed outer contracts with nested objects still opaque; their inner schemas require the same detailed crosswalk.
+- Backend-only network, lots/audit/legacy evidence and settlements remain intentionally without a frontend workflow until canonical domain ownership and authority are decided.
+- Identity administration, credential challenge/exchange and reviewer-grant screens remain blocked because their corresponding governed backend services are not registered. No fixture route was mounted to satisfy the UI.
+- No generated OpenAPI TypeScript package is yet produced. The current shared contracts are source-maintained and cross-checked against the referenced backend Pydantic models/response constructors; they are not automatically generated.
+
+### Phase 2 validation boundary
+
+- Source-only review and code/document commits. No typecheck, lint, test, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+- Route-builder syntax, TypeScript assignability, runtime capability behavior and visual layout remain unverified until the authorized final validation phase.
+- No backend authorization rule was relaxed. Capability metadata remains informational and all protected API requests continue to require backend authorization.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: PHASE_1_CAPABILITY_GATES_SOURCE_IMPLEMENTED — PHASE_2_ROUTE_AND_CORE_WIRE_CONTRACT_ALIGNMENT_SOURCE_IMPLEMENTED — COMPLEX_RESPONSE_CONTRACT_RECONCILIATION_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
