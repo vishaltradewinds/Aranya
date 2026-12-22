@@ -290,3 +290,10 @@ export type DossierDraftRequest = {
   commissioning_input?: Record<string, unknown> | null
 }
 export type DossierRequestReview = { digest: string }
+
+export type LifecycleOpenRequest = { source_digest: string; reason: string }
+export type LifecycleAssignRequest = { source_digest: string; assigned_to: string; assignment_kind: string; reason: string }
+export type LifecycleExecutionRequest = { source_digest: string; outcome: string; note: string }
+export type LifecycleCloseRequest = { execution_digest: string; reason: string }
+export type LifecycleRecoveryRequest = { execution_digest: string; assessment_kind: string; note: string }
+export type LifecycleActionRequest = LifecycleOpenRequest | LifecycleAssignRequest | LifecycleExecutionRequest | LifecycleCloseRequest | LifecycleRecoveryRequest
