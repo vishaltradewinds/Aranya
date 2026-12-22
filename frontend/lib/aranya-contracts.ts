@@ -276,3 +276,17 @@ export type OutcomeCreateRequest = {
   evidence_ids?: string[] | null
   notes?: string | null
 }
+
+export type DossierDraftRequest = {
+  request_key: string
+  virtual_site: string
+  purpose: string
+  virtual_sets: number
+  engineering_input?: Record<string, unknown> | null
+  engineering_input_sha256?: string | null
+  qualification_input?: Record<string, unknown> | null
+  diagnostic_candidate_indices?: number[] | null
+  lifecycle_input?: Record<string, unknown> | null
+  commissioning_input?: Record<string, unknown> | null
+}
+export type DossierRequestReview = { digest: string }
