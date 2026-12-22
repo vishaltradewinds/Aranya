@@ -519,3 +519,26 @@ export type MeasurementPageContract = {
   physical_calibration_verified: false
   physical_activation_authorized: false
 }
+
+export type LifecycleStageContract = "REVIEWED_CANDIDATE" | "INCIDENT_OPENED" | "RESPONSE_ASSIGNED" | "EXECUTION_DECLARED" | "EXECUTION_INCOMPLETE" | "CLOSED" | "RECOVERY_ASSESSMENT_DECLARED"
+export type LifecycleNextActionContract = "OPEN_INCIDENT" | "ASSIGN_RESPONSE" | "RECORD_EXECUTION" | "CLOSE_INCIDENT" | "ASSESS_RECOVERY"
+export type LifecycleRowContract = {
+  observation_id: string
+  kind: "SMOKE" | "FLAME" | "HEAT"
+  observed_at: string
+  stage: LifecycleStageContract
+  next_action: LifecycleNextActionContract | null
+  source_digest: string
+  execution_digest: string | null
+  assessment_kind: "BASELINE_REQUIRED" | "MONITORING_PLAN_REQUIRED" | "SPECIALIST_REVIEW_REQUIRED" | null
+}
+export type LifecycleSnapshotContract = {
+  unit_id: string
+  items: LifecycleRowContract[]
+  has_more: boolean
+  simulated: true
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+  ecological_outcome_verified: false
+}
