@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import {apiFetch,apiJson} from "../../lib/aranya-api"
+import BackendCapabilityGate from "../../components/backend-capability-gate"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -43,18 +45,9 @@ type Advisory = {advisory_only:boolean;ai:{reply?:string;available?:boolean};jou
 class RequestError extends Error {
   constructor(readonly status:number){super("Request denied or unavailable (HTTP "+status+")")}
 }
-const api=process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
 async function request(token:string,path:string,signal:AbortSignal,body?:object|FormData):Promise<Response>{
-  const url=new URL(api)
-  const loopback=["localhost","127.0.0.1","[::1]"].includes(url.hostname)
-  if(!(url.protocol==="https:"||(loopback&&url.protocol==="http:"))||url.username||url.password||url.search||url.hash||url.pathname!=="/")
-    throw new Error("API must use HTTPS or loopback")
-  const multipart=body instanceof FormData
-  const response=await fetch(url.origin+path,{method:body?"POST":"GET",
-    headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body&&!multipart?{"Content-Type":"application/json"}:{})},
-    body:body?(multipart?body:JSON.stringify(body)):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal})
-  if(!response.ok)throw new RequestError(response.status)
-  return response
+  try{return await apiFetch(path,{token:token||undefined,signal,body})}
+  catch(error){if(error instanceof Error&&"status" in error)throw new RequestError(Number((error as {status:number}).status));throw error}
 }
 async function call<T>(token:string,path:string,signal:AbortSignal,body?:object|FormData):Promise<T>{
   return (await request(token,path,signal,body)).json() as Promise<T>
@@ -585,13 +578,13 @@ export default function EconomyHome(){
     </>}</>:<form className="walk-panel" onSubmit={e=>{e.preventDefault();void connect()}}>
       <div className="walk-label">AUTHORIZED ACCESS</div><p>Use a token provided by an authorized operator. Tokens remain in page memory only.</p>
       <div className="ask-row"><input aria-label="Commercial access token" type="password" autoComplete="off" maxLength={8192} value={token} disabled={busy} onChange={e=>setToken(e.target.value)}/><button disabled={busy||!token.trim()}>Connect</button></div>
-      {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<section className="journey-card" aria-label="Identity provider qualification">
+      {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<BackendCapabilityGate feature="credential_challenge_exchange"><section className="journey-card" aria-label="Identity provider qualification">
         <h2>Identity provider sign-in (laboratory)</h2><p>Independent provider assertion required. This is not production authentication.</p>
         <button type="button" disabled={busy} onClick={()=>void beginProvider()}>Request authentication challenge</button>
         {providerMode&&challenge&&<><span>Challenge: {challenge.nonce}</span><p>Provide this challenge to the authorized synthetic verifier, then enter its signed assertion.</p>
           <label>Signed provider assertion<textarea aria-label="Signed provider assertion" autoComplete="off" maxLength={8192} disabled={busy} value={assertion} onChange={e=>setAssertion(e.target.value)}/></label>
           <button type="button" disabled={busy||!assertion.trim()} onClick={()=>void exchangeProvider()}>Exchange assertion and connect</button></>}
-      </section>}
+      </section></BackendCapabilityGate>}
       <p role="status">{message}</p><p>Offline synchronization is not qualified. Existing local drafts are not opened or transmitted.</p>
     </form>}
     <div className="principle"><b>WALK THE ARANYA</b><span>Evidence is not proof of physical outcome or payment authority.</span></div>
