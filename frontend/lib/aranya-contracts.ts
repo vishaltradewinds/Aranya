@@ -563,3 +563,67 @@ export type DesignExportContract = {
   procurement_authorized_inr: 0
   physical_activation_authorized: false
 }
+
+export type SpecialistReviewCodeContract =
+  | "INDEPENDENT_OBSERVATION_REVIEW"
+  | "CREDENTIAL_REVIEW"
+  | "MEASUREMENT_QUALITY_REVIEW"
+  | "EVIDENCE_COVERAGE_REVIEW"
+  | "NUMERIC_EVIDENCE_UNAVAILABLE"
+  | "SCIENTIFIC_METHOD_NOT_APPROVED"
+export type SpecialistTriageContract = {
+  contract: "ARANYA-SPECIALIST-TRIAGE/1"
+  source_manifest_sha256: string
+  mandatory_review_codes: SpecialistReviewCodeContract[]
+  deterministic_first: SpecialistReviewCodeContract
+  model_status: "DISABLED" | "FALLBACK_CAPACITY" | "ADVISORY_CHOICE" | "FALLBACK_UNAVAILABLE_OR_INVALID"
+  model_suggestion: SpecialistReviewCodeContract | null
+  human_authority_required: true
+  simulated: true
+  danger_score: null
+  operational_incident: false
+  physical_activation_authorized: false
+}
+export type SpatialAssessmentContract = {
+  set_id: string
+  run: string
+  grid: "ARANYA-SYNTHETIC-LOCAL-GRID/1"
+  current_set_position: { x: number; y: number }
+  position_at_event_verified: false
+  evidence: Record<string, unknown>[]
+  receipt_count: number
+  measurement_count: number
+  suspect_or_invalid_count: number
+  pending_independent_reviews: number
+  assessment_state: "REVIEW_REQUIRED" | "SYNTHETIC_SIGNALS_REVIEWED" | "MEASUREMENTS_ONLY" | "NO_CANDIDATE_EVIDENCE"
+  algorithm: "DETERMINISTIC_EVIDENCE_ASSEMBLY/1"
+  scientific_inputs: Record<string, unknown>
+  advisory: Record<string, unknown> & { source_manifest_sha256: string }
+  specialist_triage: SpecialistTriageContract
+  confidence: null
+  simulated: true
+  operational_incident: false
+  physical_activation_authorized: false
+  satellite_comparison?: Record<string, unknown>
+}
+export type AdvisoryTaskEventContract = {
+  event_no: number
+  state: "QUEUED" | "RUNNING" | "RETRY_READY" | "ESCALATED" | "COMPLETED"
+  attempt: number
+  recorded_at: string
+  lease_until: string | null
+  algorithm: string | null
+  source_sha256: string | null
+  report_sha256: string | null
+}
+export type AdvisoryTaskHistoryContract = {
+  contract: "ARANYA-ADVISORY-TASK-HISTORY/1"
+  unit_id: string
+  set_id: string
+  run: string
+  state: "NO_RECORDED_TASK" | "QUEUED" | "RUNNING" | "RETRY_READY" | "ESCALATED" | "COMPLETED"
+  events: AdvisoryTaskEventContract[]
+  simulated: true
+  operational_incident: false
+  physical_activation_authorized: false
+}
