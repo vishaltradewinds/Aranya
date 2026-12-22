@@ -1,5 +1,6 @@
-export type Bounds = { xmin: number; ymin: number; xmax: number; ymax: number }
-export type SpatialSnapshot = { unit_id: string; grid: string; bounds: Bounds; items: {id: string; label: string; x: number; y: number}[]; has_more: boolean; simulated: boolean; geographic_location_verified: boolean; physical_activation_authorized: boolean }
+import type {SpatialBoundsContract,SpatialWorkspaceContract} from "../../lib/aranya-contracts"
+export type Bounds = SpatialBoundsContract
+export type SpatialSnapshot = SpatialWorkspaceContract
 
 export function validSpatial(data: SpatialSnapshot, unit: string): boolean {
   if (!data || data.unit_id !== unit || data.grid !== "ARANYA-SYNTHETIC-LOCAL-GRID/1" || data.simulated !== true || data.geographic_location_verified !== false || data.physical_activation_authorized !== false || !data.bounds || !Array.isArray(data.items) || data.items.length > 100) return false
