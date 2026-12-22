@@ -290,10 +290,10 @@ export type DossierDraftRequest = {
   virtual_sets: number
   engineering_input?: Record<string, unknown> | null
   engineering_input_sha256?: string | null
-  qualification_input?: Record<string, unknown> | null
+  qualification_input?: OEMQualificationRequest | null
   diagnostic_candidate_indices?: number[] | null
-  lifecycle_input?: Record<string, unknown> | null
-  commissioning_input?: Record<string, unknown> | null
+  lifecycle_input?: LifecyclePlanRequest | null
+  commissioning_input?: CommissioningRequest | null
 }
 export type DossierRequestReview = { digest: string }
 
@@ -641,4 +641,63 @@ export type WildfireReviewQueueContract = {
   simulated: true
   operational_incident: false
   response_authorized: false
+}
+
+export type OemEvidenceKindContract = "CATALOGUE" | "MANUAL" | "INTERFACE_PROFILE" | "CERTIFICATE" | "CALIBRATION" | "GOLDEN_SAMPLE" | "TEST_REPORT" | "QUOTE" | "VENDOR_AUTHORIZATION" | "ASSET_RECORD" | "SITE_SURVEY"
+export type OemEvidenceRefContract = {
+  kind: OemEvidenceKindContract
+  reference: string
+  revision: string
+  source_date: string
+  document_sha256: string | null
+}
+export type OemEquipmentCandidateContract = {
+  function: string
+  manufacturer: string
+  model: string
+  sku: string | null
+  firmware: string | null
+  origin_declaration: string | null
+  quantity: number
+  acquisition: "EXISTING_ASSET" | "NEW_CANDIDATE"
+  interface_profile: string | null
+  certification_applicability: "UNKNOWN" | "DECLARED_APPLICABLE" | "DECLARED_NOT_APPLICABLE"
+  applicability_reason: string | null
+  evidence: OemEvidenceRefContract[]
+}
+export type OEMQualificationRequest = {
+  basis: "SYNTHETIC_SCENARIO" | "UNVERIFIED_DECLARATION"
+  candidates: OemEquipmentCandidateContract[]
+}
+export type CommissioningCheckContract = {
+  kind: "ASSET_IDENTITY" | "INSTALLATION_INSPECTION" | "CALIBRATION" | "FUNCTIONAL_TEST" | "INDEPENDENT_ACCEPTANCE"
+  disposition: "DECLARED_PASS" | "DECLARED_FAIL" | "DECLARED_NOT_APPLICABLE"
+  evidence: OemEvidenceRefContract | null
+  reason: string | null
+}
+export type CommissioningAssetContract = {
+  candidate_index: number
+  serial_number: string
+  asset_tag: string
+  declared_firmware: string | null
+  declaration_date: string
+  checks: CommissioningCheckContract[]
+}
+export type CommissioningRequest = {
+  basis: OEMQualificationRequest["basis"]
+  assets: CommissioningAssetContract[]
+}
+export type LifecycleTaskPlanContract = {
+  kind: "COMMISSIONING" | "CALIBRATION" | "INSPECTION" | "PREVENTIVE_SERVICE" | "WARRANTY_REVIEW" | "REPLACEMENT_REVIEW"
+  target_date: string | null
+  evidence_index: number | null
+  responsibility: string | null
+}
+export type LifecycleCandidatePlanContract = {
+  candidate_index: number
+  tasks: LifecycleTaskPlanContract[]
+}
+export type LifecyclePlanRequest = {
+  planning_date: string
+  candidates: LifecycleCandidatePlanContract[]
 }
