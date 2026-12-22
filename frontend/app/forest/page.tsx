@@ -498,8 +498,8 @@ export default function ForestWorkspace() {
             {r.next_action&&<LifecycleActionForm key={r.observation_id+":"+r.next_action} row={r} busy={busy} submit={lifecycleAction}/>}
           </article>)}</>:<p>Lifecycle unavailable. No zero-count assumption.</p>}
       </section>:<>
-      <div id="readiness"><ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/></div>
-      <section id="equipment-workspace" className={styles.panel} aria-label="Synthetic equipment reception status">
+      {advancedAvailable?<div id="readiness"><ReadinessPanel unit={session.unit} equipment={equipment} inventory={workspace} gateways={gateways} spatial={spatial} dossiers={dossiers} mode={session.mode} busy={busy}/></div>:<section className={styles.panel}><h2>Advanced forest workspaces unavailable</h2><p>The backend has not registered the advanced development/test simulation route group. Device, gateway, spatial, dossier, planning and review actions are not offered in this runtime.</p></section>}
+      {advancedAvailable&&<section id="equipment-workspace" className={styles.panel} aria-label="Synthetic equipment reception status">
         <h2>ASU equipment reception</h2>
         <p>Lab receipt activity only. No physical device health, connectivity or readiness is verified.</p>
         {equipment ? <>
@@ -519,16 +519,16 @@ export default function ForestWorkspace() {
           </article>)}
           {equipment.items.length === 0 && <p>No accessible device records. This does not establish absence of equipment.</p>}
         </> : <p>Equipment status unavailable. No health assumption.</p>}
-      </section>
-      <div id="spatial-workspace"><SpatialPanel data={spatial}/></div>
-      {session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment/task-history?run=${encodeURIComponent(run)}`)} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
-      <div id="equipment-registry"><EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/></div>
-      <div id="gateway-workspace"><GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/></div>
-      {session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
-      {session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/preparedness",body)} busy={busy}/>}
-      {session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/ecology",body)} busy={busy}/>}
+      </section>}
+      {advancedAvailable&&<div id="spatial-workspace"><SpatialPanel data={spatial}/></div>}
+      {advancedAvailable&&session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment/task-history?run=${encodeURIComponent(run)}`)} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
+      {advancedAvailable&&<div id="equipment-registry"><EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/></div>
+      <div id="gateway-workspace"><GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/></div>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/preparedness",body)} busy={busy}/>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/ecology",body)} busy={busy}/>}
       {session.mode !== "equipment" && <div id="dossier-workspace" className={styles.grid}>
-      <section className={styles.panel}>
+      {advancedAvailable&&<section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
         {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
           <label>Unique request reference<input id="dossier-request" required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
@@ -538,7 +538,7 @@ export default function ForestWorkspace() {
           <button disabled={busy}>Create virtual dossier</button>
         </form>}
         {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
-      </section>
+      </section>}
       <section className={styles.panel} id="wildfire-workspace"><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
         {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
           <p>Training and software qualification only. Do not submit live incidents or sensitive locations.</p>
@@ -571,7 +571,7 @@ export default function ForestWorkspace() {
           </section>}
           <h3>Virtual field-set integration</h3><p>Camera, environmental sensor and weather fixtures send signed frames through the local ASU virtual edge client.</p><p>Device credentials are provisioned outside the browser. This workspace does not claim live device health or generate sensor data.</p><code>python -m app.virtual_edge --help</code></>}
       </section>
-      {session.mode==="review"&&<section className={styles.panel} data-reviewed-candidates="true"><h2>My reviewed synthetic candidates</h2>
+      {session.mode==="review"&&advancedAvailable&&<section className={styles.panel} data-reviewed-candidates="true"><h2>My reviewed synthetic candidates</h2>
         <p>Read-only handoff evidence. No operational incident, dispatch, response or closure authorized.</p>
         {candidateHistory?<><p>{candidateHistory.items.length}{candidateHistory.has_more?"+":""} records shown</p>
           {candidateHistory.items.map(r=><article className={styles.record} key={r.observation_id} data-reviewed-observation={r.observation_id}>
