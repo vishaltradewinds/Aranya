@@ -701,3 +701,130 @@ export type LifecyclePlanRequest = {
   planning_date: string
   candidates: LifecycleCandidatePlanContract[]
 }
+
+ 
+// Backend response contracts: site_design_api.py, hierarchy_bom.py and
+// the OEM/commissioning/lifecycle snapshot builders. All values are
+// declarations or synthetic previews; false/zero/HOLD boundaries are literal.
+export type SiteDesignEquipmentResultContract = {
+ function:string; quantity:number|null; existing_quantity:number|null; new_quantity:number|null;
+ daily_load_wh:number|null; incremental_equipment_inr:number|null; annual_maintenance_inr:number|null
+}
+export type OfflineOemProfileContract = {
+ profile:string; equipment_function:string; manufacturer:string; model:string; interface:string;
+ source:string; source_revision:string; component_only:boolean;
+ evidence_basis:"OFFLINE_SYNTHETIC_ONLY"; physical_acceptance_verified:false
+}
+export type OfflineOemCatalogContract = {
+ contract:"ARANYA-ASU-OEM-INTEROPERABILITY/1"; profiles:OfflineOemProfileContract[];
+ physical_activation_authorized:false
+}
+export type SiteDesignPreviewResponse = {
+ standard:string; mode:"SITE_PLANNING_ONLY"; site_reference:string; input_basis:SiteDesignRequest["input_basis"];
+ equipment:SiteDesignEquipmentResultContract[]; missing_equipment_functions:string[];
+ daily_load_wh:number|null; daily_source_wh:number|null; battery_usable_wh:number|null;
+ battery_rated_wh:number|null; battery_rated_ah:number|null; pv_minimum_model_wp:number|null;
+ telemetry_daily_bytes:number|null; telemetry_outage_storage_bytes:number|null; video_daily_bytes:number|null;
+ video_retention_storage_bytes:number|null; combined_daily_transmitted_bytes:number|null;
+ average_transmitted_bps:number|null; peak_link_capacity_bps:null; peak_power_w:null;
+ incremental_capex_inr:number|null; annual_opex_inr:number|null;
+ undiscounted_partial_lifecycle_cost_inr:number|null; cost_exclusions:string[];
+ engineering_approval:false; procurement_authorized_inr:0; physical_activation_authorized:false;
+ field_activation:"HOLD_PENDING_EXTERNAL_QUALIFICATION"; unit_id:string; input_sha256:string;
+ simulated:true; persisted:false; offline_interoperability:OfflineOemCatalogContract
+}
+export type PreparednessScenarioResultContract = {
+ scenario:string; failed_groups:string[]; monitored:string[]; ready:string[]; unserved:string[];
+ readiness_assignment:Record<string,string>; covered_ready_weight:number; demand_weight:number;
+ coverage_basis_points:number
+}
+export type PreparednessPreviewResponse = {
+ contract:"ARANYA-SYNTHETIC-PREPAREDNESS/1"; unit_id:string;
+ profile:PreparednessPreviewRequest["profile"]; budget_inr:number;
+ fixture_sha256:string; input_sha256:string; result_sha256:string;
+ source_basis:"SERVER_OWNED_FICTIONAL_FIXTURE"; independently_verified:false;
+ simulated:true; persisted:false; engineering_approval:false; procurement_authorized_inr:0;
+ physical_activation_authorized:false;
+ result:{
+  status:"INFEASIBLE"|"OPTIMAL_WITHIN_MODEL"; synthetic:true; budget_inr:number;
+  examined:number; feasible:number; authorises_procurement:false; authorises_operations:false;
+  conservation_screened:true; excluded_for_impact:Record<string,string>; habitat_evidence_ref:string;
+  authorises_conservation_claims:false; planning_evidence_ref:string; planning_only:true;
+  authorises_dispatch:false; model:"wildfire-preparedness-v1";
+  selected?:string[]; cost_inr?:number; weighted_coverage?:number; total_weight?:number;
+  covered_zones?:string[]; uncovered_zones?:string[]; declared_group_counts?:Record<string,number>;
+  footprint_m2?:number; new_installations?:number; required_connectivity_preserved?:true;
+  scenario_assessment?:{worst_case_basis_points:number;scenarios:PreparednessScenarioResultContract[]}
+ }
+}
+export type EcologyReportContract = {
+ contract:"ARANYA-SYNTHETIC-ECOLOGY-REVIEW/1"; kind:"soil_stock"|"flux_review";
+ site:"SYN-ecology-demo"; source_sha256:string; content_sha256:string;
+ source_basis:"UNVERIFIED_SYNTHETIC_FIXTURE"; status:"RESEARCH_ONLY";
+ method_status:"HOLD_NO_APPROVED_METHOD"; method_reference:null; simulated:true;
+ source_authenticated:false; verified:false; scientific_validation_verified:false;
+ credit_eligible:false; issuance_authorized:false; external_write:false;
+ external_transfer_authorized:false; physical_activation_authorized:false;
+ result:{
+  stock_tC_per_ha?:number; stock_change_calculated?:false; equivalent_soil_mass_applied?:false;
+  uncertainty_established:false; expected_intervals?:number; accepted_intervals?:number;
+  coverage_fraction?:number; period_integral_gC_m2?:number|null;
+  status?:"SYNTHETIC_ARITHMETIC_COMPLETE"|"HOLD_INCOMPLETE_COVERAGE";
+  gap_filled?:false; footprint_scaled?:false
+ }
+}
+export type EcologyPreviewResponse = {
+ contract:"ARANYA-SYNTHETIC-ECOLOGY-PREVIEW/1"; unit_id:string;
+ fixture:EcologyPreviewRequest["fixture"]; scope_sha256:string;
+ fixture_basis:"SERVER_OWNED_FICTIONAL_FIXTURE"; simulated:true; persisted:false;
+ external_transfer_authorized:false; physical_activation_authorized:false; report:EcologyReportContract
+}
+export type QualificationSnapshotContract = {
+ contract:"ARANYA-ASU-OEM-EVIDENCE/1"; engineering_input_sha256:string;
+ declaration:OEMQualificationRequest; declaration_sha256:string;
+ coverage:{function:string;required:number|null;declared_existing:number;declared_new:number;unallocated:number|null}[];
+ document_bytes_verified:false; certifications_verified:false; commercial_terms_verified:false;
+ physical_acceptance_verified:false; qualification_status:"HOLD_UNVERIFIED";
+ procurement_authorized_inr:0; physical_activation_authorized:false
+}
+export type CommissioningSnapshotContract = {
+ contract:"ARANYA-ASU-COMMISSIONING-DECLARATION/1"; qualification_sha256:string;
+ engineering_input_sha256:string; declaration:CommissioningRequest;
+ assets:{candidate_index:number;candidate_sha256:string;function:string;manufacturer:string;model:string;
+ serial_number:string;asset_tag:string;declared_firmware:string|null;
+ firmware_comparison:"UNKNOWN"|"DECLARED_MATCH"|"DECLARED_MISMATCH";
+ checks:{kind:string;disposition:"UNKNOWN"|"DECLARED_PASS"|"DECLARED_FAIL"|"DECLARED_NOT_APPLICABLE";
+ evidence_reference_sha256:string|null;document_bytes_verified:false;independent_verification_completed:false}[];
+ physical_identity_verified:false;installation_accepted:false;calibration_verified:false;
+ independent_acceptance_verified:false;status:"HOLD_UNVERIFIED"}[];
+ coverage:{candidate_index:number;declared_quantity:number;declared_instances:number;unallocated_instances:number}[];
+ physical_assets_verified:0;document_bytes_verified:false;independent_acceptance_verified:false;
+ statutory_authorization_verified:false;physical_activation_authorized:false;procurement_authorized_inr:0;
+ status:"HOLD_UNVERIFIED";commissioning_sha256:string
+}
+export type LifecycleSnapshotContract = {
+ contract:"ARANYA-ASU-LIFECYCLE-PLAN/1"; qualification_sha256:string; engineering_input_sha256:string;
+ declaration:LifecyclePlanRequest;
+ candidate_plans:{candidate_index:number;function:string;declared_quantity:number;candidate_sha256:string;
+ declared_acquisition:"EXISTING_ASSET"|"NEW_CANDIDATE";
+ tasks:{kind:string;target_date:string|null;days_from_planning_date:number|null;
+ planning_status:"UNSCHEDULED"|"PAST_TARGET"|"TARGET_DATE"|"FUTURE_TARGET";
+ responsibility:string|null;evidence_index:number|null;evidence_sha256:string|null;completion_verified:false}[];
+ physical_asset_count:null;installed_asset_identity_verified:false;warranty_validity_verified:false}[];
+ physical_assets_verified:0;maintenance_completion_verified:false;document_bytes_verified:false;
+ statutory_authorization_verified:false;physical_activation_authorized:false;procurement_authorized_inr:0;
+ status:"HOLD_UNVERIFIED";lifecycle_sha256:string
+}
+export type DossierDiagnosticSnapshotContract = {
+ contract:"ARANYA-ASU-DOSSIER-DIAGNOSTICS/1";fixture_suite:"BUILTIN-SYNTHETIC-RESPONSES/1";
+ selected_candidate_indices:number[];qualification_sha256:string;engineering_input_sha256:string;
+ candidate_links:{candidate_index:number;candidate_sha256:string;profile:string;equipment_function:string;
+ declared_candidate_quantity:number;physical_units_tested:0;declared_firmware_verified:false}[];
+ manifest:{contract:string;results:unknown[];expected_profile_functions:string[];missing_profile_functions:string[];
+ review_required:boolean;operational_health_verified:false;power_continuity_verified:false;
+ wildfire_detection_verified:false;scientific_use_authorized:false;physical_acceptance_verified:false;
+ physical_activation_authorized:false;manifest_sha256:string};
+ evidence_basis:"SERVER_GENERATED_SYNTHETIC_RESPONSES";qualification_status:"HOLD_UNVERIFIED";
+ physical_units_tested:0;actual_candidate_capture:false;procurement_authorized_inr:0;
+ physical_acceptance_verified:false;physical_activation_authorized:false;diagnostics_sha256:string
+}
