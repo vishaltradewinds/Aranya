@@ -1,11 +1,12 @@
 "use client"
 import styles from "./workspace.module.css"
 import type {Qualification} from "./qualification"
+import type {LifecycleTaskPlanContract,LifecyclePlanRequest} from "../../lib/aranya-contracts"
 
-const tasks=[["COMMISSIONING","Commissioning"],["CALIBRATION","Calibration"],["INSPECTION","Inspection"],["PREVENTIVE_SERVICE","Preventive service"],["WARRANTY_REVIEW","Warranty review"],["REPLACEMENT_REVIEW","Replacement review"]] as const
-type TaskKind=typeof tasks[number][0]
-type Task={kind:TaskKind;target_date:string|null;evidence_index:number|null;responsibility:string|null}
-export type Lifecycle={planning_date:string;candidates:{candidate_index:number;tasks:Task[]}[]}
+const tasks=[["COMMISSIONING","Commissioning"],["CALIBRATION","Calibration"],["INSPECTION","Inspection"],["PREVENTIVE_SERVICE","Preventive service"],["WARRANTY_REVIEW","Warranty review"],["REPLACEMENT_REVIEW","Replacement review"]] as const satisfies readonly (readonly [LifecycleTaskPlanContract["kind"],string])[]
+type TaskKind=LifecycleTaskPlanContract["kind"]
+type Task=LifecycleTaskPlanContract
+export type Lifecycle=LifecyclePlanRequest
 export const emptyLifecycle=():Lifecycle=>({planning_date:"",candidates:[]})
 export default function LifecycleEditor({qualification,value,onChange}:{qualification:Qualification;value:Lifecycle;onChange:(v:Lifecycle)=>void}){
   function change(index:number,kind:TaskKind,patch:Partial<Task>){
