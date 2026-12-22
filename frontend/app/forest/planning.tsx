@@ -41,6 +41,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
         const q=number(code+"quantity"), existing=number(code+"existing_quantity")
         if(q===null&&existing===null&&fields.every(([key])=>number(code+key)===null))return []
         if(q===null||existing===null)throw new Error("Enter required and reusable counts together, or leave the equipment function unknown.")
+        if(!Number.isSafeInteger(q)||!Number.isSafeInteger(existing)||existing>q)throw new Error("Equipment counts must be whole numbers and reusable count cannot exceed required count.")
         return [{function:code,quantity:q,existing_quantity:existing,watts_per_unit:number(code+"watts_per_unit"),hours_per_day:number(code+"hours_per_day"),unit_cost_inr:number(code+"unit_cost_inr"),annual_maintenance_inr_per_unit:number(code+"annual_maintenance_inr_per_unit")}]
       })
       const input:SiteDesignRequest={
