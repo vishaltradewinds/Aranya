@@ -419,6 +419,25 @@ def _check_handover_response_contracts(document: dict, source: str) -> int:
     return len(bindings) + len(nested)
 
 
+def _check_receipt_response_contracts(document: dict, source: str) -> int:
+    bindings = {
+        ("/api/v1/work/tasks/{task_id}/outcomes/{outcome_id}/review/receipt", "get"): ("DocumentaryReceiptContract", "DocumentaryReceiptResponse"),
+        ("/api/v1/transactions/handovers/{handover_id}/receipt", "get"): ("HandoverReceiptContract", "HandoverReceiptResponse"),
+    }
+    paths = {_normalize_path(route): methods for route, methods in document.get("paths", {}).items()}
+    schemas = document.get("components", {}).get("schemas", {})
+    for (path, method), (frontend_type, backend_schema) in bindings.items():
+        operation = paths.get(_normalize_path(path), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing receipt response operation: GET {path}")
+        schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != backend_schema:
+            raise RuntimeError(f"Receipt response schema changed for {path}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+    return len(bindings)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -437,6 +456,7 @@ def main() -> int:
     review_assignment_contract_count = _check_review_assignment_response_contract(document, source)
     outcome_response_contract_count = _check_economy_outcome_response_contracts(document, source)
     handover_response_contract_count = _check_handover_response_contracts(document, source)
+    receipt_response_contract_count = _check_receipt_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -456,7 +476,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count} response/nested schemas field-checked."
     )
     return 0
 
