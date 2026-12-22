@@ -2,6 +2,7 @@
 
 import {useEffect,useRef,useState} from "react"
 import ReviewerGrants from "./reviewer-grants"
+import {apiFetch} from "../../../lib/aranya-api"
 
 type Entry={id:string;action:string;target_id:string;created_at:string;expires_at:string;state:string;request_digest?:string;can_approve?:boolean;can_execute?:boolean;authority_ref?:string;target_role?:string|null;expected_epoch?:number|null;identity_binding?:string|null}
 type Authority={action:string;authority_ref:string}
@@ -14,11 +15,8 @@ const epoch=(v:unknown):v is number=>typeof v==="number"&&Number.isInteger(v)&&v
 const date=(v:unknown):v is string=>typeof v==="string"&&v.length<=64&&Number.isFinite(Date.parse(v))
 class Denied extends Error{constructor(readonly status:number){super("Request denied or unavailable")}}
 async function get(token:string,path:string,signal:AbortSignal,body?:Record<string,unknown>):Promise<unknown>{
-  const url=new URL(API)
-  if(!(url.protocol==="https:"||(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)))||url.username||url.password||url.search||url.hash||url.pathname!=="/")throw new Error("Untrusted API origin")
-  const r=await fetch(url.origin+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,signal,cache:"no-store",redirect:"error",credentials:"omit"})
-  if(!r.ok)throw new Denied(r.status)
-  return r.json()
+  try{return await (await apiFetch(path,{token,signal,body})).json()}
+  catch(error){if(error instanceof Error&&"status" in error)throw new Denied(Number((error as {status:number}).status));throw error}
 }
 function list(value:unknown):Profile{
   const v=value as Profile
