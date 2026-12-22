@@ -1,5 +1,5 @@
 /** Explicit encrypted local backup; never a bearer token or offline login. */
-export type PendingObservation={client_event_id:string;kind:string;observed_at:string;note:string;simulated:true}
+export type PendingObservation={client_event_id:string;kind:"SMOKE"|"FLAME"|"HEAT"|"OTHER";observed_at:string;note:string;simulated:true}
 const FORMAT="ARANYA-SYNTHETIC-DRAFT-BACKUP/1"
 export const MAX_BACKUP_BYTES=128*1024
 const MAX_DRAFTS=20
@@ -15,7 +15,7 @@ export function validDraft(v:unknown):PendingObservation{
     typeof v.kind!=="string"||!["SMOKE","FLAME","HEAT","OTHER"].includes(v.kind)||
     typeof v.observed_at!=="string"||v.observed_at.length>40||!/(Z|[+-][0-9]{2}:[0-9]{2})$/.test(v.observed_at)||!Number.isFinite(Date.parse(v.observed_at))||
     typeof v.note!=="string"||v.note.length>1000||v.simulated!==true)throw new Error("Invalid synthetic draft")
-  return {client_event_id:v.client_event_id,kind:v.kind,observed_at:v.observed_at,note:v.note,simulated:true}
+  return {client_event_id:v.client_event_id,kind:v.kind as PendingObservation["kind"],observed_at:v.observed_at,note:v.note,simulated:true}
 }
 export function mergeDrafts(current:PendingObservation[],incoming:unknown):PendingObservation[]{
   if(!Array.isArray(incoming)||incoming.length>MAX_DRAFTS||current.length>MAX_DRAFTS)throw new Error("Draft limit exceeded")
