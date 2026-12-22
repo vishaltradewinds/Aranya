@@ -369,3 +369,27 @@ Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED �
 - No code/config/schema change; no tests/builds/workflows, DB/migrations, app startup, browser/API, storage, MQTT, Docker, deployment or field activity performed.
 
 Status: ENGINEERING_OPEN — FRONTEND SESSION/STORAGE SOURCE AUDIT RECORDED — SERVICE WORKER NOT REGISTERED IN APP — IDENTITY ADMIN UI FIXTURE-ONLY — FOREST CLIENT EXPIRY UX GAP — MANAGED FRONTEND BUILD HOLD — ACTION/ROUTE MATRIX PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Resume checkpoint — 22 December 2026 — frontend route and writer reconciliation
+
+- Repository `vishaltradewinds/Aranya`; existing branch `cto/spatial-postgis-qualification`; PR #3 open/draft/unmerged; production HOLD.
+- Latest starting head before this documentation increment: `d294d35163621796b575a5b10a0df35597026c0b`.
+- Completed source-only mapping of forest parent workspace calls and child-panel callbacks. Equipment, gateway, spatial, specialist, planning, preparedness, ecology, qualification, commissioning, lifecycle-editor and readiness are callback-driven or local projection/editor components; the parent `frontend/app/forest/page.tsx` owns route calls.
+- Recorded exact forest GET/POST endpoint/action contracts for context, device health, equipment/gateway/spatial workspaces, observations/review, lifecycle actions, dossiers/review/export, site design/preparedness/ecology, specialist assessment/history, device provisioning, gateway registration/approval/revocation and measurement history.
+- Confirmed advanced forest routes are mounted only with forest domain enabled + development/test environment + simulation true. Forest context/observation routes have broader forest-domain registration, with their own simulation and authorization semantics. Economy routers require economy domain enabled.
+- UI capability flags (`can_register`, `can_measure`, `can_approve`, `can_revoke`) are presentation hints; backend routes reauthorize bearer principal, scope and action grants.
+- Identified backend-only routes with no current child-panel affordance: gateway diagnostic ingestion and satellite fixture import. ASU-set list route is not directly called by the current workspace.
+- Identified list completeness gap: several forest queues/workspaces report `has_more` or truncation without a continuation UI; measurement history has explicit cursor pagination. This must not be represented as a complete inventory.
+- Reconciled reviewed raw-SQL writer families with migrations 0001–0033: device provisioning 0010 lacks DB transition/immutability guards for provisioning records and device active state; spatial 0012 lacks DB envelope containment and immutability; dossier 0006–0007 lacks append-only payload/review guards; gateway 0016 read grants are not consumed by the reviewed measurement route; commercial composite ownership gaps remain; evidence object storage remains cross-system non-atomic; edge outbox remains local SQLite.
+- Added full findings and an engineering-freeze list to `docs/TENANT_ISOLATION_ARCHITECTURE_2026-12-21.md`, section “Frontend child-panel action-to-route and backend writer/migration reconciliation — increment 4”.
+- No source code, schema, migration, route, workflow, configuration or runtime behavior changed. No tests/builds/workflows, migration replay, DB probe, app startup, browser/API call, object storage, MQTT, process fixture, scanner, Docker build, deployment, procurement or field activity performed.
+- Important: this is a route-owned writer reconciliation, not yet exhaustive across all scripts/workflows/probes/external operators and not a live DB privileges/RLS snapshot.
+
+### Next engineering actions
+1. Complete path-by-path inventory of every remaining backend module, script, workflow and probe that writes SQL, files, object storage, network or subprocess state; classify production route, fixture, CLI, CI-only, legacy or orphan.
+2. Reconcile every such writer with migration constraints/triggers and exact DB role/GRANT/REVOKE/RLS assumptions; specifically close device, spatial and dossier DB-guard gaps and gateway read-grant ambiguity in design before coding.
+3. Finish workflow permissions, artifact custody/retention, environment/secret ownership and root legacy Alembic reference audit.
+4. Produce engineering-freeze checklist with all unresolved blockers and a separate validation plan. Do not run tests or validation before engineering freeze and explicit authorization.
+
+Hard controls remain unchanged: continue only on this existing branch/PR; do not merge/deploy or mutate production/staging; do not run tests, workflows, builds, migrations/replays, DB probes, app startup, browser/API checks, Docker builds, runtime probes, procurement or field actions before engineering freeze and explicit authorization. Preserve intended/source-implemented/synthetic-only/verified-live/official/field evidence labels.
