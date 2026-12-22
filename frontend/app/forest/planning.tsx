@@ -5,6 +5,7 @@ import styles from "./workspace.module.css"
 import QualificationEditor,{type Qualification,type OfflineCatalog,eligibleDiagnostic} from "./qualification"
 import LifecycleEditor,{type Lifecycle,emptyLifecycle} from "./lifecycle"
 import CommissioningEditor,{type Commissioning,emptyCommissioning} from "./commissioning"
+import type {SiteDesignLoadLine,SiteDesignRequest} from "../../lib/aranya-contracts"
 
 const equipment=["Visible / thermal imaging","Weather station","Environmental instrument","Industrial edge","Industrial I/O","Cellular backhaul","LoRaWAN","Solar generation","Charge controller","Battery storage","DC energy monitoring","Enclosure and mounts","Electrical protection","Installation accessories"]
 const fields=[["quantity","Required count",1],["existing_quantity","Reusable count",1],["watts_per_unit","Load W per unit","any"],["hours_per_day","Hours/day","any"],["unit_cost_inr","New unit cost INR","any"],["annual_maintenance_inr_per_unit","Annual service INR/unit","any"]] as const
@@ -13,13 +14,13 @@ const resultFields=[["daily_load_wh","Equipment energy Wh/day"],["daily_source_w
 type Result={offline_interoperability:OfflineCatalog;unit_id:string;input_sha256:string;site_reference:string;simulated:boolean;persisted:boolean;engineering_approval:boolean;procurement_authorized_inr:number;physical_activation_authorized:boolean;equipment:{function:string;quantity:number|null;existing_quantity:number|null;new_quantity:number|null;incremental_equipment_inr:number|null}[];missing_equipment_functions:string[];cost_exclusions:string[]} & Record<string,unknown>
 const format=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:3}):"Unknown"
 
-export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:object)=>Promise<Result>;save:(body:object)=>Promise<void>;busy:boolean}){
+export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:SiteDesignRequest)=>Promise<Result>;save:(body:object)=>Promise<void>;busy:boolean}){
   const [site,setSite]=useState("VIRTUAL-PLANNING")
   const [basis,setBasis]=useState("SYNTHETIC_SCENARIO")
   const [values,setValues]=useState<Record<string,string>>({})
   const [video,setVideo]=useState("")
   const [result,setResult]=useState<Result|null>(null)
-  const [snapshotInput,setSnapshotInput]=useState<object|null>(null)
+  const [snapshotInput,setSnapshotInput]=useState<SiteDesignRequest|null>(null)
   const [qualification,setQualification]=useState<Qualification>({basis:"SYNTHETIC_SCENARIO",candidates:[]})
   const [diagnosticIndices,setDiagnosticIndices]=useState<number[]>([])
   const [lifecycle,setLifecycle]=useState<Lifecycle>(emptyLifecycle)
@@ -35,14 +36,14 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
   async function calculate(){
     setResult(null);setSnapshotInput(null);setQualification({basis:"SYNTHETIC_SCENARIO",candidates:[]});setDiagnosticIndices([]);setLifecycle(emptyLifecycle());setCommissioning(emptyCommissioning());setError("");setLoading(true)
     try{
-      const lines=equipment.flatMap((_,i)=>{
+      const lines:SiteDesignLoadLine[]=equipment.flatMap((_,i)=>{
         const code="EQ"+String(i+1).padStart(2,"0")
         const q=number(code+"quantity"), existing=number(code+"existing_quantity")
         if(q===null&&existing===null&&fields.every(([key])=>number(code+key)===null))return []
         if(q===null||existing===null)throw new Error("Enter required and reusable counts together, or leave the equipment function unknown.")
-        return [{function:code,...Object.fromEntries(fields.map(([key])=>[key,number(code+key)]))}]
+        return [{function:code,quantity:q,existing_quantity:existing,watts_per_unit:number(code+"watts_per_unit"),hours_per_day:number(code+"hours_per_day"),unit_cost_inr:number(code+"unit_cost_inr"),annual_maintenance_inr_per_unit:number(code+"annual_maintenance_inr_per_unit")}]
       })
-      const input={site_reference:site,input_basis:basis,equipment:lines,...Object.fromEntries(parameters.map(([key])=>[key,number(key)])),video_transmit:video===""?null:video==="yes"}
+      const input:SiteDesignRequest={site_reference:site,input_basis:basis,equipment:lines,...Object.fromEntries(parameters.map(([key])=>[key,number(key)])) as Record<string,number|null>,video_transmit:video===""?null:video==="yes"}
       const response=await request(input)
       if(response.unit_id!==unit||response.site_reference!==site||response.simulated!==true||response.persisted!==false||response.engineering_approval!==false||response.procurement_authorized_inr!==0||response.physical_activation_authorized!==false)throw new Error("Unexpected planning scope")
       if(response.offline_interoperability?.contract!=="ARANYA-ASU-OEM-INTEROPERABILITY/1"||response.offline_interoperability.physical_activation_authorized!==false||!Array.isArray(response.offline_interoperability.profiles))throw new Error("Offline profile registry unavailable")
