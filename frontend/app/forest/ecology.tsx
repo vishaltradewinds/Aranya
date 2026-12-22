@@ -2,6 +2,7 @@
 
 import {useState} from "react"
 import styles from "./workspace.module.css"
+import type {EcologyPreviewRequest} from "../../lib/aranya-contracts"
 
 type Report = {
   contract:string;kind:string;site:string;source_sha256:string;content_sha256:string;
@@ -18,7 +19,7 @@ type Preview = {contract:string;unit_id:string;fixture:string;scope_sha256:strin
 const digest=(v:unknown)=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const number=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)
 
-export default function EcologyPanel({unit,request,busy}:{unit:string;request:(body:object)=>Promise<Preview>;busy:boolean}){
+export default function EcologyPanel({unit,request,busy}:{unit:string;request:(body:EcologyPreviewRequest)=>Promise<Preview>;busy:boolean}){
   const [fixture,setFixture]=useState("soil-stock")
   const [result,setResult]=useState<Preview|null>(null)
   const [error,setError]=useState("")
