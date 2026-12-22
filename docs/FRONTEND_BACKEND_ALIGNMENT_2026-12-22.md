@@ -132,3 +132,50 @@ The normal `main.py` does not register these identity administration, credential
 - No frontend/backend source implementation has yet been changed by this register.
 - PR #3 remains draft/open/unmerged; production remains HOLD.
 - All target role names and capability states in this document are design/source classifications, not verified deployed permissions or production service availability.
+
+
+## Implementation phase 1 — capability discovery and safe frontend routing — 22 Dec 2026
+
+Source implementation committed on the existing branch:
+
+- `backend/app/platform_capabilities.py`: backend-authored `ARANYA-CAPABILITIES/1` document. It derives feature availability from the actual registered FastAPI route set and runtime domain/simulation profile. Economy availability requires the complete route group used by the current workflow; advanced forest availability requires the registered advanced route family and the development/test simulation profile.
+- `backend/app/main.py`: exposes `GET /api/v1/platform/capabilities` as non-sensitive route-registration metadata. It is informational only, carries no identity or permission grant, and does not alter router registration or authorization.
+- `frontend/lib/aranya-api.ts`: shared HTTPS/loopback origin validation, no-store/redirect-error/credential-omit transport, normalized API errors, capability schema validation and named route builders.
+- `frontend/components/backend-capability-gate.tsx`: fail-closed gate. If capability discovery fails or a feature is unavailable, child page code is not mounted and no feature API calls are attempted.
+- Added Forest and Economy domain layouts gated by backend-advertised route groups; added separate gates for forest identity administration and economy identity administration.
+- Gated the credential challenge/exchange panel on the backend capability. The existing public environment flag can only request display; it cannot override the backend's explicit unavailable response.
+- Forest Operations Centre now discovers backend capabilities before refresh. Advanced workspace requests are skipped when the backend has not registered the advanced development/test simulation routes; observation-only field access remains separate.
+- Forest and Economy primary pages now use the shared API transport. Forest and Economy request path construction uses shared route builders for their common route families. Administration and reviewer-grant request helpers also use the shared transport; those routes remain unreachable through the normal UI because their backend capability is explicitly false.
+
+### Current disposition after phase 1
+
+| Surface | Frontend behavior | Backend status |
+|---|---|---|
+| Forest context | Render only when capability endpoint reports context route registered | Route registration is runtime/domain dependent; every request still requires forest identity/context authorization |
+| Forest observations | Remains separate from advanced feature group | Forest-domain route; synthetic/qualification semantics and backend authorization apply |
+| Advanced Forest Operations Centre | Skip advanced API calls if unavailable | Development/test simulation only; synthetic/non-operational |
+| Economy workflows | Render only when all required route groups are registered | Every request still requires backend identity, permission and organization-scope authorization |
+| Forest identity administration | Blocked before page code mounts | Fixture-only API is not mounted in normal application |
+| Economy identity administration | Blocked before page code mounts | Lifecycle endpoints are not registered in normal application |
+| Reviewer-grant administration | Inherits blocked Economy administration layout | Isolated lab router is not mounted in normal application |
+| Credential challenge/exchange | Blocked unless backend capability says available | Challenge/exchange routes are not registered in normal application |
+
+### Remaining work — phase 2 and beyond
+
+1. Replace local ad-hoc TypeScript response declarations with shared versioned request/response contracts that are mechanically checked against backend Pydantic models. Cover all forest observation/review/lifecycle, dossier, ASU/device/gateway/measurement/spatial, planning/preparedness/ecology/advisory and economy journey/work/evidence/handover operations.
+2. Complete named route builders for every frontend route and remove residual path literals, including administration routes that remain disabled until their backend services exist.
+3. Add explicit capability-driven per-panel states for all advanced Forest features, not only the refresh sequence, and make every mutation affordance depend on authenticated backend capability hints while preserving backend enforcement as authoritative.
+4. Align error, pagination, idempotency, digest, timestamp, upload durability, historical-revocation and recovery semantics with actual backend responses.
+5. Keep backend-only network, lot/audit/legacy evidence and settlement APIs classified as backend-only until domain ownership, authorization and complete user workflows are approved.
+6. Do not mount identity/reviewer fixtures to make frontend pages functional. Implement and qualify governed identity lifecycle and reviewer-grant services as separate backend work before enabling those surfaces.
+7. After engineering freeze and explicit authorization, run the full frontend/backend contract validation, tests, build, disposable DB qualification and browser acceptance as the final phase.
+
+### Validation boundary
+
+- Source review and code/document updates only. No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+- The capability endpoint's runtime behavior has not been executed. Source-level route metadata logic is implemented but remains unverified at runtime.
+- The API client and React layouts have not been typechecked or visually accepted.
+- The capability document is not a user-specific permission check; no backend authorization has been weakened or replaced.
+- Existing PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: PHASE_1_CAPABILITY_CONTRACT_AND_FRONTEND_GATES_SOURCE_IMPLEMENTED — CONTRACT_DRIFT_RECONCILIATION_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
