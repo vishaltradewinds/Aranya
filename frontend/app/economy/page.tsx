@@ -479,7 +479,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
             (quantity!==""&&(!Number.isFinite(Number(quantity))||Number(quantity)<=0||!unit.trim()))||
             (quantity===""&&!!unit.trim())} onClick={()=>void perform(async signal=>{
               const to=recipient.trim(),qty=quantity===""?null:Number(quantity),u=unit.trim()||null
-              const h=await call<HandoverProposal>(session.token,apiPaths.economy.taskHandover(task.id)+"/handover",signal,
+              const h=await call<HandoverProposal>(session.token,apiPaths.economy.taskHandover(task.id),signal,
                 {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()})
               if(!validId(h.id,"ARH")||h.task_id!==task.id||h.from_party!==session.identity.user_id||h.to_party!==to||
                 h.quantity!==qty||h.unit!==u||h.state!=="PENDING_ACCEPTANCE"||!isDigest(h.packet_digest))throw new Error("Unexpected proposal")
