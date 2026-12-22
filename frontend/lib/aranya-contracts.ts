@@ -542,3 +542,24 @@ export type LifecycleSnapshotContract = {
   physical_activation_authorized: false
   ecological_outcome_verified: false
 }
+
+export type DesignSnapshotContract = {
+  contract: "ARANYA-ASU-DESIGN/1"
+  input_sha256: string
+  input: SiteDesignRequest
+  result: { equipment: Record<string, unknown>[]; [key: string]: unknown }
+}
+export type DesignExportContract = {
+  contract: "ARANYA-ASU-DESIGN/1"
+  dossier_id: string
+  dossier_sha256: string
+  unit_id: string
+  engineering: DesignSnapshotContract
+  qualification?: Record<string, unknown>
+  diagnostics?: Record<string, unknown>
+  lifecycle?: Record<string, unknown>
+  commissioning?: Record<string, unknown>
+  simulated: true
+  procurement_authorized_inr: 0
+  physical_activation_authorized: false
+}
