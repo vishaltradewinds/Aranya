@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import {apiFetch,apiJson,apiPaths} from "../../lib/aranya-api"
+import {apiFetch,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
 import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
@@ -13,7 +13,6 @@ const paths = [
 ] as const
 type Intent = typeof paths[number]["key"]
 type Operation="transition"|"review"|"handover"
-type MutationScope={operation:Operation;object_id:string}
 type Identity = CommercialIdentitySessionContract
 type Session = {token:string;identity:Identity;readOnly:boolean}
 function mayMutate(session:Session,operation:Operation,id:string){
