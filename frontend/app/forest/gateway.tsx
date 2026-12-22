@@ -1,6 +1,7 @@
 "use client"
 import {useState} from "react"
 import styles from "./workspace.module.css"
+import {apiPaths} from "../../lib/aranya-api"
 
 type Receipt={run:string;sequence:number;received_at:string;payload_sha256:string;capture_sha256:string}
 type Gateway={key_id:string;gateway_id:string;operator_id:string;status:string;can_approve:boolean;can_revoke:boolean;binding_sha256:string|null;latest_verified_receipt:Receipt|null;reception_status:string;physical_connectivity:null;edge_queue_depth:null;physical_health_verified:boolean}
@@ -10,14 +11,14 @@ export function validGateway(data:GatewayWorkspace,unit:string){
   return data?.unit_id===unit&&data.simulated===true&&data.physical_activation_authorized===false&&data.physical_health_verified===false&&Array.isArray(data.items)&&data.items.every(s=>Array.isArray(s.keys)&&s.keys.every(k=>k.physical_health_verified===false&&k.physical_connectivity===null&&k.edge_queue_depth===null))
 }
 type Confirm={set:string;key:Gateway;verb:"approve-test"|"revoke-test"}
-export default function GatewayPanel({data,base,busy,action}:{data:GatewayWorkspace|null;base:string;busy:boolean;action:(path:string,body:object,success:string)=>Promise<void>}){
+export default function GatewayPanel({data,unit,busy,action}:{data:GatewayWorkspace|null;unit:string;busy:boolean;action:(path:string,body:object,success:string)=>Promise<void>}){
   const [register,setRegister]=useState<string|null>(null)
   const [confirm,setConfirm]=useState<Confirm|null>(null)
   const [key,setKey]=useState("")
   const [gateway,setGateway]=useState("")
   const [operator,setOperator]=useState("")
   const [pub,setPub]=useState("")
-  const path=(set:string)=>base+"/asu-sets/"+encodeURIComponent(set)+"/gateway-keys"
+  const path=(set:string)=>apiPaths.forest.gatewayKeys(unit,set)
   return <section className={styles.panel} data-gateway-workspace="true" aria-label="Industrial gateway management">
     <h2>Industrial gateway management</h2>
     <p>Test credentials and verified historical diagnostic receipts only. Physical connectivity, power and local pending queue: unknown. No physical activation.</p>
