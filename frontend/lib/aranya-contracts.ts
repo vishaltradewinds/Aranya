@@ -249,10 +249,10 @@ export type DossierReceiptContract = {
   payload: unknown
   created_at?: string
   review_requested_at?: string | null
-  phase: "DRAFT"
-  review_requested: boolean
-  simulated: true
-  physical_activation_authorized: false
+  phase?: "DRAFT"
+  review_requested?: boolean
+  simulated?: true
+  physical_activation_authorized?: false
 }
 export type DossierReviewRequest = {
   digest: string
