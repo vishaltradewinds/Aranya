@@ -9,7 +9,6 @@ type Action={id:string;request_digest:string;can_approve:boolean;can_execute:boo
 type Capability={access_profile:"REVIEW_GRANT_CAPABILITY_LAB";production_authorized:false;mutation_enabled:false;session_expires:number;creation_options:Option[];request_actions:Action[]}
 type Profile={access_profile:"REVIEW_GRANT_READ_LAB"|"REVIEW_GRANT_GOVERNED_LAB";production_authorized:false;mutation_enabled:boolean;session_expires:number;requests:Row[];capability?:Capability}
 type History={access_profile:"REVIEW_GRANT_HISTORY_LAB";task_id:string;documentary_receipts:number;linked_receipts:number;unlinked_receipts:number;exact_structural_bindings:number;inconsistent_bindings:number;linked_current_grant_inactive:number;linked_newer_current_version:number;mutation_enabled:false;historical_authority_verified:false;legacy_backfill_authorized:false;production_authorized:false}
-const API=process.env.NEXT_PUBLIC_ARANYA_API_URL||"http://localhost:8000"
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(v)
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const version=(v:unknown):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=0&&v<=2147483647
