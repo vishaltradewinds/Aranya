@@ -404,3 +404,14 @@ Hard controls remain unchanged: continue only on this existing branch/PR; do not
 - Preserved explicit synthetic/qualification labeling and the distinction between registry/receipt evidence and physical inventory, health, field readiness or statutory authority.
 - Source-only implementation. No tests, typecheck, lint, build, workflow, browser, API, database, migration, runtime, Docker, deployment or field operation was run. Visual rendering and responsive behavior remain unverified pending the post-engineering validation phase.
 - Production remains HOLD; PR #3 remains draft/open/unmerged.
+
+
+## Stakeholder directory expansion — 22 Dec 2026
+
+- Updated `frontend/app/forest/page.tsx` and `frontend/app/forest/workspace.module.css` to add a persistent stakeholder directory on the Forest Operations Centre page, visible whether or not a user is connected to a qualification workspace.
+- Added 18 stakeholder groups, each with participants, responsibilities, ARANYA platform touchpoints and an explicit authority/evidence boundary. Groups cover department leadership and territorial administration, frontline staff, wildfire control, protected-area management, GIS/remote sensing, ICT/equipment, statutory authorities, district/disaster partners, communities, research, civil society, vendors, independent verifiers, finance/procurement/funders, citizens and central/cross-government institutions.
+- Clearly labels the directory as a proposed operating-model map; it is not a verified government organogram, named-person directory, statutory delegation, signed partnership or live integration. Access, jurisdiction, roles and agreements require authoritative verification.
+- No backend route, API, identity, RBAC, database or runtime behavior changed. No tests, typecheck, lint, build, workflow, browser/API checks, migrations, DB probes, app startup, Docker, deployment or field activity were performed. Visual acceptance remains pending.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: ENGINEERING_OPEN — STAKEHOLDER DIRECTORY SOURCE-IMPLEMENTED — VISUAL_ACCEPTANCE_PENDING — TESTS_DEFERRED — PRODUCTION_HOLD
