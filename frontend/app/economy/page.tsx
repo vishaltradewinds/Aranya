@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import {apiFetch,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
-import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -270,8 +270,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [task,setTask]=useState<Task|null>(null)
   const [taskId,setTaskId]=useState("")
   const [title,setTitle]=useState("")
-  const [journeyList,setJourneyList]=useState<Discovery<Journey>|null>(null)
-  const [taskList,setTaskList]=useState<Discovery<Task>|null>(null)
+  const [journeyList,setJourneyList]=useState<Discovery<JourneyListItemContract>|null>(null)
+  const [taskList,setTaskList]=useState<Discovery<TaskListItemContract>|null>(null)
   const [recovered,setRecovered]=useState<Recovery|null>(null)
   const [required,setRequired]=useState<EvidenceType[]>(["PHOTO"])
   const [evidenceItems,setEvidenceItems]=useState<Evidence[]>([])
@@ -331,7 +331,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   async function discoverJourneys(signal:AbortSignal,after?:string){
     setJourneyList(null)
-    const p=await call<Discovery<Journey>>(session.token,apiPaths.economy.journeys+"?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<Discovery<JourneyListItemContract>>(session.token,apiPaths.economy.journeys+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(j=>!validId(j.id,"ARJ")||j.stakeholder_id!==session.identity.user_id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARJ")))throw new Error("Unexpected discovery page")
     setJourneyList(p)
@@ -339,7 +339,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   async function discoverTasks(signal:AbortSignal,after?:string){
     if(!journey)return
     setTaskList(null)
-    const p=await call<Discovery<Task>>(session.token,apiPaths.economy.tasks+"?journey_id="+idPath(journey.id)+"&limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<Discovery<TaskListItemContract>>(session.token,apiPaths.economy.tasks+"?journey_id="+idPath(journey.id)+"&limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(t=>!validId(t.id,"ART")||t.journey_id!==journey.id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ART")))throw new Error("Unexpected task page")
     setTaskList(p)
