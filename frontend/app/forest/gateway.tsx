@@ -2,6 +2,7 @@
 import {useState} from "react"
 import styles from "./workspace.module.css"
 import {apiPaths} from "../../lib/aranya-api"
+import type {GatewayRegisterRequest,GatewayDecisionRequest} from "../../lib/aranya-contracts"
 
 type Receipt={run:string;sequence:number;received_at:string;payload_sha256:string;capture_sha256:string}
 type Gateway={key_id:string;gateway_id:string;operator_id:string;status:string;can_approve:boolean;can_revoke:boolean;binding_sha256:string|null;latest_verified_receipt:Receipt|null;reception_status:string;physical_connectivity:null;edge_queue_depth:null;physical_health_verified:boolean}
@@ -39,7 +40,7 @@ export default function GatewayPanel({data,unit,busy,action}:{data:GatewayWorksp
         </div>)}
         {s.keys_has_more&&<p>Partial key inventory; additional keys not shown.</p>}
       </article>)}
-      {register&&<form onSubmit={e=>{e.preventDefault();void action(path(register),{key_id:key,gateway_id:gateway,operator_id:operator,public_key_hex:pub},"Inactive synthetic gateway registered")}}>
+      {register&&<form onSubmit={e=>{e.preventDefault();void action(path(register),{key_id:key,gateway_id:gateway,operator_id:operator,public_key_hex:pub} satisfies GatewayRegisterRequest,"Inactive synthetic gateway registered")}}>
         <h3>Register gateway in {register}</h3>
         <label>Gateway key ID<input required pattern="[a-z0-9-]{1,36}" value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
         <label>Gateway identifier<input required pattern="[A-Za-z0-9_-]{1,40}" value={gateway} onChange={e=>setGateway(e.target.value)} disabled={busy}/></label>
@@ -47,7 +48,7 @@ export default function GatewayPanel({data,unit,busy,action}:{data:GatewayWorksp
         <label>Gateway Ed25519 public key (hex)<input required pattern="[0-9a-f]{64}" value={pub} onChange={e=>setPub(e.target.value)} disabled={busy}/></label>
         <p>Public key only. Never enter a private key.</p><button disabled={busy}>Register test gateway</button><button type="button" disabled={busy} onClick={()=>setRegister(null)}>Cancel gateway registration</button>
       </form>}
-      {confirm&&<div className={styles.record}><p>Confirm {confirm.verb==="approve-test"?"independent test approval":"terminal test revocation"} for {confirm.key.key_id} in {confirm.set}. No operational authority.</p><button disabled={busy} onClick={()=>void action(apiPaths.forest.gatewayKeyAction(unit,confirm.set,confirm.key.key_id,confirm.verb),{binding_sha256:confirm.key.binding_sha256},"Gateway test credential decision recorded")}>Confirm gateway decision</button><button disabled={busy} onClick={()=>setConfirm(null)}>Cancel gateway decision</button></div>}
+      {confirm&&<div className={styles.record}><p>Confirm {confirm.verb==="approve-test"?"independent test approval":"terminal test revocation"} for {confirm.key.key_id} in {confirm.set}. No operational authority.</p><button disabled={busy} onClick={()=>void action(apiPaths.forest.gatewayKeyAction(unit,confirm.set,confirm.key.key_id,confirm.verb),{binding_sha256:confirm.key.binding_sha256} satisfies GatewayDecisionRequest,"Gateway test credential decision recorded")}>Confirm gateway decision</button><button disabled={busy} onClick={()=>setConfirm(null)}>Cancel gateway decision</button></div>}
     </>}
   </section>
 }
