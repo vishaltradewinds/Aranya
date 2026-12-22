@@ -109,6 +109,69 @@ class ReviewAssignmentPageResponse(BaseModel):
     next_cursor: str | None
 
 
+class EvidenceCaptureResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    evidence_type: Literal["PHOTO", "DOCUMENT", "NOTE", "MEASUREMENT"]
+    storage_status: Literal["DB_STORED"]
+
+
+class OutcomeClaimResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    outcome_type: str
+    state: Literal["CLAIMED"]
+    evidence_id: str | None
+    manifest_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+    notes: str | None
+    created_at: datetime
+
+
+class ReviewManifestItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    type: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bytes: int
+
+
+class ReviewManifestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[2]
+    task_id: str
+    organization_id: str
+    owner_id: str
+    required_types: list[str]
+    items: list[ReviewManifestItemResponse]
+
+
+class OutcomeReviewInspectionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    task_id: str
+    state: str
+    outcome_type: str
+    notes: str | None
+    evidence_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest: ReviewManifestResponse | None
+    manifest_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class OutcomeReviewReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    state: str
+    outcome_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
 class TaskIn(BaseModel):
     journey_id:str
     network_id:str|None=None
@@ -238,7 +301,7 @@ def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_
             raise HTTPException(409,"Work transition not qualified")
         t.state=p.state;t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(t);return task_view(t)
 
-@router.post("/tasks/{task_id}/outcomes",status_code=201)
+@router.post("/tasks/{task_id}/outcomes",status_code=201,response_model=OutcomeClaimResponse)
 def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_active_permission("work:outcome")):
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal,write=True)
@@ -266,7 +329,7 @@ class DocumentaryReviewIn(BaseModel):
     note:str=Field(min_length=1,max_length=1000)
     expected_digest:str=Field(pattern=r"^[0-9a-f]{64}$")
 
-@router.post("/tasks/{task_id}/evidence",status_code=201)
+@router.post("/tasks/{task_id}/evidence",status_code=201,response_model=EvidenceCaptureResponse)
 async def capture_task_evidence(task_id:str,evidence_type:str,file:UploadFile=File(...),
                                 principal:Principal=require_active_permission("work:outcome")):
     if evidence_type not in EVIDENCE_TYPES:
@@ -343,7 +406,7 @@ def list_review_assignments(response:Response,limit:int=Query(25,ge=1,le=50),
         return {"items":[dict(row) for row in rows[:limit]],
             "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None}
 
-@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review")
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review",response_model=OutcomeReviewInspectionResponse)
 def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=require_active_permission("evidence:review")):
     with SessionLocal() as db:
         task,scope,_=reviewer_task(db,task_id,principal)
@@ -356,7 +419,7 @@ def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=requir
                 "content_hash":binding.content_hash,"expected_digest":digest,
                 "manifest":manifest.manifest if manifest else None,"manifest_digest":manifest.manifest_digest if manifest else None}
 
-@router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
+@router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201,response_model=OutcomeReviewReceiptResponse)
 def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                    principal:Principal=require_active_permission("evidence:review")):
     if RUNTIME.commercial_review_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
