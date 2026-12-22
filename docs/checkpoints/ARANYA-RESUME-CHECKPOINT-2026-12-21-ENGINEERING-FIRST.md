@@ -519,3 +519,31 @@ Still open: site-design calculation, preparedness/ecology preview, offline OEM c
 No tests, typecheck, lint, build, browser, workflow, API/runtime probe, DB query, migration, Docker build, deployment, identity provisioning or production config change was run. JSX/TypeScript correctness and runtime behavior remain unverified. Production HOLD.
 
 Status: PHASE_3_COMPLEX_FOREST_CONTRACT_SOURCE_IMPLEMENTED — PREVIEW_AND_SNAPSHOT_CONTRACT_RECONCILIATION_OPEN — OPENAPI_DRIFT_GUARD_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 4 — preview, OEM catalogue and immutable snapshot contracts — 22 Dec 2026
+
+- Added shared TypeScript response contracts reconciled against `backend/app/site_design_api.py`, `hierarchy_bom.py`, `oem_interoperability.py`, `preparedness_wildfire_planner.py`, `preparedness_combinatorial.py`, `ecological_research.py`, `oem_qualification.py`, `asset_commissioning.py`, `asset_lifecycle.py` and `dossier_diagnostics.py`.
+- Site-design response now declares the complete equipment rows, nullable calculations, telemetry/video capacity fields, cost exclusions, and explicit planning-only/zero-authorization states. Peak link capacity and peak power are literal null because the backend does not calculate them.
+- Offline OEM catalogue is now a closed shared contract with profile identity, interface/source revision, component-only marker, synthetic evidence basis and physical-acceptance false state.
+- Preparedness response now models the solver's feasible/infeasible states, selected portfolio, costs, weighted coverage, conservation exclusions, scenario readiness assignments and per-scenario coverage. No dispatch, operational or procurement authority is represented.
+- Ecology response now models soil-stock and flux review variants, method HOLD, source/content digests, interval coverage and explicit non-verification/credit/transfer boundaries.
+- Replaced component-local response declarations in planning, preparedness and ecology with shared contracts; qualification editor consumes the shared offline OEM catalogue.
+- Replaced opaque `Record<string, unknown>` snapshot fields in the engineering export contract with the qualification, diagnostics, lifecycle and commissioning snapshot contracts. Design snapshot result now uses the detailed site-design result shape.
+- Backend-only surface classification from `main.py` registration and route ownership:
+  - Network graph/API (`network_api.py`): backend-only; no complete stakeholder workflow/UI contract currently approved.
+  - Lot and legacy audit/evidence routes in `main.py`: backend-only pending canonical domain ownership, evidence custody semantics and an end-to-end governed workflow; do not generate CRUD screens from route presence.
+  - Transaction API (`transaction_api.py`): backend-only; settlement/transaction state machine and authority controls need a separate product contract before UI exposure.
+  - AI gateway/API: backend service surface, not a user-authoritative decision workflow; no direct operational decision UI.
+  - Journey/work/evidence-object/handover flows remain the deliberately supported Economy UI surface through their existing shared contracts and route builders.
+  - Forest identity administration, commercial identity administration, credential exchange and reviewer grants remain unavailable in the normal runtime; isolated lab modules do not count as production router availability.
+- The specialist triage summary has a shared closed enum contract, but the nested scientific input/evidence payload remains intentionally opaque pending a field-level reconciliation of its evidence-evaluation source. Do not present it as a verified scientific model or expand it into an operational recommendation.
+- No OpenAPI-driven TypeScript generation/drift guard is installed yet. The shared contracts remain source-maintained and require a final mechanically checked source-to-schema pass before engineering freeze.
+
+### Phase 4 source-only boundary
+
+- GitHub source inspection and source/document commits only. No typecheck, lint, test, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+- The new response contracts and JSX/TypeScript changes remain unverified by the deferred validation phase.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: PHASE_4_PREVIEW_AND_SNAPSHOT_RESPONSE_CONTRACTS_SOURCE_IMPLEMENTED — SPECIALIST_SCIENTIFIC_NESTED_CONTRACT_OPEN — BACKEND_ONLY_SURFACE_CLASSIFIED — OPENAPI_DRIFT_GUARD_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
