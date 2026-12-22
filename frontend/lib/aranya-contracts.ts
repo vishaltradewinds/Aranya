@@ -470,3 +470,52 @@ export type SpatialWorkspaceContract = {
   geographic_location_verified: false
   physical_activation_authorized: false
 }
+
+export type SyntheticMeasurementContract = {
+  channel: "air_temperature" | "relative_humidity" | "wind_speed" | "rain_rate" | "pm2_5" | "carbon_monoxide"
+  unit: string
+  value: number
+  uncertainty: number
+  calibration_ref: string
+  quality: "SIMULATED_OK" | "SUSPECT" | "INVALID"
+}
+export type MeasurementFrameContract = {
+  sequence: number
+  observed_at: string
+  received_at: string | null
+  payload_sha256: string
+  measurements: SyntheticMeasurementContract[]
+}
+export type GatewayDiagnosticFrameContract = {
+  sequence: number
+  observed_at: string
+  received_at: string | null
+  payload_sha256: string
+  infrastructure_diagnostics: {
+    profile: "SYNTHETIC-INFRA-1"
+    quality: "SIMULATED_OK" | "SUSPECT" | "INVALID"
+    supply_voltage_v: number | null
+    battery_charge_percent: number | null
+    solar_input_w: number | null
+    link_state: "CONNECTED" | "DISCONNECTED" | "UNKNOWN"
+    signal_strength_dbm: number | null
+    storage_free_percent: number | null
+    queue_pending: number | null
+    queue_blocked: number | null
+  }
+}
+export type MeasurementPageContract = {
+  items: MeasurementFrameContract[]
+  diagnostics: GatewayDiagnosticFrameContract[]
+  scanned: number
+  has_more: boolean
+  next_after: number | null
+  set_id: string
+  key_id: string
+  device: "camera-01" | "gas-01" | "weather-01"
+  run: string
+  credential_active: boolean
+  simulated: true
+  physical_calibration_verified: false
+  physical_activation_authorized: false
+}
