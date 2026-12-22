@@ -304,8 +304,18 @@ def _check_recovery_response_contract(document: dict, source: str) -> int:
     }
     for parent, field, backend_item, frontend_item in nested:
         property_schema = schemas.get(parent, {}).get("properties", {}).get(field, {})
-        item_schema = property_schema.get("items", {}) if field == "evidence" else property_schema
-        if _schema_ref_name(item_schema) != backend_item:
+        if field == "evidence":
+            item_schema = property_schema.get("items", {})
+            actual_item = _schema_ref_name(item_schema)
+        else:
+            actual_item = _schema_ref_name(property_schema)
+            if actual_item is None:
+                actual_item = next(
+                    (_schema_ref_name(option) for option in property_schema.get("anyOf", [])
+                     if _schema_ref_name(option) is not None),
+                    None,
+                )
+        if actual_item != backend_item:
             raise RuntimeError(f"Unexpected {parent}.{field} response schema")
         if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
             raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
