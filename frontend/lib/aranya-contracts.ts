@@ -557,7 +557,7 @@ export type DesignExportContract = {
   engineering: DesignSnapshotContract
   qualification?: QualificationSnapshotContract
   diagnostics?: DossierDiagnosticSnapshotContract
-  lifecycle?: LifecycleSnapshotContract
+  lifecycle?: AssetLifecycleSnapshotContract
   commissioning?: CommissioningSnapshotContract
   simulated: true
   procurement_authorized_inr: 0
@@ -802,7 +802,7 @@ export type CommissioningSnapshotContract = {
  statutory_authorization_verified:false;physical_activation_authorized:false;procurement_authorized_inr:0;
  status:"HOLD_UNVERIFIED";commissioning_sha256:string
 }
-export type LifecycleSnapshotContract = {
+export type AssetLifecycleSnapshotContract = {
  contract:"ARANYA-ASU-LIFECYCLE-PLAN/1"; qualification_sha256:string; engineering_input_sha256:string;
  declaration:LifecyclePlanRequest;
  candidate_plans:{candidate_index:number;function:string;declared_quantity:number;candidate_sha256:string;
