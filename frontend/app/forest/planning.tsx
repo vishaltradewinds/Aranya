@@ -16,7 +16,7 @@ const format=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleStri
 
 export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:SiteDesignRequest)=>Promise<Result>;save:(body:object)=>Promise<void>;busy:boolean}){
   const [site,setSite]=useState("VIRTUAL-PLANNING")
-  const [basis,setBasis]=useState("SYNTHETIC_SCENARIO")
+  const [basis,setBasis]=useState<SiteDesignRequest["input_basis"]>("SYNTHETIC_SCENARIO")
   const [values,setValues]=useState<Record<string,string>>({})
   const [video,setVideo]=useState("")
   const [result,setResult]=useState<Result|null>(null)
@@ -80,7 +80,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
     <form onSubmit={e=>{e.preventDefault();void calculate()}}>
       <fieldset disabled={busy||loading}>
         <label>Virtual design reference<input required pattern={"VIRTUAL-[A-Za-z0-9_\\-]{1,80}"} maxLength={88} value={site} onChange={e=>{setSite(e.target.value);setResult(null)}}/></label>
-        <label>Input basis<select value={basis} onChange={e=>{setBasis(e.target.value);setResult(null)}}><option value="SYNTHETIC_SCENARIO">Synthetic scenario</option><option value="UNVERIFIED_PLANNING_INPUT">Unverified planning input</option></select></label>
+        <label>Input basis<select value={basis} onChange={e=>{setBasis(e.target.value as SiteDesignRequest["input_basis"]);setResult(null)}}><option value="SYNTHETIC_SCENARIO">Synthetic scenario</option><option value="UNVERIFIED_PLANNING_INPUT">Unverified planning input</option></select></label>
         <details><summary>Equipment quantities, reuse, energy and costs — 14 functions</summary>{equipment.map((name,i)=>{
           const code="EQ"+String(i+1).padStart(2,"0")
           return <div className={styles.record} key={code}><strong>{code} — {name}</strong>{fields.map(([key,label,step])=><label key={key}>{label}<input type="number" min={0} step={step} value={values[code+key]??""} onChange={e=>change(code+key,e.target.value)}/></label>)}</div>
