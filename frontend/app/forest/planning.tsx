@@ -43,7 +43,30 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
         if(q===null||existing===null)throw new Error("Enter required and reusable counts together, or leave the equipment function unknown.")
         return [{function:code,quantity:q,existing_quantity:existing,watts_per_unit:number(code+"watts_per_unit"),hours_per_day:number(code+"hours_per_day"),unit_cost_inr:number(code+"unit_cost_inr"),annual_maintenance_inr_per_unit:number(code+"annual_maintenance_inr_per_unit")}]
       })
-      const input:SiteDesignRequest={site_reference:site,input_basis:basis,equipment:lines,...Object.fromEntries(parameters.map(([key])=>[key,number(key)])) as Record<string,number|null>,video_transmit:video===""?null:video==="yes"}
+      const input:SiteDesignRequest={
+        site_reference:site,input_basis:basis,equipment:lines,
+        conversion_efficiency:number("conversion_efficiency"),
+        autonomy_days:number("autonomy_days"),
+        battery_usable_fraction:number("battery_usable_fraction"),
+        battery_derating_fraction:number("battery_derating_fraction"),
+        battery_nominal_voltage_v:number("battery_nominal_voltage_v"),
+        worst_month_sun_hours:number("worst_month_sun_hours"),
+        pv_system_efficiency:number("pv_system_efficiency"),
+        telemetry_events_per_day:number("telemetry_events_per_day"),
+        bytes_per_event:number("bytes_per_event"),
+        outage_days:number("outage_days"),
+        telemetry_overhead_factor:number("telemetry_overhead_factor"),
+        video_stream_count:number("video_stream_count"),
+        video_bitrate_kbps_per_stream:number("video_bitrate_kbps_per_stream"),
+        video_recording_hours_per_day:number("video_recording_hours_per_day"),
+        video_retention_days:number("video_retention_days"),
+        video_transmit:video===""?null:video==="yes",
+        installation_inr:number("installation_inr"),
+        annual_connectivity_inr:number("annual_connectivity_inr"),
+        annual_service_inr:number("annual_service_inr"),
+        annual_other_inr:number("annual_other_inr"),
+        analysis_years:number("analysis_years")
+      }
       const response=await request(input)
       if(response.unit_id!==unit||response.site_reference!==site||response.simulated!==true||response.persisted!==false||response.engineering_approval!==false||response.procurement_authorized_inr!==0||response.physical_activation_authorized!==false)throw new Error("Unexpected planning scope")
       if(response.offline_interoperability?.contract!=="ARANYA-ASU-OEM-INTEROPERABILITY/1"||response.offline_interoperability.physical_activation_authorized!==false||!Array.isArray(response.offline_interoperability.profiles))throw new Error("Offline profile registry unavailable")
