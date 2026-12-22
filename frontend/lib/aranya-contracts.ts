@@ -177,26 +177,6 @@ export type HandoverPacketContract = {
   state: string
   packet_digest: string
   packet: HandoverPacketBodyContract
-  /* packet: {
-    version: 1
-    handover_id: string
-    task_id: string
-    journey_id: string
-    organization_id: string
-    sender_id: string
-    recipient_id: string
-    quantity: number | null
-    unit: string | null
-    notes: string | null
-    evidence: {
-      version: number
-      task_id: string
-      organization_id: string
-      owner_id: string
-      items: ReviewItemContract[]
-      required_types: string[]
-    }
-  } */
 }
 export type HandoverReceiptContract = {
   kind: string
