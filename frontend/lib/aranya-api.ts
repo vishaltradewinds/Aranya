@@ -1,0 +1,85 @@
+export type FeatureCapability = {
+  available: boolean
+  mode: "managed" | "simulation" | "advisory" | "unavailable"
+  reason: string
+}
+export type AranyaCapabilities = {
+  contract: "ARANYA-CAPABILITIES/1"
+  api_version: string
+  runtime: { environment: string; application_domain: string; simulation: boolean; release_state: "HOLD" }
+  domains: { forest: boolean; economy: boolean }
+  features: {
+    forest_context: FeatureCapability
+    forest_observations: FeatureCapability
+    forest_advanced_workspaces: FeatureCapability
+    economy_workflows: FeatureCapability
+    forest_identity_administration: FeatureCapability
+    economy_identity_administration: FeatureCapability
+    credential_challenge_exchange: FeatureCapability
+    reviewer_grant_administration: FeatureCapability
+  }
+  authorization_notice: string
+}
+export class ApiError extends Error {
+  constructor(readonly status: number, message = "Request denied or unavailable") {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+const configuredApi = process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
+export function apiOrigin(): string {
+  const url = new URL(configuredApi)
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  if (!(url.protocol === "https:" || (loopback && url.protocol === "http:")) ||
+      url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    throw new Error("ARANYA API must use HTTPS or loopback")
+  }
+  return url.origin
+}
+export async function apiFetch(path: string, options: {
+  token?: string
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+  body?: object | FormData
+  signal?: AbortSignal
+} = {}): Promise<Response> {
+  if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path")
+  const multipart = typeof FormData !== "undefined" && options.body instanceof FormData
+  const response = await fetch(apiOrigin() + path, {
+    method: options.method ?? (options.body ? "POST" : "GET"),
+    headers: {
+      ...(options.token ? { Authorization: "Bearer " + options.token } : {}),
+      ...(options.body && !multipart ? { "Content-Type": "application/json" } : {}),
+    },
+    body: options.body ? (multipart ? options.body : JSON.stringify(options.body)) : undefined,
+    signal: options.signal,
+    cache: "no-store",
+    redirect: "error",
+    credentials: "omit",
+  })
+  if (!response.ok) throw new ApiError(response.status)
+  return response
+}
+export async function apiJson<T>(path: string, options: {
+  token?: string
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+  body?: object | FormData
+  signal?: AbortSignal
+} = {}): Promise<T> {
+  return (await apiFetch(path, options)).json() as Promise<T>
+}
+export async function getCapabilities(signal?: AbortSignal): Promise<AranyaCapabilities> {
+  const value = await apiJson<AranyaCapabilities>("/api/v1/platform/capabilities", { signal })
+  if (!value || value.contract !== "ARANYA-CAPABILITIES/1" ||
+      value.runtime?.release_state !== "HOLD" ||
+      typeof value.domains?.forest !== "boolean" || typeof value.domains?.economy !== "boolean" ||
+      !value.features || Object.values(value.features).some(feature =>
+        !feature || typeof feature.available !== "boolean" ||
+        !["managed", "simulation", "advisory", "unavailable"].includes(feature.mode) ||
+        typeof feature.reason !== "string")) {
+    throw new Error("Unsupported ARANYA capability contract")
+  }
+  return value
+}
+export function unavailableReason(capability: FeatureCapability | undefined): string {
+  return capability?.reason || "The backend has not advertised this capability."
+}
