@@ -612,3 +612,14 @@ Status: PHASE_7_FOREST_RESPONSE_MODELS_AND_SELECTED_RESPONSE_DRIFT_GUARD_SOURCE_
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_8_CORE_ECONOMY_RESPONSE_MODELS_AND_UI_LIST_ALIGNMENT_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 9 — Economy task recovery response enforcement — 22 Dec 2026
+
+- Added explicit response models for task recovery and its nested evidence, outcome-claim and handover-proposal records.
+- Converted the recovery handler from a pre-serialized `JSONResponse` to a typed dictionary while preserving no-store and nosniff headers, allowing response-model validation.
+- Extended the OpenAPI guard to compare the recovery envelope and all three nested frontend contracts, including nullable nested object references.
+- The selected response drift guard now covers core Forest context/observation/review routes, Economy journey/task CRUD and discovery, and task recovery. This is meaningful but not exhaustive; the remaining Economy evidence, outcome/review, handover/receipt and other platform read models still require reconciliation.
+- No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+
+Status: PHASE_9_TASK_RECOVERY_RESPONSE_MODEL_AND_NESTED_CONTRACT_GUARD_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
