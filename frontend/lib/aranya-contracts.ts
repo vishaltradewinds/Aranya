@@ -627,3 +627,18 @@ export type AdvisoryTaskHistoryContract = {
   operational_incident: false
   physical_activation_authorized: false
 }
+
+export type DossierQueueContract = {
+  items: DossierReceiptContract[]
+  has_more: boolean
+  simulated: true
+  physical_activation_authorized?: false
+}
+export type WildfireReviewQueueContract = {
+  unit_id: string
+  items: ForestObservationQueueItem[]
+  has_more: boolean
+  simulated: true
+  operational_incident: false
+  response_authorized: false
+}
