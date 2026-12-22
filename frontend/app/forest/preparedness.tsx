@@ -19,7 +19,7 @@ const digest=(s:string)=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)
 const percent=(n:number)=>(n/100).toFixed(2)+"%"
 
 export default function PreparednessPanel({unit,request,busy}:{unit:string;request:(body:PreparednessPreviewRequest)=>Promise<Preview>;busy:boolean}){
-  const [profile,setProfile]=useState("central-dry")
+  const [profile,setProfile]=useState<PreparednessPreviewRequest["profile"]>("central-dry")
   const [budget,setBudget]=useState("2200000")
   const [result,setResult]=useState<Preview|null>(null)
   const [loading,setLoading]=useState(false)
