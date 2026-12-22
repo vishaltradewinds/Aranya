@@ -69,18 +69,28 @@ export type ReviewAssignmentContract = {
 }
 export type ReviewAssignmentPageContract = DiscoveryPage<ReviewAssignmentContract>
 
-export type OutcomeClaimContract = {
+export type RecoveryOutcomeContract = {
   id: string
   task_id: string
   state: string
   manifest_digest: string
+}
+export type OutcomeClaimContract = {
+  id: string
+  task_id: string
+  outcome_type: string
+  state: "CLAIMED"
+  evidence_id: string | null
+  manifest_digest: string | null
+  notes: string | null
+  created_at: string
 }
 
 export type RecoveryContract = {
   task_id: string
   state: string
   evidence: EvidenceContract[]
-  outcome: OutcomeClaimContract | null
+  outcome: RecoveryOutcomeContract | null
   handover: HandoverProposalContract | null
   physical_outcome_verified: false
   payable: false
@@ -99,9 +109,18 @@ export type DocumentaryReviewContract = {
   state: "CLAIMED" | "DOCUMENTED"
   outcome_type: string
   notes: string | null
+  evidence_id: string
+  content_hash: string
   expected_digest: string
-  manifest_digest: string
+  manifest_digest: string | null
   manifest: ReviewManifestContract | null
+}
+export type OutcomeReviewReceiptContract = {
+  outcome_id: string
+  state: string
+  outcome_digest: string
+  physical_outcome_verified: false
+  payable: false
 }
 export type DocumentaryReceiptContract = {
   kind: string
