@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import {apiFetch,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
-import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,OutcomeReviewReceiptContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,IncomingHandoverPageContract,HandoverAcceptanceContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,OutcomeReviewReceiptContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -116,7 +116,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
   }
   async function discover(signal:AbortSignal,after?:string){
     setIncoming(null);clear();setId("")
-    const p=await call<Discovery<IncomingHandover>>(session.token,apiPaths.economy.handovers+"?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<IncomingHandoverPageContract>(session.token,apiPaths.economy.handovers+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.handover_id,"ARH")||!validId(r.task_id,"ART")||
       !["PENDING_ACCEPTANCE","ACCEPTED"].includes(r.state)||typeof r.sender_id!=="string"||r.sender_id===session.identity.user_id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARH")))throw new Error("Unexpected handover page")
@@ -164,7 +164,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
         <label>Handover acknowledgement note<textarea aria-label="Handover acknowledgement note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
         <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"handover",id)||verified.length!==packet.packet.evidence.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined the exact terms and all evidence objects. I acknowledge the handover only.</label>
         <button className="economy-action" disabled={busy||!mayMutate(session,"handover",id)||!confirmed||!note.trim()||verified.length!==packet.packet.evidence.items.length} onClick={()=>void perform(async signal=>{
-          const r=await call<{id:string;state:string;accepted_by:string;accepted_at:string}>(session.token,apiPaths.economy.handoverAccept(id),signal,{expected_digest:packet.packet_digest,notes:note.trim()} satisfies HandoverAcceptRequest)
+          const r=await call<HandoverAcceptanceContract>(session.token,apiPaths.economy.handoverAccept(id),signal,{expected_digest:packet.packet_digest,notes:note.trim()} satisfies HandoverAcceptRequest)
           if(r.id!==id||r.state!=="ACCEPTED"||r.accepted_by!==session.identity.user_id||!r.accepted_at)throw new Error("Unexpected acknowledgement")
           const digest=packet.packet_digest;clear();await recover(signal,digest)
         },true)}>Acknowledge exact handover</button>
