@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import {apiFetch,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
-import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,OutcomeReviewReceiptContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -211,7 +211,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
   }
   const idsValid=validId(task,"ART")&&validId(outcome,"ARO")
   async function recover(signal:AbortSignal){
-    const r=await call<Receipt>(session.token,apiPaths.economy.taskReviewReceipt(task,outcome),signal)
+    const r=await call<DocumentaryReceiptContract>(session.token,apiPaths.economy.taskReviewReceipt(task,outcome),signal)
     if(r.kind!=="documentary_review"||r.receipt_state!=="RECORDED"||r.task_id!==task||r.outcome_id!==outcome||
       r.reviewer_id!==session.identity.user_id||r.reviewer_org_id!==session.identity.organization_id||
       !isDigest(r.outcome_digest)||r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected receipt")
@@ -459,7 +459,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {ready&&!claim&&<>
           <label>Outcome claim note<textarea aria-label="Outcome claim note" maxLength={1000} disabled={busy} value={claimNote} onChange={e=>setClaimNote(e.target.value)}/></label>
           <button className="economy-action" disabled={busy||session.readOnly||writeHold||!ready||!claimNote.trim()} onClick={()=>void perform(async signal=>{
-            const c=await call<Claim>(session.token,apiPaths.economy.taskOutcome(task.id),signal,
+            const c=await call<OutcomeClaimContract>(session.token,apiPaths.economy.taskOutcome(task.id),signal,
               {outcome_type:"SERVICE",notes:claimNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()} satisfies OutcomeCreateRequest)
             if(!validId(c.id,"ARO")||c.task_id!==task.id||c.state!=="CLAIMED"||!isDigest(c.manifest_digest))throw new Error("Unexpected claim")
             setClaim(c);setTask({...task,state:"EVIDENCE_PENDING"})
