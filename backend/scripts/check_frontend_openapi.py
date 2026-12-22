@@ -245,6 +245,43 @@ def _check_response_schema_contracts(document: dict, source: str) -> int:
     return len(bindings) + len(nested)
 
 
+def _check_economy_response_schema_contracts(document: dict, source: str) -> int:
+    bindings = {
+        ("/api/v1/journeys", "post"): ("JourneyContract", "JourneyContractResponse", "201"),
+        ("/api/v1/journeys/{journey_id}", "get"): ("JourneyContract", "JourneyContractResponse", "200"),
+        ("/api/v1/journeys/{journey_id}/advance", "post"): ("JourneyContract", "JourneyContractResponse", "200"),
+        ("/api/v1/journeys", "get"): ("JourneyPageContract", "JourneyPageResponse", "200"),
+        ("/api/v1/work/tasks", "post"): ("TaskContract", "TaskContractResponse", "201"),
+        ("/api/v1/work/tasks/{task_id}", "get"): ("TaskContract", "TaskContractResponse", "200"),
+        ("/api/v1/work/tasks/{task_id}/state", "post"): ("TaskContract", "TaskContractResponse", "200"),
+        ("/api/v1/work/tasks", "get"): ("TaskPageContract", "TaskPageResponse", "200"),
+    }
+    paths = {_normalize_path(path): operations for path, operations in document.get("paths", {}).items()}
+    schemas = document.get("components", {}).get("schemas", {})
+    for (path, method), (frontend_type, backend_schema, status) in bindings.items():
+        operation = paths.get(_normalize_path(path), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing Economy response operation: {method.upper()} {path}")
+        response_schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        actual_ref = _schema_ref_name(response_schema)
+        if actual_ref != backend_schema:
+            raise RuntimeError(f"{method.upper()} {path} response schema changed: expected {backend_schema}, found {actual_ref}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+
+    nested = {
+        ("JourneyPageResponse", "items", "JourneyListItemResponse", "JourneyListItemContract"),
+        ("TaskPageResponse", "items", "TaskListItemResponse", "TaskListItemContract"),
+    }
+    for parent, field, backend_item, frontend_item in nested:
+        item_schema = schemas.get(parent, {}).get("properties", {}).get(field, {}).get("items", {})
+        if _schema_ref_name(item_schema) != backend_item:
+            raise RuntimeError(f"Unexpected {parent}.{field} response item schema")
+        if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
+    return len(bindings) + len(nested)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -257,7 +294,7 @@ def main() -> int:
     document = _openapi_document()
     backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
     schema_contract_count = _check_request_schema_contracts(document, source)
-    response_contract_count = _check_response_schema_contracts(document, source)
+    response_contract_count = _check_response_schema_contracts(document, source)\n    economy_response_contract_count = _check_economy_response_schema_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -277,7 +314,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count} response/nested schemas field-checked."
     )
     return 0
 
