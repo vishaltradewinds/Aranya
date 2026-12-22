@@ -827,9 +827,12 @@ export type EcologyReportContract = {
  credit_eligible:false; issuance_authorized:false; external_write:false;
  external_transfer_authorized:false; physical_activation_authorized:false;
  result:{
+  basis?:"FIXED_DEPTH_FINE_EARTH_DENSITY"|"SUPPLIED_HALF_HOUR_NEE";
   stock_tC_per_ha?:number; stock_change_calculated?:false; equivalent_soil_mass_applied?:false;
   uncertainty_established:false; expected_intervals?:number; accepted_intervals?:number;
-  coverage_fraction?:number; period_integral_gC_m2?:number|null;
+  missing_or_rejected?:number; coverage_fraction?:number; observed_interval_gC_m2?:number|null;
+  period_integral_gC_m2?:number|null; start_utc?:string; end_utc?:string;
+  unit?:"umol_CO2_m-2_s-1"; sign?:"positive_to_atmosphere";
   status?:"SYNTHETIC_ARITHMETIC_COMPLETE"|"HOLD_INCOMPLETE_COVERAGE";
   gap_filled?:false; footprint_scaled?:false
  }
