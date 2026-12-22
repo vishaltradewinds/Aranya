@@ -84,6 +84,22 @@ class HandoverPacketResponse(BaseModel):
     packet: HandoverPacketBodyResponse
 
 
+class HandoverReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["handover_acknowledgement"]
+    receipt_state: Literal["RECORDED"]
+    handover_id: str
+    task_id: str
+    recipient_id: str
+    packet_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    note: str | None
+    recorded_at: datetime
+    current_evidence_verified: Literal[False]
+    historical_authority_verified: Literal[False]
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
 class HandoverAcceptanceResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
@@ -241,7 +257,7 @@ def accept_settlement(settlement_id:str,principal:Principal=require_active_permi
     raise HTTPException(404,"Settlement not found")
 
 
-@router.get("/handovers/{handover_id}/receipt")
+@router.get("/handovers/{handover_id}/receipt",response_model=HandoverReceiptResponse)
 def get_handover_receipt(handover_id:str,principal:Principal=require_active_permission("transaction:accept")):
     with SessionLocal() as db:
         return receipt_response(handover_receipt(db,handover_id,principal))
