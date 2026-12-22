@@ -98,8 +98,10 @@ export type RecoveryContract = {
 
 export type ReviewItemContract = { id: string; type: string; sha256: string; bytes: number }
 export type ReviewManifestContract = {
-  version: number
+  version: 2
   task_id: string
+  organization_id: string
+  owner_id: string
   items: ReviewItemContract[]
   required_types: string[]
 }
