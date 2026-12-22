@@ -52,6 +52,7 @@ def capability_document(app, runtime) -> dict:
     )
     economy = runtime.economy_enabled and all(exact(route) for route in economy_routes)
     simulated = runtime.simulation
+    normal_mode = "simulation" if simulated else ("managed" if runtime.managed else "advisory")
     return {
         "contract": "ARANYA-CAPABILITIES/1",
         "api_version": "0.6.0",
@@ -70,7 +71,7 @@ def capability_document(app, runtime) -> dict:
                 forest_context,
                 "Forest context routes are registered." if forest_context else
                 "Forest domain routes are not registered in this runtime.",
-                "simulation" if simulated else "managed",
+                normal_mode,
             ),
             "forest_observations": feature(
                 forest_observations,
