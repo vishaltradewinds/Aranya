@@ -196,6 +196,55 @@ def _check_request_schema_contracts(document: dict, source: str) -> int:
     return len(bindings) + 1
 
 
+def _check_response_schema_contracts(document: dict, source: str) -> int:
+    bindings = {
+        ("/api/v1/forest/units/{unit_id}/context", "get"): ("ForestContextContract", "ForestContextResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/observations", "get"): ("ObservationHistoryContract", "ObservationHistoryResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/observations", "post"): ("ObservationSubmitReceipt", "ObservationReceiptResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/review-queue", "get"): ("ForestObservationQueueResponse", "ReviewQueueResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/reviewed-candidates", "get"): ("ReviewedCandidatePage", "ReviewedCandidateResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/observations/{observation_id}/review", "post"): ("WildfireReviewReceiptContract", "ReviewReceiptResponse"),
+    }
+    paths = {_normalize_path(path): operations for path, operations in document.get("paths", {}).items()}
+    schemas = document.get("components", {}).get("schemas", {})
+    for (path, method), (frontend_type, backend_schema) in bindings.items():
+        operation = paths.get(_normalize_path(path), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing response operation: {method.upper()} {path}")
+        response_schema = (
+            operation.get("responses", {}).get("200" if method == "get" else "201", {})
+            .get("content", {}).get("application/json", {}).get("schema", {})
+        )
+        actual_ref = _schema_ref_name(response_schema)
+        if actual_ref != backend_schema:
+            raise RuntimeError(
+                f"{method.upper()} {path} response schema changed: "
+                f"expected {backend_schema}, found {actual_ref}"
+            )
+        backend_fields = set(schemas.get(backend_schema, {}).get("properties", {}))
+        frontend_fields = _typescript_fields(source, frontend_type)
+        if frontend_fields != backend_fields:
+            raise RuntimeError(
+                f"{frontend_type} fields differ from OpenAPI {backend_schema}: "
+                f"frontend-only={sorted(frontend_fields - backend_fields)}, "
+                f"backend-only={sorted(backend_fields - frontend_fields)}"
+            )
+
+    nested = {
+        ("ObservationHistoryResponse", "items", "ObservationHistoryItemResponse", "ObservationHistoryItem"),
+        ("ReviewQueueResponse", "items", "ReviewQueueItemResponse", "ForestObservationQueueItem"),
+        ("ReviewedCandidateResponse", "items", "ReviewedCandidateItemResponse", "ReviewedCandidateContract"),
+    }
+    schemas = document.get("components", {}).get("schemas", {})
+    for parent, field, backend_item, frontend_item in nested:
+        item_schema = schemas.get(parent, {}).get("properties", {}).get(field, {}).get("items", {})
+        if _schema_ref_name(item_schema) != backend_item:
+            raise RuntimeError(f"Unexpected {parent}.{field} response item schema")
+        if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
+    return len(bindings) + len(nested)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -207,7 +256,7 @@ def main() -> int:
 
     document = _openapi_document()
     backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
-    schema_contract_count = _check_request_schema_contracts(document, source)
+    schema_contract_count = _check_request_schema_contracts(document, source)\n    response_contract_count = _check_response_schema_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -227,7 +276,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count} response/nested schemas field-checked."
     )
     return 0
 
