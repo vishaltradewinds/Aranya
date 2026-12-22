@@ -123,7 +123,6 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARH")))throw new Error("Unexpected handover page")
     setIncoming(p)
   }
-  const base=apiPaths.economy.handover(id)
   async function recover(signal:AbortSignal,expected?:string){
     const r=await call<HandoverReceipt>(session.token,apiPaths.economy.handoverReceipt(id),signal)
     if(r.kind!=="handover_acknowledgement"||r.receipt_state!=="RECORDED"||r.handover_id!==id||
@@ -211,7 +210,6 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARO")))throw new Error("Unexpected assignment page")
     setAssignments(p)
   }
-  const base=apiPaths.economy.taskReview(task,outcome)
   const idsValid=validId(task,"ART")&&validId(outcome,"ARO")
   async function recover(signal:AbortSignal){
     const r=await call<Receipt>(session.token,apiPaths.economy.taskReviewReceipt(task,outcome),signal)
@@ -253,7 +251,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
         <label>Documentary review note<textarea aria-label="Documentary review note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
         <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"review",outcome)||verified.length!==packet.manifest!.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined every submitted evidence object and understand this is documentary review only.</label>
         <button className="economy-action" disabled={busy||!mayMutate(session,"review",outcome)||!confirmed||!note.trim()||verified.length!==packet.manifest!.items.length} onClick={()=>void perform(async signal=>{
-          const r=await call<{outcome_id:string;state:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean}>(session.token,base,signal,{note:note.trim(),expected_digest:packet.expected_digest} satisfies DocumentaryReviewRequest)
+          const r=await call<{outcome_id:string;state:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean}>(session.token,apiPaths.economy.taskReview(task,outcome),signal,{note:note.trim(),expected_digest:packet.expected_digest} satisfies DocumentaryReviewRequest)
           if(r.outcome_id!==outcome||r.state!=="DOCUMENTED"||r.outcome_digest!==packet.expected_digest||r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected review result")
           clear();await recover(signal)
         },true)}>Record documentary review</button>
