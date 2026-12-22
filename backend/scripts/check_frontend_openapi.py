@@ -104,7 +104,7 @@ def _normalize_path(path: str) -> str:
     return re.sub(r"\\{[^{}]+\\}", "{}", path)
 
 
-def _openapi_paths() -> set[str]:
+def _openapi_document() -> dict:
     # Pin a harmless isolated runtime profile before importing application
     # modules. No lifespan is entered and no endpoint is invoked.
     os.environ.update({
@@ -125,7 +125,73 @@ def _openapi_paths() -> set[str]:
     document = main.app.openapi()
     if document.get("info", {}).get("title") != "ARANYA API":
         raise RuntimeError("Unexpected OpenAPI application identity")
-    return {_normalize_path(path) for path in document.get("paths", {})}
+    return document
+
+
+def _typescript_fields(source: str, type_name: str) -> set[str]:
+    match = re.search(
+        rf"export type\\s+{re.escape(type_name)}\\s*=\\s*\\{{(.*?)^\\}}",
+        source,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not match:
+        raise RuntimeError(f"Missing frontend request contract: {type_name}")
+    return set(re.findall(r"^\\s{2}([A-Za-z_][A-Za-z0-9_]*)\\??:", match.group(1), re.MULTILINE))
+
+
+def _schema_ref_name(schema: dict) -> str | None:
+    reference = schema.get("$ref")
+    return reference.rsplit("/", 1)[-1] if isinstance(reference, str) else None
+
+
+def _check_request_schema_contracts(document: dict, source: str) -> int:
+    bindings = {
+        ("/api/v1/forest/units/{}/site-design", "post"): ("SiteDesignRequest", "SiteDesign"),
+        ("/api/v1/forest/units/{}/site-design/preparedness", "post"): ("PreparednessPreviewRequest", "PreparednessPreview"),
+        ("/api/v1/forest/units/{}/site-design/ecology", "post"): ("EcologyPreviewRequest", "EcologyPreview"),
+    }
+    paths = {
+        _normalize_path(path): operations
+        for path, operations in document.get("paths", {}).items()
+    }
+    schemas = document.get("components", {}).get("schemas", {})
+    for (path, method), (frontend_type, backend_schema) in bindings.items():
+        operation = paths.get(path, {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing OpenAPI operation: {method.upper()} {path}")
+        request_schema = (
+            operation.get("requestBody", {})
+            .get("content", {})
+            .get("application/json", {})
+            .get("schema", {})
+        )
+        actual_ref = _schema_ref_name(request_schema)
+        if actual_ref != backend_schema:
+            raise RuntimeError(
+                f"{method.upper()} {path} request schema changed: "
+                f"expected {backend_schema}, found {actual_ref}"
+            )
+        backend_fields = set(schemas.get(backend_schema, {}).get("properties", {}))
+        frontend_fields = _typescript_fields(source, frontend_type)
+        if frontend_fields != backend_fields:
+            raise RuntimeError(
+                f"{frontend_type} fields differ from OpenAPI {backend_schema}: "
+                f"frontend-only={sorted(frontend_fields - backend_fields)}, "
+                f"backend-only={sorted(backend_fields - frontend_fields)}"
+            )
+
+    # The site-design request embeds LoadLine[]; verify its nested field names
+    # against the Pydantic component referenced by the OpenAPI array item.
+    site_schema = schemas.get("SiteDesign", {})
+    item_schema = site_schema.get("properties", {}).get("equipment", {}).get("items", {})
+    item_ref = _schema_ref_name(item_schema)
+    if item_ref != "LoadLine":
+        raise RuntimeError(f"Unexpected site-design equipment schema: {item_ref}")
+    if _typescript_fields(source, "SiteDesignLoadLine") != set(
+        schemas.get(item_ref, {}).get("properties", {})
+    ):
+        raise RuntimeError("SiteDesignLoadLine fields differ from OpenAPI LoadLine")
+    return len(bindings) + 1
 
 
 def main() -> int:
@@ -134,7 +200,6 @@ def main() -> int:
     if not builders:
         raise SystemExit("No frontend API path builders were discovered")
 
-    backend_paths = _openapi_paths()
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -153,7 +218,8 @@ def main() -> int:
     print(
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
-        f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated."
+        f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
+        f"{schema_contract_count} request schemas field-checked."
     )
     return 0
 
