@@ -1240,3 +1240,25 @@ Status: ENGINEERING_OPEN — FOREST CHILD-PANEL ACTION/ROUTE MATRIX SOURCE-MAPPE
 - Added responsive three/two/one-column layout and keyboard-visible navigation anchor. No API, auth, route, RBAC, database or runtime behavior was changed.
 - Source-only implementation. No tests, typecheck, lint, build, workflow, browser, API, database, migration, runtime, Docker, deployment or field operation was run. Visual rendering and responsive behavior remain unverified pending engineering freeze and explicit validation authorization.
 - PR #3 remains open/draft/unmerged; production remains HOLD.
+
+
+## Stakeholder-to-RBAC and data-access control matrix — 22 Dec 2026
+
+The Forest Operations Centre stakeholder page now includes an 18-group access-control matrix. For each group it specifies target jurisdiction/data scope, proposed RBAC profile, identity proof, approval separation, information sensitivity and audit evidence. Permission labels are proposed design vocabulary, not a deployed role catalogue or current grants.
+
+### Cross-cutting authorization invariants
+
+1. **Jurisdiction and tenant scope:** derive scope from authoritative, effective-dated administrative and protected-area records plus approved tenant membership. Browser-supplied unit IDs, map layers, user-selected roles and client feature flags are not authority. Keep administrative hierarchy, legal jurisdiction, land rights, infrastructure ownership and statutory competence distinct.
+2. **Delegation:** each privileged approval references the legal/order instrument, issuing authority, named office/person, scope, conditions, effective period and revocation state. No implied delegation from a title, account or organisational membership.
+3. **Identity proof:** authenticate managed human/workload identity; verify active status, organisation membership, posting/assignment, role, unit grant, session/key validity and authentication strength. Privileged operations require step-up MFA/signature as applicable. Revalidate identity epoch/revocation in the same write transaction as the protected mutation.
+4. **Approval separation:** encode incompatible actor sets for submitter/reviewer, registrar/approver, vendor/acceptor, task assigner/executor, incident closer/executor, estimator/sanctioner, receiver/payment approver and auditor/implementer. Enforce in API and database constraints/triggers where possible; log governed exceptions.
+5. **Information sensitivity:** classify records and fields; apply least privilege, purpose limitation, field-level redaction, encryption, retention/deletion and export controls. Precise wildlife locations, informants, personnel, enforcement cases, credentials and network topology require elevated controls.
+6. **Audit:** capture authenticated actor/workload, tenant and unit scope, purpose, source digest, authority/delegation ID, action, before/after state, timestamp, approval chain, access/export, denial and credential lifecycle. Append-only properties must be enforced below the application layer for privileged writers.
+7. **Default deny and revocation:** grants are explicit, narrow, time-bounded, reviewable and revocable. A role label alone never grants access. Cross-agency and partner access requires a current agreement and named purpose.
+
+### Implementation and verification boundary
+
+- Matrix entries are target profiles only; they do not claim those exact permissions exist or are granted. Reconcile each profile with actual route dependencies and database enforcement before role provisioning.
+- Open blockers: transaction-bound managed identity/epoch revalidation; trusted tenant context at the database boundary; DB roles/GRANT/RLS coverage; direct SQL/ORM writer inventory and migration-owned constraints; dossier/review append-only enforcement; workflow and fixture credential boundaries.
+- Do not use this matrix as approval to provision identities, alter grants, configure integrations, publish sensitive data or activate field operations. Production remains HOLD.
+- Source-only UI and documentation update. No tests, builds, migrations, DB probes, runtime, browser or deployment validation was run; visual/behavioral acceptance remains pending engineering freeze and explicit authorization.
