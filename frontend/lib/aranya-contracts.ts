@@ -249,9 +249,21 @@ export type DossierReceiptContract = {
   payload: unknown
   created_at?: string
   review_requested_at?: string | null
+  phase: "DRAFT"
+  review_requested: boolean
+  simulated: true
+  physical_activation_authorized: false
 }
 export type DossierReviewRequest = {
   digest: string
   decision: "READY_FOR_SYNTHETIC_ASSESSMENT" | "RETURN_FOR_CORRECTION"
   reason: string
+}
+
+export type ForestObservationQueueItem = {
+  id: string
+  kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
+  observed_at: string
+  note: string
+  payload_sha256: string
 }
