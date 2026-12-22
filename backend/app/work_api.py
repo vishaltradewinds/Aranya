@@ -163,6 +163,26 @@ class OutcomeReviewInspectionResponse(BaseModel):
     manifest_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class DocumentaryReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["documentary_review"]
+    receipt_state: Literal["RECORDED"]
+    outcome_id: str
+    task_id: str
+    reviewer_id: str
+    reviewer_org_id: str
+    outcome_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    note: str
+    recorded_at: datetime
+    manifest_version: int
+    current_evidence_verified: Literal[False]
+    historical_authority_verified: Literal[False]
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
 class OutcomeReviewReceiptResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     outcome_id: str
@@ -455,7 +475,7 @@ def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                 "physical_outcome_verified":False,"payable":False}
 
 
-@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt")
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt",response_model=DocumentaryReceiptResponse)
 def get_documentary_receipt(task_id:str,outcome_id:str,
                             principal:Principal=require_active_permission("evidence:review")):
     with SessionLocal() as db:
