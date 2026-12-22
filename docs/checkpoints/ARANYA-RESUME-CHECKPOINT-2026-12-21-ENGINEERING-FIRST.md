@@ -427,3 +427,22 @@ Status: ENGINEERING_OPEN — STAKEHOLDER DIRECTORY SOURCE-IMPLEMENTED — VISUAL
 - PR #3 remains open/draft/unmerged; production remains HOLD; visual acceptance pending.
 
 Status: ENGINEERING_OPEN — STAKEHOLDER_RBAC_MATRIX_SOURCE_IMPLEMENTED — ACCESS_CONTROL_GAPS_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend–backend alignment inventory — 22 Dec 2026
+
+- User directive: align the complete frontend to the backend.
+- Created `docs/FRONTEND_BACKEND_ALIGNMENT_2026-12-22.md` (commit `4576c744a10cd2f371a2ccf9364bce2b0825bbcd`) as the baseline route/capability/contract alignment register.
+- Inspected the complete current frontend app route/component inventory and the normal backend application registration plus the route modules serving the forest and economy screens.
+- Confirmed runtime registration boundaries: economy routers only when economy-enabled; forest context/observation only when forest-enabled; advanced forest routes only in development/test with simulation; commercial epoch read-profile is a dependency override and not an identity admin router.
+- Confirmed administration integration gaps: forest identity UI targets `/fixture/forest/administration`, whose backend is explicitly an unmounted isolated fixture app; economy identity request and credential challenge/exchange calls are not registered in normal `main.py`; reviewer-grant UI targets an isolated lab router not mounted by normal `main.py`. The public `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB` flag is presentation-only and cannot grant or mount backend capability.
+- Mapped forest UI to context, observations/review, synthetic lifecycle, dossier/review, site design/preparedness/ecology, ASU/device/gateway/measurement, spatial and specialist routes. Mapped economy UI to AI, journeys, work, evidence objects and handovers. Classified backend network, lots/audit/legacy evidence and settlement surfaces without complete matching UI as backend-only pending product/domain governance.
+- Recorded 12 prioritized alignment gaps, including route registration truth, API contract drift, backend-authored capability discovery, RBAC presentation-vs-enforcement, evidence durability semantics and incomplete economy domain coverage.
+- This is source inventory and architecture work only. No application source code was changed by this register; no tests, build, browser automation, workflow, migration, database probe, runtime/API probe, Docker build, identity/grant/config mutation or deployment was run.
+- Branch/PR verified after commit: head `4576c744a10cd2f371a2ccf9364bce2b0825bbcd`; PR #3 open/draft/unmerged, base `cto/forest-conservation-reconciliation`. Production remains HOLD.
+
+### Next authorized engineering action
+
+Implement the alignment foundation without exposing lab/fixture routes: define a backend-authored runtime capability/route contract, add a typed frontend API client and shared contracts, then correct the three unmounted administration surfaces and credential challenge/exchange to render unavailable unless an explicit isolated-lab capability is returned. Continue route-by-route contract reconciliation for all remaining Forest and Economy features. Do not run tests/build/browser/runtime/DB validation until engineering freeze and explicit authorization.
+
+Status: FRONTEND_BACKEND_ALIGNMENT_INVENTORY_SOURCE_RECORDED — IMPLEMENTATION_PENDING — TESTS_DEFERRED — PRODUCTION_HOLD
