@@ -128,7 +128,6 @@ export const apiPaths = {
     journeyAdvance: (id: string) => "/api/v1/journeys/" + segment(id) + "/advance",
     tasks: "/api/v1/work/tasks",
     task: (id: string) => "/api/v1/work/tasks/" + segment(id),
-    task: (id: string) => "/api/v1/work/tasks/" + segment(id),
     taskRecovery: (id: string) => "/api/v1/work/tasks/" + segment(id) + "/recovery",
     taskState: (id: string) => "/api/v1/work/tasks/" + segment(id) + "/state",
     taskOutcome: (id: string) => "/api/v1/work/tasks/" + segment(id) + "/outcomes",
