@@ -13,16 +13,16 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,ReviewedCandidateContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
-type Context = { id: string; name: string; kind: string }
-type Dossier = { id: string; digest: string; payload: unknown; review_requested?: boolean }
-type Observation = { id: string; kind: string; observed_at: string; note: string; payload_sha256: string }
-type ReviewedCandidate = {observation_id:string;kind:string;observed_at:string;reviewed_at:string;source_digest:string;reason:string;status:string}
-type CandidateHistory = Queue<ReviewedCandidate> & {unit_id:string;operational_incident:boolean;response_authorized:boolean}
-
-type ManualObservation = Observation & { client_event_id: string; received_at: string }
-type ManualHistory = Queue<ManualObservation> & {unit_id:string;operational_incident:boolean;draft_scope_sha256:string}
+type Context = ForestContextContract
+type Dossier = DossierReceiptContract
+type Observation = ForestObservationQueueItem
+type ReviewedCandidate = ReviewedCandidateContract
+type CandidateHistory = ReviewedCandidatePage
+type ManualObservation = ObservationHistoryItem
+type ManualHistory = ObservationHistoryContract
 type Session = { token: string; unit: string; mode: Mode }
 const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candidate",INCIDENT_OPENED:"Incident opened",RESPONSE_ASSIGNED:"Response assigned",EXECUTION_DECLARED:"Execution declared",EXECUTION_INCOMPLETE:"Execution incomplete — closure blocked",CLOSED:"Independently closed",RECOVERY_ASSESSMENT_DECLARED:"Recovery assessment declared"}
 const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
