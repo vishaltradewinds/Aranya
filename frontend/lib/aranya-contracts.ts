@@ -11,9 +11,9 @@ export type JourneyContract = {
   journey_key: string
   state: string
   next_action: string
-  intent?: Record<string, unknown>
-  created_at?: string
-  updated_at?: string
+  intent: Record<string, unknown>
+  created_at: string
+  updated_at: string
 }
 
 export type JourneyListItemContract = {
@@ -29,18 +29,18 @@ export type JourneyPageContract = DiscoveryPage<JourneyListItemContract>
 export type TaskContract = {
   id: string
   journey_id: string
-  network_id?: string | null
-  assigned_to?: string | null
-  task_type?: string
+  network_id: string | null
+  assigned_to: string | null
+  task_type: string
   title: string
   state: string
-  quantity?: number | null
-  unit?: string | null
-  location?: string | null
-  due_at?: string | null
+  quantity: number | null
+  unit: string | null
+  location: string | null
+  due_at: string | null
   evidence_required: string[]
-  created_at?: string
-  updated_at?: string
+  created_at: string
+  updated_at: string
 }
 
 export type TaskListItemContract = {
