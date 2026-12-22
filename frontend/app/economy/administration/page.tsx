@@ -8,7 +8,6 @@ type Entry={id:string;action:string;target_id:string;created_at:string;expires_a
 type Authority={action:string;authority_ref:string}
 type Profile={requests:Entry[];mutation_enabled:boolean;access_profile?:string;creation_authorities?:Authority[];session_expires?:number;production_authorized?:boolean}
 type Receipt={request_id:string;target_id:string;request_digest:string;result_digest:string;before_epoch:number|null;after_epoch:number;executed_at:string}
-const API=process.env.NEXT_PUBLIC_ARANYA_API_URL||"http://localhost:8000"
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(v)
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const epoch=(v:unknown):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=0&&v<=2147483647
