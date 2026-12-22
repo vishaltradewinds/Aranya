@@ -537,7 +537,7 @@ Status: PHASE_3_COMPLEX_FOREST_CONTRACT_SOURCE_IMPLEMENTED — PREVIEW_AND_SNAPS
   - AI gateway/API: backend service surface, not a user-authoritative decision workflow; no direct operational decision UI.
   - Journey/work/evidence-object/handover flows remain the deliberately supported Economy UI surface through their existing shared contracts and route builders.
   - Forest identity administration, commercial identity administration, credential exchange and reviewer grants remain unavailable in the normal runtime; isolated lab modules do not count as production router availability.
-- The specialist triage summary has a shared closed enum contract, but the nested scientific input/evidence payload remains intentionally opaque pending a field-level reconciliation of its evidence-evaluation source. Do not present it as a verified scientific model or expand it into an operational recommendation.
+- Specialist evidence is now represented by shared nested contracts for the bounded evidence receipts, measurements, observation review state, deterministic inventory/quality/review workers, orchestration digests, scientific channel inventory and temporal cross-role review pairs. All model/scientific authority fields remain literal false/null and the method remains HOLD. The optional satellite-comparison extension remains opaque pending its own field-level source crosswalk.
 - No OpenAPI-driven TypeScript generation/drift guard is installed yet. The shared contracts remain source-maintained and require a final mechanically checked source-to-schema pass before engineering freeze.
 
 ### Phase 4 source-only boundary
@@ -547,3 +547,21 @@ Status: PHASE_3_COMPLEX_FOREST_CONTRACT_SOURCE_IMPLEMENTED — PREVIEW_AND_SNAPS
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: PHASE_4_PREVIEW_AND_SNAPSHOT_RESPONSE_CONTRACTS_SOURCE_IMPLEMENTED — SPECIALIST_SCIENTIFIC_NESTED_CONTRACT_OPEN — BACKEND_ONLY_SURFACE_CLASSIFIED — OPENAPI_DRIFT_GUARD_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 5 — nested specialist and scientific evidence contracts — 22 Dec 2026
+
+- Reconciled `backend/app/evidence_evaluation.py`, `specialist_triage.py`, `sensor_measurement.py` and `spatial_assessment.py` with the frontend spatial assessment response.
+- Added typed evidence receipt, measurement channel, observation review, deterministic inventory, quality and review worker, orchestration trace, scientific channel inventory and temporal review-pair contracts.
+- Replaced the previously generic spatial assessment evidence/scientific/advisory fields with those explicit nested contracts.
+- Completed the ecological result contract for soil and flux variants, including basis, interval bounds, unit/sign, missing/rejected count and observed vs complete-period integral fields.
+- Kept satellite comparison opaque; it is an optional fixture-specific extension with a separate comparison and location-review contract and must not be inferred from the general scientific input contract.
+- Source-only structural inspection found 105 exported contract types and no duplicate exported type names at the inspected revision. This is not a TypeScript compile or validation pass.
+
+### Phase 5 boundary and remaining engineering gate
+
+- No tests, typecheck, lint, build, browser automation, workflows, API/runtime probes, database queries, migrations, Docker builds, deployments, identity provisioning or production configuration changes were run.
+- OpenAPI/schema-driven contract generation or a source-to-schema drift guard remains unimplemented. It is the remaining engineering item before a source freeze; after that, validation should be a separate final phase and must be explicitly authorized.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: PHASE_5_SPECIALIST_AND_SCIENTIFIC_NESTED_CONTRACTS_SOURCE_IMPLEMENTED — OPENAPI_DRIFT_GUARD_PENDING — ENGINEERING_FREEZE_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
