@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,ReviewedCandidateContract} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,ReviewedCandidateContract,DossierDraftRequest,DossierRequestReview,WildfireReviewRequest,LifecycleActionRequest} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -32,7 +32,7 @@ type LifecycleSnapshot=Queue<LifecycleRow>&{unit_id:string;operational_incident:
 const nextActionForStage:Record<string,string>={REVIEWED_CANDIDATE:"OPEN_INCIDENT",INCIDENT_OPENED:"ASSIGN_RESPONSE",RESPONSE_ASSIGNED:"RECORD_EXECUTION",EXECUTION_DECLARED:"CLOSE_INCIDENT",CLOSED:"ASSESS_RECOVERY"}
 const actionPaths:Record<string,string>={OPEN_INCIDENT:"open-synthetic-incident",ASSIGN_RESPONSE:"assign-synthetic-response",RECORD_EXECUTION:"record-synthetic-execution",CLOSE_INCIDENT:"close-synthetic-incident",ASSESS_RECOVERY:"assess-synthetic-recovery"}
 const actionStatuses:Record<string,string>={OPEN_INCIDENT:"OPEN_SYNTHETIC",ASSIGN_RESPONSE:"ASSIGNED_SYNTHETIC",RECORD_EXECUTION:"EXECUTION_DECLARED_SYNTHETIC",CLOSE_INCIDENT:"CLOSED_SYNTHETIC",ASSESS_RECOVERY:"RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC"}
-function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;submit:(row:LifecycleRow,body:object)=>Promise<void>}){
+function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;submit:(row:LifecycleRow,body:LifecycleActionRequest)=>Promise<void>}){
   const action=row.next_action
   const [note,setNote]=useState("")
   const [assignee,setAssignee]=useState("")
@@ -47,7 +47,7 @@ function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;su
     const reason=note.trim()
     const source_digest=row.source_digest
     const execution_digest=row.execution_digest
-    let body:object
+    let body:LifecycleActionRequest
     switch(action){
       case "OPEN_INCIDENT":body={source_digest,reason};break
       case "ASSIGN_RESPONSE":body={source_digest,assigned_to:assignee.trim(),assignment_kind:kind,reason};break
@@ -198,7 +198,6 @@ export default function ForestWorkspace() {
   const [sets, setSets] = useState("1")
   const [reason, setReason] = useState("")
   const forestPath = (s: Session) => apiPaths.forest.unit(s.unit)
-  const wildPath = (s: Session) => apiPaths.forest.wildfireUnit(s.unit)
 
   async function refresh(s: Session) {
     setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([]);setAdvancedAvailable(false)
@@ -300,7 +299,7 @@ export default function ForestWorkspace() {
     catch (e) { setErrors([e instanceof Error ? e.message : "Request failed"]) }
     finally { setBusy(false) }
   }
-  async function lifecycleAction(row:LifecycleRow,body:object){
+  async function lifecycleAction(row:LifecycleRow,body:LifecycleActionRequest){
     if(!session||busy||session.mode!=="lifecycle"||!incidentLifecycle||!row.next_action)return
     const action=row.next_action
     if(nextActionForStage[row.stage]!==action||!actionPaths[action]||!incidentLifecycle.items.some(r=>r===row))return
@@ -529,17 +528,17 @@ export default function ForestWorkspace() {
       {session.mode !== "equipment" && <div id="dossier-workspace" className={styles.grid}>
       {advancedAvailable&&<section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
-        {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(apiPaths.forest.dossiers(session.unit),{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
+        {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(apiPaths.forest.dossiers(session.unit),{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)} satisfies DossierDraftRequest,"Virtual dossier saved") }}>
           <label>Unique request reference<input id="dossier-request" required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
           <label>Virtual site<input id="dossier-site" required pattern={"VIRTUAL-[A-Za-z0-9_\\-]+"} maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
           <label>Purpose<textarea id="dossier-purpose" required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
           <label>Virtual set count<input id="dossier-count" required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
           <button disabled={busy}>Create virtual dossier</button>
         </form>}
-        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(apiPaths.forest.dossierRequestReview(session.unit,d.id),{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.dossierReviewDecision(session.unit,d.id),{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
+        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(apiPaths.forest.dossierRequestReview(session.unit,d.id),{digest:d.digest} satisfies DossierRequestReview,"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.dossierReviewDecision(session.unit,d.id),{digest:d.digest,decision,reason} satisfies import("../../lib/aranya-contracts").DossierReviewRequest,"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
       </section>}
       <section className={styles.panel} id="wildfire-workspace"><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
-        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.wildfireObservationReview(session.unit,o.id),{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
+        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.wildfireObservationReview(session.unit,o.id),{source_digest:o.payload_sha256,decision,reason} satisfies WildfireReviewRequest,"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
           <p>Training and software qualification only. Do not submit live incidents or sensitive locations.</p>
           {manualHistory ? <>
             <form data-manual-observation-form="true" onSubmit={e=>{e.preventDefault();void submitManual()}}>
