@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import {apiFetch,apiJson,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -13,7 +14,7 @@ const paths = [
 type Intent = typeof paths[number]["key"]
 type Operation="transition"|"review"|"handover"
 type MutationScope={operation:Operation;object_id:string}
-type Identity = {user_id:string;organization_id:string;role:string;access_profile?:"EPOCH_READ_ONLY"|"EPOCH_SCOPED_WRITE";mutation_enabled?:boolean;session_expires?:number;mutation_scope?:MutationScope}
+type Identity = CommercialIdentitySessionContract
 type Session = {token:string;identity:Identity;readOnly:boolean}
 function mayMutate(session:Session,operation:Operation,id:string){
   return !session.readOnly||(session.identity.access_profile==="EPOCH_SCOPED_WRITE"&&
@@ -21,27 +22,27 @@ function mayMutate(session:Session,operation:Operation,id:string){
     session.identity.mutation_scope.object_id===id&&
     (session.identity.session_expires??0)>Date.now()/1000)
 }
-type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
-type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
+type Journey = JourneyContract
+type Task = TaskContract
 const EVIDENCE_TYPES=["PHOTO","DOCUMENT","NOTE","MEASUREMENT"] as const
 type EvidenceType=typeof EVIDENCE_TYPES[number]
-type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string;evidence_type:EvidenceType;size_bytes:number}
+type Evidence = EvidenceContract
 function validEvidence(e:Evidence,taskId:string){
   return e.task_id===taskId&&validId(e.id,"AREO")&&isDigest(e.content_hash)&&e.storage_status==="DB_STORED"&&
     EVIDENCE_TYPES.includes(e.evidence_type)&&Number.isInteger(e.size_bytes)&&e.size_bytes>0&&e.size_bytes<=1048576
 }
-type ReviewAssignment = {outcome_id:string;task_id:string;title:string;state:string}
-type IncomingHandover = {handover_id:string;task_id:string;state:string;sender_id:string}
-type Discovery<T> = {items:T[];next_cursor:string|null}
-type Recovery = {task_id:string;state:string;evidence:Evidence[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
-type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
-type ReviewItem = {id:string;type:string;sha256:string;bytes:number}
-type Review = {outcome_id:string;task_id:string;state:string;outcome_type:string;notes:string|null;expected_digest:string;manifest_digest:string;manifest:{version:number;task_id:string;items:ReviewItem[];required_types:string[]}|null}
-type Receipt = {kind:string;receipt_state:string;outcome_id:string;task_id:string;reviewer_id:string;reviewer_org_id:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean;note:string;recorded_at:string}
-type HandoverProposal = {id:string;task_id:string;from_party:string;to_party:string;quantity:number|null;unit:string|null;state:string;packet_digest:string}
-type HandoverPacket = {state:string;packet_digest:string;packet:{version:number;handover_id:string;task_id:string;journey_id:string;organization_id:string;sender_id:string;recipient_id:string;quantity:number|null;unit:string|null;notes:string|null;evidence:{version:number;task_id:string;organization_id:string;owner_id:string;items:ReviewItem[];required_types:string[]}}}
-type HandoverReceipt = {kind:string;receipt_state:string;handover_id:string;task_id:string;recipient_id:string;packet_digest:string;note:string|null;recorded_at:string;current_evidence_verified:boolean;physical_outcome_verified:boolean;payable:boolean}
-type Advisory = {advisory_only:boolean;ai:{reply?:string;available?:boolean};journey:{key:string;next_action:string;questions:string[]}}
+type ReviewAssignment = ReviewAssignmentContract
+type IncomingHandover = IncomingHandoverContract
+type Discovery<T> = DiscoveryPage<T>
+type Recovery = RecoveryContract
+type Claim = OutcomeClaimContract
+type ReviewItem = ReviewItemContract
+type Review = DocumentaryReviewContract
+type Receipt = DocumentaryReceiptContract
+type HandoverProposal = HandoverProposalContract
+type HandoverPacket = HandoverPacketContract
+type HandoverReceipt = HandoverReceiptContract
+type Advisory = AdvisoryContract
 class RequestError extends Error {
   constructor(readonly status:number){super("Request denied or unavailable (HTTP "+status+")")}
 }
