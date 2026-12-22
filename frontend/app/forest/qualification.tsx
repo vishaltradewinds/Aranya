@@ -1,12 +1,12 @@
 "use client"
 import styles from "./workspace.module.css"
-import type {OemEvidenceKindContract,OemEvidenceRefContract,OemEquipmentCandidateContract,OEMQualificationRequest} from "../../lib/aranya-contracts"
+import type {OemEvidenceKindContract,OemEvidenceRefContract,OemEquipmentCandidateContract,OEMQualificationRequest,OfflineOemCatalogContract} from "../../lib/aranya-contracts"
 
 const kinds=["CATALOGUE","MANUAL","INTERFACE_PROFILE","CERTIFICATE","CALIBRATION","GOLDEN_SAMPLE","TEST_REPORT","QUOTE","VENDOR_AUTHORIZATION","ASSET_RECORD","SITE_SURVEY"] as const satisfies readonly OemEvidenceKindContract[]
 type Evidence=OemEvidenceRefContract
 type Candidate=OemEquipmentCandidateContract
 export type Qualification=OEMQualificationRequest
-export type OfflineCatalog={contract:string;physical_activation_authorized:boolean;profiles:{profile:string;equipment_function:string;manufacturer:string;model:string;interface:string;component_only:boolean;physical_acceptance_verified:boolean}[]}
+export type OfflineCatalog=OfflineOemCatalogContract
 export function eligibleDiagnostic(candidate:Candidate,catalog:OfflineCatalog){
   return catalog.profiles.some(p=>p.physical_acceptance_verified===false&&p.equipment_function===candidate.function&&p.profile===candidate.interface_profile&&p.manufacturer.toLowerCase()===candidate.manufacturer.trim().toLowerCase()&&p.model.toLowerCase()===candidate.model.trim().toLowerCase())
 }
