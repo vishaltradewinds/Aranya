@@ -3,11 +3,11 @@
 import { useState } from "react"
 import styles from "./workspace.module.css"
 import {apiPaths} from "../../lib/aranya-api"
-import type {DeviceRegisterRequest,DeviceDecisionRequest} from "../../lib/aranya-contracts"
+import type {DeviceRegisterRequest,DeviceDecisionRequest,EquipmentWorkspaceContract,EquipmentDeviceRecord,EquipmentSetRecord} from "../../lib/aranya-contracts"
 
-type Device = { key_id: string; device: string; status: string; can_measure: boolean; can_approve: boolean; can_revoke: boolean; digest: string | null }
-type SetRecord = { id: string; label: string; can_register: boolean; devices: Device[]; devices_has_more: boolean }
-export type EquipmentWorkspace = { items: SetRecord[]; has_more: boolean; simulated: boolean; physical_activation_authorized: boolean }
+type Device = EquipmentDeviceRecord
+type SetRecord = EquipmentSetRecord
+export type EquipmentWorkspace = EquipmentWorkspaceContract
 type Measurement = { channel: string; unit: string; value: number; uncertainty: number; calibration_ref: string; quality: string }
 type Frame = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; measurements: Measurement[] }
 type Diagnostic = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; infrastructure_diagnostics: { profile: string; quality: string; supply_voltage_v: number | null; battery_charge_percent: number | null; solar_input_w: number | null; link_state: string; signal_strength_dbm: number | null; storage_free_percent: number | null; queue_pending: number | null; queue_blocked: number | null } }
