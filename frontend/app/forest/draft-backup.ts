@@ -1,5 +1,6 @@
 /** Explicit encrypted local backup; never a bearer token or offline login. */
-export type PendingObservation={client_event_id:string;kind:"SMOKE"|"FLAME"|"HEAT"|"OTHER";observed_at:string;note:string;simulated:true}
+import type {ObservationSubmitRequest} from "../../lib/aranya-contracts"
+export type PendingObservation=ObservationSubmitRequest
 const FORMAT="ARANYA-SYNTHETIC-DRAFT-BACKUP/1"
 export const MAX_BACKUP_BYTES=128*1024
 const MAX_DRAFTS=20
