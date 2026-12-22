@@ -362,3 +362,111 @@ export type GatewayRegisterRequest = {
   public_key_hex: string
 }
 export type GatewayDecisionRequest = { binding_sha256: string }
+
+/** Read models emitted by backend device_health.py, equipment_workspace.py,
+ * gateway_workspace.py and spatial_workspace.py. */
+export type DeviceHealthStatus = "KEY_INACTIVE" | "HISTORICAL_TIME_UNKNOWN" | "NO_RECEIPTS" | "TIME_UNKNOWN" | "RECENT_RECEIPT" | "STALE_RECEIPT"
+export type DeviceHealthItem = {
+  key_id: string
+  device: string
+  active: boolean
+  set_id: string
+  set_label: string
+  last_received_at: string | null
+  receipt_count: number
+  status: DeviceHealthStatus
+}
+export type DeviceHealthSnapshot = {
+  items: DeviceHealthItem[]
+  continuity: {
+    basis: "VISIBLE_SYNTHETIC_RECEIPTS_ONLY"
+    visible_device_count: number
+    partial_scope: boolean
+    reception_counts: Record<DeviceHealthStatus, number>
+    state: "NO_VISIBLE_DEVICES" | "RECEPTION_REVIEW_REQUIRED" | "RECENT_RECEIPTS_IN_VISIBLE_SCOPE"
+    physical_connectivity: null
+    power_supply: null
+    battery_charge_percent: null
+    edge_queue_depth: null
+    maintenance_required: null
+    physical_health_verified: false
+    operational_readiness_verified: false
+  }
+  has_more: boolean
+  as_of: string
+  fresh_seconds: number
+  simulated: true
+  physical_health_verified: false
+  physical_activation_authorized: false
+}
+export type EquipmentDeviceRecord = {
+  key_id: string
+  device: string
+  status: string
+  can_measure: boolean
+  can_approve: boolean
+  can_revoke: boolean
+  digest: string | null
+}
+export type EquipmentSetRecord = {
+  id: string
+  label: string
+  can_register: boolean
+  devices: EquipmentDeviceRecord[]
+  devices_has_more: boolean
+}
+export type EquipmentWorkspaceContract = {
+  items: EquipmentSetRecord[]
+  has_more: boolean
+  simulated: true
+  physical_activation_authorized: false
+}
+export type GatewayReceiptContract = {
+  run: string
+  sequence: number
+  received_at: string
+  payload_sha256: string
+  capture_sha256: string
+}
+export type GatewayKeyRecord = {
+  key_id: string
+  gateway_id: string
+  operator_id: string
+  status: "REVOKED" | "APPROVED" | "PENDING"
+  can_approve: boolean
+  can_revoke: boolean
+  binding_sha256: string | null
+  latest_verified_receipt: GatewayReceiptContract | null
+  reception_status: DeviceHealthStatus
+  physical_connectivity: null
+  edge_queue_depth: null
+  physical_health_verified: false
+}
+export type GatewaySetRecord = {
+  id: string
+  label: string
+  can_register: boolean
+  keys: GatewayKeyRecord[]
+  keys_has_more: boolean
+}
+export type GatewayWorkspaceContract = {
+  unit_id: string
+  items: GatewaySetRecord[]
+  has_more: boolean
+  as_of: string
+  simulated: true
+  physical_activation_authorized: false
+  physical_health_verified: false
+}
+export type SpatialBoundsContract = { xmin: number; ymin: number; xmax: number; ymax: number }
+export type SpatialPointContract = { id: string; label: string; x: number; y: number }
+export type SpatialWorkspaceContract = {
+  unit_id: string
+  grid: "ARANYA-SYNTHETIC-LOCAL-GRID/1"
+  bounds: SpatialBoundsContract
+  items: SpatialPointContract[]
+  has_more: boolean
+  simulated: true
+  geographic_location_verified: false
+  physical_activation_authorized: false
+}
