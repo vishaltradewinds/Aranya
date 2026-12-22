@@ -12,7 +12,7 @@ import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
-import {apiJson,getCapabilities} from "../../lib/aranya-api"
+import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = { id: string; name: string; kind: string }
@@ -196,8 +196,8 @@ export default function ForestWorkspace() {
   const [purpose, setPurpose] = useState("Synthetic wildfire bench")
   const [sets, setSets] = useState("1")
   const [reason, setReason] = useState("")
-  const forestPath = (s: Session) => `/api/v1/forest/units/${encodeURIComponent(s.unit)}`
-  const wildPath = (s: Session) => `/api/v1/wildfire/units/${encodeURIComponent(s.unit)}`
+  const forestPath = (s: Session) => apiPaths.forest.unit(s.unit)
+  const wildPath = (s: Session) => apiPaths.forest.wildfireUnit(s.unit)
 
   async function refresh(s: Session) {
     setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
@@ -279,7 +279,7 @@ export default function ForestWorkspace() {
     setPendingManual([]); setBackupPass(""); setBackupFile(null); setBusy(true); setNotice(""); setErrors([]); setContext(null); setSession(null)
     const s: Session = { token: token.trim(), unit: unit.trim(), mode }
     try {
-      const c = await call<Context>(s, forestPath(s) + "/context")
+      const c = await call<Context>(s, apiPaths.forest.context(s.unit))
       if (c.id !== s.unit || typeof c.name !== "string" || typeof c.kind !== "string") throw new Error("Unexpected jurisdiction response")
       setContext(c); setSession(s); setToken(""); await refresh(s)
     } catch (e) { setErrors([e instanceof Error ? e.message : "Connection failed"]) }
