@@ -2,19 +2,9 @@
 
 import {useState} from "react"
 import styles from "./workspace.module.css"
-import type {PreparednessPreviewRequest} from "../../lib/aranya-contracts"
+import type {PreparednessPreviewRequest,PreparednessPreviewResponse as Preview} from "../../lib/aranya-contracts"
 
-type Preview={
-  contract:string;unit_id:string;profile:string;budget_inr:number;
-  fixture_sha256:string;input_sha256:string;result_sha256:string;
-  source_basis:string;independently_verified:boolean;simulated:boolean;
-  persisted:boolean;engineering_approval:boolean;procurement_authorized_inr:number;
-  physical_activation_authorized:boolean;
-  result:{status:string;synthetic:boolean;planning_only:boolean;authorises_dispatch:boolean;
-    authorises_operations:boolean;authorises_procurement:boolean;authorises_conservation_claims:boolean;
-    selected?:string[];cost_inr?:number;scenario_assessment?:{worst_case_basis_points:number;
-    scenarios:{scenario:string;ready:string[];unserved:string[];coverage_basis_points:number}[]}}
-}
+
 const digest=(s:string)=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)
 const percent=(n:number)=>(n/100).toFixed(2)+"%"
 
