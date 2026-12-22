@@ -213,3 +213,25 @@ Continued source alignment beyond the initial capability layer:
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: PHASE_1_CAPABILITY_GATES_SOURCE_IMPLEMENTED — PHASE_2_ROUTE_AND_CORE_WIRE_CONTRACT_ALIGNMENT_SOURCE_IMPLEMENTED — COMPLEX_RESPONSE_CONTRACT_RECONCILIATION_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 3 — complex Forest read models and nested dossier declarations — 22 Dec 2026
+
+- Added shared response contracts for device-health continuity, equipment registry, gateway registry and historical diagnostic receipts, signed measurement pages/frames/diagnostics, spatial workspace, synthetic incident lifecycle, specialist assessment/triage and advisory task history.
+- Updated Equipment, Gateway, Spatial, Readiness, Specialist and Forest Operations Centre modules to consume the shared response contracts rather than independent local wire-type declarations.
+- Specialist assessment and task-history calls now have typed response boundaries. The task-history validator additionally checks the backend event stream's lease, algorithm, source-digest and report-digest shape before presenting the safe summary.
+- Added strict nested declaration contracts for OEM qualification, per-instance commissioning and candidate lifecycle plans, mirroring `oem_qualification.py`, `asset_commissioning.py` and `asset_lifecycle.py`. The corresponding editor modules now use these shared types.
+- The dossier draft contract now types engineering, qualification, commissioning and lifecycle subdocuments rather than accepting arbitrary nested objects. The verified engineering export envelope is also represented by a shared response contract.
+- Dossier and wildfire review queue responses now use dedicated queue contracts instead of a generic shared queue type.
+
+### Remaining response-contract work
+
+- The site-design calculation response, preparedness/ecology preview response details, offline OEM catalogue, specialist advisory's full nested scientific evidence schema, qualification/commissioning/lifecycle snapshot outputs and dossier diagnostic snapshot remain partly locally typed or intentionally opaque. These need final field-by-field reconciliation.
+- The entire backend-only surface inventory (network, settlement, lots, audit, legacy evidence and any other non-UI router) still needs a deliberate keep-backend-only vs future UI decision, not automatic screen generation.
+- No OpenAPI-driven contract generation/drift guard has been added yet.
+
+### Validation boundary
+
+Source review and file updates only. No typecheck, lint, tests, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run. Shared response contracts and JSX/TypeScript changes remain unverified by the deferred validation phase. Production HOLD; PR #3 remains draft/open/unmerged.
+
+Status: PHASE_3_COMPLEX_FOREST_READ_MODEL_AND_NESTED_DOSSIER_CONTRACTS_SOURCE_IMPLEMENTED — PREVIEW_AND_SNAPSHOT_CONTRACTS_OPEN — OPENAPI_DRIFT_GUARD_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
