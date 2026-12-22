@@ -584,21 +584,82 @@ export type SpecialistTriageContract = {
   operational_incident: false
   physical_activation_authorized: false
 }
+
+export type AdvisoryEvidenceMeasurementContract = {
+ channel:"air_temperature"|"relative_humidity"|"wind_speed"|"rain_rate"|"pm2_5"|"carbon_monoxide"
+ unit:string;value:number;uncertainty:number;calibration_ref:string;
+ quality:"SIMULATED_OK"|"SUSPECT"|"INVALID"
+}
+export type AdvisoryEvidenceObservationContract = {
+ observation_id:string;kind:"SMOKE"|"FLAME"|"HEAT"|"OTHER";
+ source_digest:string;review_status:"PENDING_INDEPENDENT_REVIEW"|"SIMULATED_FIRE_SUPPORTED"|"DISMISSED"
+}
+export type AdvisoryEvidenceReceiptContract = {
+ key_id:string;device:"camera-01"|"gas-01"|"weather-01";sequence:number;
+ payload_sha256:string;observed_at:string;credential_active:boolean;
+ measurements:AdvisoryEvidenceMeasurementContract[];
+ observation:AdvisoryEvidenceObservationContract|null
+}
+export type AdvisoryInventoryContract = {
+ receipt_count:number;observed_device_roles:string[];missing_device_roles:string[];inactive_receipt_count:number
+}
+export type AdvisoryQualityContract = {
+ measurement_count:number;quality_counts:Record<"SIMULATED_OK"|"SUSPECT"|"INVALID",number>;
+ measurement_state:"NO_NUMERIC_EVIDENCE"|"QUALITY_REVIEW_REQUIRED"|"SYNTHETIC_VALUES_ONLY"
+}
+export type AdvisoryReviewContract = {
+ observation_count:number;
+ review_counts:Record<"PENDING_INDEPENDENT_REVIEW"|"SIMULATED_FIRE_SUPPORTED"|"DISMISSED",number>;
+ review_state:"HUMAN_REVIEW_REQUIRED"|"SYNTHETIC_REVIEW_RECORDED"|"NO_INJECTED_CANDIDATE"
+}
+export type AdvisoryOrchestrationContract = {
+ version:"ARANYA-BOUNDED-ADVISORY/2";mode:"DETERMINISTIC_SIMULATION";
+ completed:string[];dependencies:Record<string,string[]>;
+ worker_output_sha256:Record<string,string>;external_tools:false;human_authority_required:true
+}
+export type AdvisoryEvidenceReportContract = {
+ algorithm:"ARANYA-EVIDENCE-ADVISORY/3";source_manifest_sha256:string;confidence:null;
+ operational_incident:false;physical_activation_authorized:false;
+ inventory:AdvisoryInventoryContract;quality:AdvisoryQualityContract;review:AdvisoryReviewContract;
+ orchestration:AdvisoryOrchestrationContract;consistency:"PASSED"
+}
+export type ScientificChannelContract = {
+ unit:string;usable_synthetic:number;suspect:number;invalid:number;inactive_credential:number;
+ state:"SYNTHETIC_INPUT_AVAILABLE"|"QUALITY_OR_CREDENTIAL_REVIEW_REQUIRED"|"NO_EVIDENCE"
+}
+export type ScientificInputInventoryContract = {
+ contract:"ARANYA-SCIENTIFIC-INPUT-INVENTORY/1";
+ channels:Record<"air_temperature"|"relative_humidity"|"wind_speed"|"rain_rate"|"pm2_5"|"carbon_monoxide",ScientificChannelContract>;
+ method_status:"HOLD_NO_APPROVED_METHOD";method_reference:null;method_version:null;
+ scientific_validation_verified:false;physical_calibration_verified:false;danger_score:null;
+ operational_incident:false;physical_activation_authorized:false;simulated:true;
+ source_manifest_sha256:string;
+ temporal_review:TemporalReviewContextContract
+}
+export type TemporalReviewContextContract = {
+ contract:"ARANYA-SYNTHETIC-TEMPORAL-REVIEW/1";window_seconds:300;
+ eligible_observation_count:number;excluded_counts:{no_signal:number;inactive_credential:number;dismissed:number};
+ pair_count:number;pairs:{observation_ids:[string,string];device_roles:[string,string];separation_seconds:number}[];
+ pair_details_truncated:boolean;acquisition_independence_verified:false;
+ position_at_event_verified:false;scientific_validation_verified:false;danger_score:null;
+ operational_incident:false;physical_activation_authorized:false;simulated:true
+}
+
 export type SpatialAssessmentContract = {
   set_id: string
   run: string
   grid: "ARANYA-SYNTHETIC-LOCAL-GRID/1"
   current_set_position: { x: number; y: number }
   position_at_event_verified: false
-  evidence: Record<string, unknown>[]
+  evidence: AdvisoryEvidenceReceiptContract[]
   receipt_count: number
   measurement_count: number
   suspect_or_invalid_count: number
   pending_independent_reviews: number
   assessment_state: "REVIEW_REQUIRED" | "SYNTHETIC_SIGNALS_REVIEWED" | "MEASUREMENTS_ONLY" | "NO_CANDIDATE_EVIDENCE"
   algorithm: "DETERMINISTIC_EVIDENCE_ASSEMBLY/1"
-  scientific_inputs: Record<string, unknown>
-  advisory: Record<string, unknown> & { source_manifest_sha256: string }
+  scientific_inputs: ScientificInputInventoryContract
+  advisory: AdvisoryEvidenceReportContract
   specialist_triage: SpecialistTriageContract
   confidence: null
   simulated: true
