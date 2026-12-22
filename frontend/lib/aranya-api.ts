@@ -78,7 +78,7 @@ export async function getCapabilities(signal?: AbortSignal): Promise<AranyaCapab
       !value.features || Object.values(value.features).length !== 8 || Object.values(value.features).some(feature =>
         !feature || typeof feature.available !== "boolean" ||
         !["managed", "simulation", "advisory", "unavailable"].includes(feature.mode) ||
-        typeof feature.reason !== "string" || !feature.reason) {
+        typeof feature.reason !== "string" || !feature.reason)) {
     throw new Error("Unsupported ARANYA capability contract")
   }
   return value
