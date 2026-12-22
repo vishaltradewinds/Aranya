@@ -288,7 +288,7 @@ export type DossierDraftRequest = {
   virtual_site: string
   purpose: string
   virtual_sets: number
-  engineering_input?: Record<string, unknown> | null
+  engineering_input?: SiteDesignRequest | null
   engineering_input_sha256?: string | null
   qualification_input?: OEMQualificationRequest | null
   diagnostic_candidate_indices?: number[] | null
