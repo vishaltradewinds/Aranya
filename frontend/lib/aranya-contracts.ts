@@ -298,3 +298,47 @@ export type LifecycleExecutionRequest = { source_digest: string; outcome: string
 export type LifecycleCloseRequest = { execution_digest: string; reason: string }
 export type LifecycleRecoveryRequest = { execution_digest: string; assessment_kind: string; note: string }
 export type LifecycleActionRequest = LifecycleOpenRequest | LifecycleAssignRequest | LifecycleExecutionRequest | LifecycleCloseRequest | LifecycleRecoveryRequest
+
+export type SiteDesignLoadLine = {
+  function: string
+  quantity: number
+  existing_quantity: number
+  watts_per_unit: number | null
+  hours_per_day: number | null
+  unit_cost_inr: number | null
+  annual_maintenance_inr_per_unit: number | null
+}
+export type SiteDesignRequest = {
+  site_reference: string
+  input_basis: "SYNTHETIC_SCENARIO" | "UNVERIFIED_PLANNING_INPUT"
+  equipment: SiteDesignLoadLine[]
+  conversion_efficiency: number | null
+  peak_coincidence_assessed?: false
+  autonomy_days: number | null
+  battery_usable_fraction: number | null
+  battery_derating_fraction: number | null
+  battery_nominal_voltage_v: number | null
+  worst_month_sun_hours: number | null
+  pv_system_efficiency: number | null
+  telemetry_events_per_day: number | null
+  bytes_per_event: number | null
+  outage_days: number | null
+  telemetry_overhead_factor: number | null
+  video_stream_count: number | null
+  video_bitrate_kbps_per_stream: number | null
+  video_recording_hours_per_day: number | null
+  video_retention_days: number | null
+  video_transmit: boolean | null
+  installation_inr: number | null
+  annual_connectivity_inr: number | null
+  annual_service_inr: number | null
+  annual_other_inr: number | null
+  analysis_years: number | null
+}
+export type PreparednessPreviewRequest = {
+  profile: "central-dry" | "steep-remote" | "community-mosaic"
+  budget_inr: number
+}
+export type EcologyPreviewRequest = {
+  fixture: "soil-stock" | "flux-complete" | "flux-incomplete"
+}
