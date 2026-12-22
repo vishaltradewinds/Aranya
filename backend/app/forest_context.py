@@ -1,4 +1,5 @@
 """Read-only departmental context with explicit, current database authority."""
+from pydantic import BaseModel, ConfigDict
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy import text
 from .auth import Principal, allowed, current_forest_principal
@@ -16,6 +17,13 @@ WHERE f.organization_id = :org AND f.id = :unit AND u.id = :user
 """)
 
 
+class ForestContextResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    name: str
+    kind: str
+
+
 def read_context(connection, principal: Principal, unit_id: str):
     if not allowed(principal, "forest:context:read"):
         return None
@@ -31,7 +39,7 @@ def read_context(connection, principal: Principal, unit_id: str):
 def make_forest_router(engine):
     router = APIRouter(prefix="/api/v1/forest", tags=["forest-context"])
 
-    @router.get("/units/{unit_id}/context")
+    @router.get("/units/{unit_id}/context", response_model=ForestContextResponse)
     def get_context(unit_id: str = Path(min_length=1, max_length=40),
                     principal: Principal = Depends(current_forest_principal)):
         with engine.connect() as connection:
