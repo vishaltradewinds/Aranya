@@ -16,6 +16,16 @@ export type JourneyContract = {
   updated_at?: string
 }
 
+export type JourneyListItemContract = {
+  id: string
+  stakeholder_id: string
+  intent_type: string
+  journey_key: string
+  state: string
+  next_action: string
+}
+export type JourneyPageContract = DiscoveryPage<JourneyListItemContract>
+
 export type TaskContract = {
   id: string
   journey_id: string
@@ -32,6 +42,15 @@ export type TaskContract = {
   created_at?: string
   updated_at?: string
 }
+
+export type TaskListItemContract = {
+  id: string
+  journey_id: string
+  title: string
+  state: string
+  evidence_required: string[]
+}
+export type TaskPageContract = DiscoveryPage<TaskListItemContract>
 
 export type EvidenceContract = {
   id: string
