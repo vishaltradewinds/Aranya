@@ -1112,3 +1112,109 @@ Status: ENGINEERING_OPEN — TARGETED BACKEND WRITER/AUTHORITY MATRIX RECORDED �
 - No tests/workflows, migrations, database probes, application startup, browser automation, API requests, object storage, MQTT, subprocess fixtures, scanner, Docker build, deployment or field activity performed.
 
 Status: ENGINEERING_OPEN — FRONTEND SESSION/STORAGE SOURCE AUDIT RECORDED — SERVICE WORKER PRESENT BUT NOT REGISTERED IN CHECKED-IN APP — IDENTITY ADMIN UIs DISTINCT FROM MOUNTED PRODUCTION ROUTES — FOREST CLIENT EXPIRY UX GAP — MANAGED FRONTEND BUILD HOLD — ACTION/ROUTE MATRIX PARTIAL — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend child-panel action-to-route and backend writer/migration reconciliation — increment 4 — 22 December 2026
+
+### Scope and method
+- Re-read the complete forest workspace route-call sites and the child-panel callback contracts for equipment, gateway, spatial, specialist, planning, preparedness, ecology, qualification, commissioning, lifecycle and readiness.
+- Re-read main application router registration and the route declarations/selected handler and migration source for device provisioning, measurement, gateway diagnostics, spatial assessment, dossiers, dossier review and site design.
+- This is source inspection only. No application startup, browser/API call, test, build, workflow, database access, migration replay, scanner, Docker build, external service, object storage, MQTT, deployment or field operation was performed.
+
+### Runtime route registration — exact source boundary
+- The normal application mounts forest context and observation routers only when `RUNTIME.forest_enabled` is true. The observation router receives the configured simulation flag; a forest-domain flag alone does not make synthetic writes operational.
+- The advanced forest route family is mounted only when all three conditions hold: forest domain enabled, environment is `development` or `test`, and `RUNTIME.simulation` is true. This includes synthetic signed intake, review, incident/response/closure/recovery/lifecycle, dossier/site-design/dossier-review, ASU sets, device provisioning/health/measurement/equipment workspace, gateway registration/workspace, spatial workspace and spatial assessment.
+- Economy routers are mounted only when `RUNTIME.economy_enabled` is true.
+- Consequently, the forest UI can display a panel or build-time profile without the requested advanced endpoint existing in the selected backend runtime. The route factory's principal/action checks remain authoritative after registration. No managed-runtime availability is inferred from UI visibility.
+- `main.py` still invokes `init_db()` at module import and again in lifespan. This is a source-level lifecycle concern, not a runtime observation.
+
+### Forest workspace action-to-route matrix
+| UI surface / action | HTTP route | Request contract / UI behavior | Backend owner and boundary |
+|---|---|---|---|
+| Connect / select unit | GET `/api/v1/forest/units/{unit}/context` | Bearer token; unit in path; response scope checked before session state is set | Forest context router; active principal, organization, unit, user and context grant |
+| Device reception snapshot | GET `/api/v1/forest/units/{unit}/device-health` | Read-only; no body | Device-health projection; synthetic profile only |
+| Equipment workspace | GET `/api/v1/forest/units/{unit}/equipment-workspace` | Read-only; returns ASU sets/devices and display capability flags | Equipment workspace projection; capability fields are hints, not grants |
+| Spatial workspace | GET `/api/v1/forest/units/{unit}/spatial-workspace` | Read-only; client validates unit, synthetic status and false operational/activation flags | Spatial workspace; scoped spatial/context grants; SRID 0 local grid |
+| Gateway workspace | GET `/api/v1/forest/units/{unit}/gateway-workspace` | Read-only; client validates unit and synthetic-only fields | Gateway workspace; scoped gateway/ASU/context visibility |
+| Dossier list | GET `/api/v1/forest/units/{unit}/dossiers` | Field mode; no body | Dossier router; simulation and dossier-submit authority |
+| Dossier review queue | GET `/api/v1/forest/units/{unit}/dossier-review` | Review mode; no body | Dossier-review router; separate review grant |
+| Manual observation history | GET `/api/v1/wildfire/units/{unit}/observations` | Field mode; validates unit, simulated status and digest shape | Observation router; own-submit history |
+| Observation submit | POST `/api/v1/wildfire/units/{unit}/observations` | JSON: `client_event_id`, `kind`, `observed_at`, `note`, `simulated=true`; explicit submit or individual queued retry | Observation router; action-specific role/grant, scoped transaction, idempotency key and digest comparison |
+| Review queue | GET `/api/v1/wildfire/units/{unit}/review-queue` | Review mode; no body | Review router; simulation and review authority |
+| Reviewed candidates | GET `/api/v1/wildfire/units/{unit}/reviewed-candidates` | Review mode; validates synthetic candidate status and digest | Review router; reviewer-scoped read |
+| Observation decision | POST `/api/v1/wildfire/units/{unit}/observations/{id}/review` | JSON: `source_digest`, `decision` (`SIMULATED_FIRE_SUPPORTED` or `DISMISSED`), `reason` | Review router; independent reviewer, source-digest recheck and terminal decision |
+| Incident lifecycle snapshot | GET `/api/v1/wildfire/units/{unit}/incident-lifecycle` | Lifecycle mode; validates all operational/response/physical/ecological authority flags false | Lifecycle router; simulation-only scoped read |
+| Open synthetic incident | POST `/api/v1/wildfire/units/{unit}/observations/{observation_id}/open-synthetic-incident` | JSON: `source_digest`, `reason` | Incident router; actor separation and source binding |
+| Assign synthetic response | POST `/api/v1/wildfire/units/{unit}/incidents/{observation_id}/assign-synthetic-response` | JSON: `source_digest`, `assigned_to`, `assignment_kind`, `reason` | Response router; independently eligible field assignee and actor separation |
+| Record synthetic execution | POST `/api/v1/wildfire/units/{unit}/incidents/{observation_id}/record-synthetic-execution` | JSON: `source_digest`, `outcome`, `note` | Response-execution handler; assigned actor and execution digest |
+| Close synthetic incident | POST `/api/v1/wildfire/units/{unit}/incidents/{observation_id}/close-synthetic-incident` | JSON: `execution_digest`, `reason` | Closure handler; independent closer, execution digest and state checks |
+| Assess synthetic recovery | POST `/api/v1/wildfire/units/{unit}/incidents/{observation_id}/assess-synthetic-recovery` | JSON: `execution_digest`, `assessment_kind`, `note` | Recovery handler; independent assessor; no ecological outcome verification |
+| Create dossier | POST `/api/v1/forest/units/{unit}/dossiers` | JSON: `request_key`, `virtual_site`, `purpose`, `virtual_sets`; planning editor values are embedded in the payload | Dossier router; simulation, submit grant and scoped idempotency |
+| Request dossier review | POST `/api/v1/forest/units/{unit}/dossiers/{id}/request-review` | JSON: `digest` | Dossier router; current digest and submit authority |
+| Record dossier review | POST `/api/v1/forest/units/{unit}/dossier-review/{id}` | JSON: `digest`, `decision`, `reason` | Dossier-review router; distinct reviewer and review grant; remains synthetic review |
+| Export engineering packet | GET `/api/v1/forest/units/{unit}/dossiers/{id}/engineering-export` or `/dossier-review/{id}/engineering-export` | Read-only; client checks dossier ID/digest/unit and no procurement/activation authority | Dossier export projection; not engineering certification or procurement approval |
+| Site design preview | POST `/api/v1/forest/units/{unit}/site-design` | JSON from planning editor; preview request | Site-design router; deterministic non-persistent synthetic preview |
+| Preparedness preview | POST `/api/v1/forest/units/{unit}/site-design/preparedness` | JSON: profile and budget | Site-design router; non-persistent scenario preview |
+| Ecology preview | POST `/api/v1/forest/units/{unit}/site-design/ecology` | JSON: selected research fixture | Site-design router; non-persistent fixture evaluation |
+| Specialist assessment | GET `/api/v1/forest/units/{unit}/asu-sets/{set}/spatial-assessment?run={run}` | Read-only query; run constrained by client and server | Spatial-assessment router; spatial-read + measurement-read + wildfire-review permissions; synthetic evidence assembly |
+| Specialist task history | GET `/api/v1/forest/units/{unit}/asu-sets/{set}/spatial-assessment/task-history?run={run}` | Read-only query | Advisory task history; scoped actor/run and stable read transaction |
+| Register inactive device | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/devices` | JSON: `key_id`, `operator`, `device`, `public_key_hex` | Device provisioning; REGISTER grant, active target operator and ASU/context scope |
+| Approve device test credential | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/devices/{key}/approve-test` | JSON: `digest` | Device provisioning; APPROVE grant, registrar/approver separation and binding recheck |
+| Revoke device test credential | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/devices/{key}/revoke-test` | JSON: `digest` | Device provisioning; REVOKE grant and binding recheck |
+| Read measurements | GET `/api/v1/forest/units/{unit}/asu-sets/{set}/devices/{key}/measurements?run={run}&after={n}&limit=20` | Read-only; client exposes next-page control using `next_after` | Measurement monitor; measurement-read and scoped approved binding; signature/digest verification; response remains synthetic |
+| Register inactive gateway | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/gateway-keys` | JSON: `key_id`, `gateway_id`, `operator_id`, `public_key_hex` | Gateway router; REGISTER plus separate operator SUBMIT authority |
+| Approve gateway test credential | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/gateway-keys/{key}/approve-test` | JSON: `binding_sha256` | Gateway router; APPROVE grant, registrar/operator checks and binding digest |
+| Revoke gateway test credential | POST `/api/v1/forest/units/{unit}/asu-sets/{set}/gateway-keys/{key}/revoke-test` | JSON: `binding_sha256` | Gateway router; REVOKE grant and binding digest |
+
+### Child-panel and affordance reconciliation
+- Equipment, gateway, spatial, specialist, planning, preparedness, ecology, qualification, commissioning, lifecycle-editor and readiness components are callback-driven or local projection/editor components. Their API calls are owned by `frontend/app/forest/page.tsx`; the child panels do not independently create an alternative API client or authorization path.
+- Qualification, commissioning and lifecycle-editor values are assembled into the planning payload and persisted only when the user explicitly saves a dossier. They are not standalone asset, OEM, commissioning or lifecycle write APIs. The resulting declarations remain unverified.
+- Readiness is a read-only synthesis of already loaded snapshots. Spatial is a read-only renderer. Specialist exposes assessment and task-history reads only.
+- Equipment UI consumes `can_register`, `can_measure`, `can_approve`, `can_revoke`; gateway UI consumes `can_register`, `can_approve`, `can_revoke`. These fields determine which controls are displayed at refresh time. Each backend route must independently resolve principal, scope and action grant; client flags cannot authorize a request.
+- The gateway diagnostics ingestion route (`POST .../gateway-keys/{key}/diagnostics`) and spatial satellite-fixture import route (`POST .../spatial-assessment/satellite-fixtures`) exist in the backend but have no corresponding affordance in the reviewed current child panels. Treat them as backend qualification surfaces, not as user-accessible product workflows.
+- The ASU-set list route exists but is not directly called by the current forest workspace; set selection is sourced through scoped equipment/gateway workspace projections.
+- The dossier, observation, reviewed-candidate, device-health and workspace lists expose partial/truncated indicators, but the reviewed forest UI does not provide a continuation control for every such collection. Measurement history is the explicit child-panel flow with an `after` cursor and next-page control. A displayed `has_more` or truncated flag must not be mistaken for a complete inventory.
+- Root forest action helper sends GET when no body is supplied and JSON POST when a body is supplied. It serializes actions behind a shared busy state, refreshes the workspace after accepted mutations, and performs client-side receipt checks. The helper does not use AbortController; lifecycle mutations have a separate receipt contract. These are UX/recovery semantics, not substitutes for backend authorization.
+- The frontend does not send role/grant claims as authorization inputs. The backend uses the bearer principal and route-specific transaction checks. No child panel should be interpreted as proof that the route is mounted in a managed runtime.
+
+### Direct SQL writer-to-migration reconciliation — current source-level map
+| Writer family / write surface | Owning migration set | Database-enforced protections observed in source | Residual / exact boundary |
+|---|---|---|---|
+| Forest hierarchy, context grants and observation intake | 0001–0003 | Org/unit keys and hierarchy FKs; observation kind/simulation checks and scoped client-event uniqueness | Actor-to-org relationship is not universally a composite FK; handler rechecks user/org/unit/grants in transaction |
+| Independent observation review | 0005 | Review grant relation and one terminal decision per observation; digest/reviewer checks in handler | Reviewer user/org/unit binding is not uniformly composite at DB layer; route enforces actor separation and digest |
+| Synthetic incident, response, execution, closure and recovery | 0019–0023 | Source/actor composite FKs, uniqueness/state checks and append-only/immutable row guards across PostgreSQL and SQLite paths | Synthetic workflow only; no operational dispatch, physical activation or statutory authority |
+| Device provisioning and test credential lifecycle | 0004, 0009–0010 | Device/set binding FKs, unique slot/identity constraints, action grant table, approval actor inequality and approval/revocation timestamp pairing | Migration 0010 does not install a transition/immutability trigger on `virtual_device_provision_records` or a DB guard on `virtual_device_keys.active`; direct privileged SQL can bypass application transition/digest rules |
+| Gateway key lifecycle and diagnostic receipts | 0015–0016 | Scoped gateway grants; operator-to-ASU grant FK; key checks; PostgreSQL trigger and SQLite guards permit only defined approval/revocation transitions; diagnostic receipts are append-only (including PostgreSQL truncate guard) | Gateway read-grant table added in 0016 is not consumed by the reviewed measurement route; read-authority semantics need explicit reconciliation before relying on it |
+| Synthetic spatial envelopes and set points | 0012 | Coordinate range checks and FKs to forest units, envelopes and ASU sets | DB does not enforce each point inside its envelope and does not make envelope/point rows immutable; handler performs containment checks; SRID 0 local grid only |
+| Satellite/FSI fixture persistence | 0014 | Fixture update/delete protections and PostgreSQL truncate guard; fixture digest/content validation in handler | Grant is permission to access fixture data, not proof of provider authenticity, calibrated detection or real geography |
+| Dossier and independent dossier review | 0006–0007 | Scoped dossier/review grant FKs, request-key uniqueness, digest/decision/reason checks, one review per dossier | No append-only trigger for dossier payload/digest or review history; privileged/direct SQL can rewrite/delete rows beyond the handler's intended transition |
+| Advisory run/task event history | 0017–0018 | Append-only run receipts/task events, digest/state constraints and actor/run scoping in handlers | Identity epoch/proof is not bound to every write transaction; task scope remains synthetic |
+| Commercial lot/work/task-evidence/outcome/handover | 0024–0028 | Relational FKs, unique constraints and field checks across domain tables | Previously identified composite ownership gaps remain (e.g. owner/org, producer, stakeholder, assignee, outcome/task and evidence/task binding); application parent-scope checks are not universal DB tenant isolation |
+| Commercial and forest identity fixture lifecycle | 0029–0033 | Fixture-specific tables, canonical routines/authority records, actor separation and consent metadata as defined by the migrations | Separate lab/fixture implementations; not mounted as production identity administration and not proof of real eligible administrators or durable production revocation |
+| Evidence object persistence | 0026 plus evidence-object route and object-store configuration | Relational evidence metadata and ownership checks | S3-compatible object write precedes metadata commit; cross-system atomicity, idempotency, orphan reconciliation, delete/retention and durable-storage guarantees remain unresolved |
+| Edge outbox persistence | Local SQLite schema owned by `edge_outbox.py`; no active Alembic migration | Local checksums, bounded queue and state transitions in the helper | Filesystem-local, not tenant-bound central DB; file encryption, owner/access controls, backup, retention, replay and operator lifecycle remain open |
+
+### Privilege, caller and completeness limits
+- The route-owned raw-SQL families above use explicit SQLAlchemy transactions and, on PostgreSQL, row locks in the reviewed write handlers. This does not establish a universal restricted DB role, tenant-bound DB login, RLS policy or trusted transaction tenant identity for all application and operator paths.
+- Migration source establishes schema constraints and triggers but is not a live privilege snapshot. No production database roles, grants, RLS policies, connection identities or migration replay were inspected in this increment.
+- The source review does not yet enumerate every raw SQL writer in all 201 backend modules, scripts, workflows, probes, fixtures and external operator tooling. The inventory above reconciles the previously reviewed route-owned writer families; probes/CLI/workflow callers still require a path-by-path write/destructive-effect classification.
+- No DB privilege conclusion should be inferred from a route-level `Depends`, an app permission check, a migration FK or a CI fixture login alone.
+
+### Engineering freeze items added by this increment
+1. Resolve DB transition guards for device key activation/provision records, including safe migration/backfill compatibility and direct-writer privilege boundary.
+2. Decide and implement DB-enforced spatial envelope containment and immutable/controlled envelope/set-point lifecycle, or formally keep these objects fixture-only until that control exists.
+3. Add dossier payload/review-history immutability or explicitly constrain all writers and document a verified controlled update model.
+4. Reconcile gateway read-grant semantics with measurement read authority; remove unused authority ambiguity or wire the intended check in a separately reviewed change.
+5. Complete route UI pagination/partial-inventory semantics for dossier, observation, review, device-health and workspace lists.
+6. Define an authoritative expiry contract for the forest context/session before adding a client timer; preserve server authorization on every request.
+7. Complete full backend module/script/workflow caller and direct-writer inventory, including SQL grants/roles/RLS ownership, destructive fixture cleanup and external operator paths.
+8. Preserve no-UI status for satellite fixture import and gateway diagnostic ingestion until a governed user workflow and source-authenticity contract are explicitly designed.
+
+### Status and actions not taken
+- Frontend child-panel callbacks and the parent workspace's route/action contracts are now source-mapped for the listed forest surfaces. This is not a runtime route enumeration or browser acceptance.
+- Route availability is established only from source conditions in `main.py`; no app startup was performed.
+- The SQL/migration matrix is a reconciliation of the previously reviewed route-owned writer families, not yet a complete repository-wide raw SQL caller audit or live database privilege audit.
+- No code, route, schema, migration, identity, frontend behavior, configuration or workflow was changed.
+- No tests/workflows, builds, migrations/replays, DB probes, app startup, browser/API checks, object storage, MQTT, process fixtures, scanners, Docker builds, deployment, procurement or field activity performed.
+
+Status: ENGINEERING_OPEN — FOREST CHILD-PANEL ACTION/ROUTE MATRIX SOURCE-MAPPED — ADVANCED ROUTES DEV/TEST SIMULATION ONLY — DEVICE DIRECT-SQL TRANSITION GUARD GAP — SPATIAL DB CONTAINMENT/IMMUTABILITY GAP — DOSSIER APPEND-ONLY GAP — GATEWAY READ-GRANT SEMANTICS OPEN — LIST PAGINATION GAPS RECORDED — FULL SCRIPT/WORKFLOW/PRIVILEGE WRITER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
