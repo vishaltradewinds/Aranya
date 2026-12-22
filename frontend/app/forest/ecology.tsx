@@ -20,7 +20,7 @@ const digest=(v:unknown)=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const number=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)
 
 export default function EcologyPanel({unit,request,busy}:{unit:string;request:(body:EcologyPreviewRequest)=>Promise<Preview>;busy:boolean}){
-  const [fixture,setFixture]=useState("soil-stock")
+  const [fixture,setFixture]=useState<EcologyPreviewRequest["fixture"]>("soil-stock")
   const [result,setResult]=useState<Preview|null>(null)
   const [error,setError]=useState("")
   const [loading,setLoading]=useState(false)
@@ -63,7 +63,7 @@ export default function EcologyPanel({unit,request,busy}:{unit:string;request:(b
     <p>Server-owned fictional data only. Not an approved MRV method, verified sequestration estimate, or carbon credit calculation. No transfer to RupayKg.</p>
     <form onSubmit={e=>{e.preventDefault();void calculate()}}>
       <fieldset disabled={busy||loading}>
-        <label>Fictional ecological fixture<select value={fixture} onChange={e=>{setFixture(e.target.value);setResult(null);setError("")}}>
+        <label>Fictional ecological fixture<select value={fixture} onChange={e=>{setFixture(e.target.value as EcologyPreviewRequest["fixture"]);setResult(null);setError("")}}>
           <option value="soil-stock">Soil stock</option><option value="flux-complete">Complete flux intervals</option><option value="flux-incomplete">Incomplete flux intervals</option>
         </select></label>
         <button type="submit">{loading?"Evaluating…":"Evaluate ecological fixture"}</button>
