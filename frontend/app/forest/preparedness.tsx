@@ -2,6 +2,7 @@
 
 import {useState} from "react"
 import styles from "./workspace.module.css"
+import type {PreparednessPreviewRequest} from "../../lib/aranya-contracts"
 
 type Preview={
   contract:string;unit_id:string;profile:string;budget_inr:number;
@@ -17,7 +18,7 @@ type Preview={
 const digest=(s:string)=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)
 const percent=(n:number)=>(n/100).toFixed(2)+"%"
 
-export default function PreparednessPanel({unit,request,busy}:{unit:string;request:(body:object)=>Promise<Preview>;busy:boolean}){
+export default function PreparednessPanel({unit,request,busy}:{unit:string;request:(body:PreparednessPreviewRequest)=>Promise<Preview>;busy:boolean}){
   const [profile,setProfile]=useState("central-dry")
   const [budget,setBudget]=useState("2200000")
   const [result,setResult]=useState<Preview|null>(null)
