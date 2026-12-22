@@ -5,7 +5,7 @@ import styles from "./workspace.module.css"
 import QualificationEditor,{type Qualification,type OfflineCatalog,eligibleDiagnostic} from "./qualification"
 import LifecycleEditor,{type Lifecycle,emptyLifecycle} from "./lifecycle"
 import CommissioningEditor,{type Commissioning,emptyCommissioning} from "./commissioning"
-import type {SiteDesignLoadLine,SiteDesignRequest} from "../../lib/aranya-contracts"
+import type {SiteDesignLoadLine,SiteDesignRequest,DossierDraftRequest} from "../../lib/aranya-contracts"
 
 const equipment=["Visible / thermal imaging","Weather station","Environmental instrument","Industrial edge","Industrial I/O","Cellular backhaul","LoRaWAN","Solar generation","Charge controller","Battery storage","DC energy monitoring","Enclosure and mounts","Electrical protection","Installation accessories"]
 const fields=[["quantity","Required count",1],["existing_quantity","Reusable count",1],["watts_per_unit","Load W per unit","any"],["hours_per_day","Hours/day","any"],["unit_cost_inr","New unit cost INR","any"],["annual_maintenance_inr_per_unit","Annual service INR/unit","any"]] as const
@@ -14,7 +14,7 @@ const resultFields=[["daily_load_wh","Equipment energy Wh/day"],["daily_source_w
 type Result={offline_interoperability:OfflineCatalog;unit_id:string;input_sha256:string;site_reference:string;simulated:boolean;persisted:boolean;engineering_approval:boolean;procurement_authorized_inr:number;physical_activation_authorized:boolean;equipment:{function:string;quantity:number|null;existing_quantity:number|null;new_quantity:number|null;incremental_equipment_inr:number|null}[];missing_equipment_functions:string[];cost_exclusions:string[]} & Record<string,unknown>
 const format=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("en-IN",{maximumFractionDigits:3}):"Unknown"
 
-export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:SiteDesignRequest)=>Promise<Result>;save:(body:object)=>Promise<void>;busy:boolean}){
+export default function PlanningPanel({unit,request,save,busy}:{unit:string;request:(body:SiteDesignRequest)=>Promise<Result>;save:(body:DossierDraftRequest)=>Promise<void>;busy:boolean}){
   const [site,setSite]=useState("VIRTUAL-PLANNING")
   const [basis,setBasis]=useState<SiteDesignRequest["input_basis"]>("SYNTHETIC_SCENARIO")
   const [values,setValues]=useState<Record<string,string>>({})
@@ -97,7 +97,7 @@ export default function PlanningPanel({unit,request,save,busy}:{unit:string;requ
       <h3>Equipment quantities</h3>{result.equipment.map(x=><p key={x.function}>{x.function}: required {format(x.quantity)} · reusable {format(x.existing_quantity)} · new {format(x.new_quantity)} · incremental INR {format(x.incremental_equipment_inr)}</p>)}
       <p>Unspecified functions: {result.missing_equipment_functions.join(", ")||"None"}</p>
       <p>Cost exclusions: {result.cost_exclusions.join(", ")}.</p><p>Preview only; not persisted. Procurement and field activation remain on hold.</p>
-      {snapshotInput&&<form onSubmit={e=>{e.preventDefault();void save({request_key:reference,virtual_site:result.site_reference,purpose,virtual_sets:Number(sets),engineering_input:snapshotInput,engineering_input_sha256:result.input_sha256,...(qualification.candidates.length?{qualification_input:qualification}:{}),...(diagnosticIndices.length?{diagnostic_candidate_indices:diagnosticIndices}:{}),...(lifecycle.candidates.length?{lifecycle_input:lifecycle}:{}),...(commissioning.assets.length?{commissioning_input:commissioning}:{})})}}>
+      {snapshotInput&&<form onSubmit={e=>{e.preventDefault();void save({request_key:reference,virtual_site:result.site_reference,purpose,virtual_sets:Number(sets),engineering_input:snapshotInput,engineering_input_sha256:result.input_sha256,...(qualification.candidates.length?{qualification_input:qualification}:{}),...(diagnosticIndices.length?{diagnostic_candidate_indices:diagnosticIndices}:{}),...(lifecycle.candidates.length?{lifecycle_input:lifecycle}:{}),...(commissioning.assets.length?{commissioning_input:commissioning}:{})} satisfies DossierDraftRequest)}}>
         <h3>Record engineering draft</h3>
         <fieldset disabled={busy||loading}>
           <QualificationEditor rows={result.equipment} value={qualification} onChange={editQualification} catalog={result.offline_interoperability}/>
