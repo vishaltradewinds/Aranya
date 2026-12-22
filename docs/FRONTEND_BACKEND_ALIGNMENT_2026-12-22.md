@@ -281,3 +281,22 @@ Status: PHASE_4_PREVIEW_AND_SNAPSHOT_RESPONSE_CONTRACTS_SOURCE_IMPLEMENTED — S
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: PHASE_5_SPECIALIST_AND_SCIENTIFIC_NESTED_CONTRACTS_SOURCE_IMPLEMENTED — OPENAPI_DRIFT_GUARD_PENDING — ENGINEERING_FREEZE_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 6 — OpenAPI-driven route and request-schema drift guard — 22 Dec 2026
+
+- Added `backend/scripts/check_frontend_openapi.py`.
+- The script imports the FastAPI application under a pinned isolated test profile, disables the legacy module-import `init_db` reference before importing `app.main`, does not enter the application lifespan, and does not invoke endpoints or open a database connection.
+- It reads the complete frontend `apiPaths` builder inventory and checks each builder's path pattern against the actual registered FastAPI OpenAPI path set. Closed action unions and optional route variants are expanded explicitly; dynamic parameter names are normalized without weakening path-segment matching.
+- The two credential challenge/exchange builders are explicitly classified as intentionally unmounted and remain capability-gated; they are not treated as available API operations.
+- It checks request-body component identity and exact top-level TypeScript field sets for `SiteDesignRequest`, `PreparednessPreviewRequest`, and `EcologyPreviewRequest`; it also checks nested `SiteDesignLoadLine` fields against the OpenAPI `LoadLine` component.
+- Added the guard to backend CI immediately after qualified runtime installation and dependency consistency checks.
+- This is an executable source contract guard, not a completed end-to-end response-schema generator. Most backend read/preview handlers return dictionaries without FastAPI `response_model` declarations. Their TypeScript response contracts remain manually reconciled to source and are not yet mechanically compared field-for-field against OpenAPI. Do not claim complete response-schema drift protection.
+- The guard itself has not been executed in this engineering-first phase. CI integration is source-implemented only; no test/build/workflow run was triggered.
+
+### Phase 6 boundary
+
+- No tests, typecheck, lint, build, browser automation, workflows, API/runtime probes, database queries, migrations, Docker builds, deployments, identity provisioning or production configuration changes were run.
+- PR #3 remains open/draft/unmerged; production remains HOLD.
+
+Status: PHASE_6_OPENAPI_ROUTE_AND_SELECTED_REQUEST_SCHEMA_GUARD_SOURCE_IMPLEMENTED — RESPONSE_SCHEMA_AUTOMATION_PARTIAL — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
