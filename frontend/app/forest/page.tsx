@@ -188,6 +188,7 @@ export default function ForestWorkspace() {
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [spatial, setSpatial] = useState<SpatialSnapshot | null>(null)
   const [advancedAvailable,setAdvancedAvailable]=useState(false)
+  const [observationAvailable,setObservationAvailable]=useState(false)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
@@ -201,7 +202,8 @@ export default function ForestWorkspace() {
   async function refresh(s: Session) {
     setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([]);setAdvancedAvailable(false)
     let advancedRoutesAvailable=false
-    try{advancedRoutesAvailable=(await getCapabilities()).features.forest_advanced_workspaces.available;setAdvancedAvailable(advancedRoutesAvailable)}
+    let observationRoutesAvailable=false
+    try{const capabilities=await getCapabilities();advancedRoutesAvailable=capabilities.features.forest_advanced_workspaces.available;observationRoutesAvailable=capabilities.features.forest_observations.available;setAdvancedAvailable(advancedRoutesAvailable);setObservationAvailable(observationRoutesAvailable)}
     catch{setErrors(["Backend capability discovery unavailable; no feature calls were attempted."]);return}
     if(s.mode==="lifecycle"){ 
       if(!advancedRoutesAvailable){setErrors(["Incident lifecycle is not registered in this backend runtime."]);return}
@@ -243,7 +245,7 @@ export default function ForestWorkspace() {
     if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
     else setErrors(e => [...e, "Dossier workspace unavailable or not granted."])
     }
-    if (s.mode === "field") {
+    if (s.mode === "field" && observationRoutesAvailable) {
       try {
         const h=await call<ManualHistory>(s,apiPaths.forest.wildfireObservations(s.unit))
         if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||typeof h.draft_scope_sha256!=="string"||! /^[0-9a-f]{64}$/.test(h.draft_scope_sha256)||
@@ -255,7 +257,7 @@ export default function ForestWorkspace() {
           throw new Error("Unexpected observation history")
         setManualHistory(h)
       }catch{setErrors(e=>[...e,"Manual observation workspace unavailable or not granted."])}
-    }
+    } else if(s.mode==="field"){setErrors(e=>[...e,"Observation routes are not registered in this backend runtime."])}
     if (s.mode === "review") {
       try {
         const queue = await call<Queue<Observation>>(s, apiPaths.forest.wildfireReviewQueue(s.unit))
