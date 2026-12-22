@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -75,9 +75,7 @@ function validLifecycle(data:LifecycleSnapshot,unit:string):boolean{
   return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&r.observation_id.length>0&&r.observation_id.length<=36&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||nextActionForStage[r.stage]===r.next_action)&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&((r.next_action==="CLOSE_INCIDENT"||r.next_action==="ASSESS_RECOVERY")?(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)):r.execution_digest===null)&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
 }
 type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
-type Equipment = { key_id: string; device: string; set_id: string; set_label: string; status: string; last_received_at: string | null; receipt_count: number }
-type Continuity = { basis: string; visible_device_count: number; partial_scope: boolean; reception_counts: Record<string,number>; state: string; physical_health_verified: boolean; operational_readiness_verified: boolean }
-type EquipmentSnapshot = Queue<Equipment> & { as_of: string; fresh_seconds: number; physical_health_verified: boolean; continuity: Continuity }
+type EquipmentSnapshot = DeviceHealthSnapshot
 
 type Stakeholder = { group:string; participants:string; responsibilities:string[]; platformUse:string; boundary:string }
 const stakeholders:Stakeholder[] = [
