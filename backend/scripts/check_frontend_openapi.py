@@ -50,7 +50,10 @@ def _builder_paths(source: str) -> dict[str, set[str]]:
         if name == "wildfireLifecycleAction":
             paths[name] = {
                 "/api/v1/wildfire/units/{unit}/observations/{observation}/open-synthetic-incident",
-                "/api/v1/wildfire/units/{unit}/incidents/{observation}/{action}",
+                "/api/v1/wildfire/units/{unit}/incidents/{observation}/assign-synthetic-response",
+                "/api/v1/wildfire/units/{unit}/incidents/{observation}/record-synthetic-execution",
+                "/api/v1/wildfire/units/{unit}/incidents/{observation}/close-synthetic-incident",
+                "/api/v1/wildfire/units/{unit}/incidents/{observation}/assess-synthetic-recovery",
             }
             continue
         if name == "taskEvidence":
