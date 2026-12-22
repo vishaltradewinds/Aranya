@@ -351,3 +351,16 @@ Status: PHASE_9_TASK_RECOVERY_RESPONSE_MODEL_AND_NESTED_CONTRACT_GUARD_SOURCE_IM
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_10_REVIEW_ASSIGNMENT_RESPONSE_AND_UI_ALIGNMENT_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 11 — Economy evidence and outcome response alignment — 22 Dec 2026
+
+- Added strict backend response models for task evidence capture, outcome claim creation, documentary-review inspection, and documentary-review submission receipts.
+- The nested version-2 review manifest now has explicit item contracts and preserves its task, organization, owner, required-type and evidence-digest fields.
+- Updated the shared frontend contracts to distinguish the compact recovery outcome projection from the complete outcome-claim creation response; expanded the documentary-review inspection contract to include its evidence binding and nullable manifest digest.
+- Extended the OpenAPI drift guard across all four endpoint response schemas and the nested review-manifest/item contracts.
+- Binary evidence download remains a byte-stream response and is not represented as JSON. Documentary receipt retrieval still uses the historical receipt reader's pre-serialized response and needs a separately reviewed header-preserving response-model integration.
+- Handover packet/acceptance routes and the remaining Forest read models are still pending source reconciliation. Full alignment is not yet complete.
+- No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+
+Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — RECEIPT_AND_HANDOVER_RESPONSE_SURFACES_PENDING — FOREST_RESPONSE_RECONCILIATION_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
