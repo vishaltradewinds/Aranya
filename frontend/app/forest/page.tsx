@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract,SpatialAssessmentContract,AdvisoryTaskHistoryContract} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract,SpatialAssessmentContract,AdvisoryTaskHistoryContract,DossierQueueContract,WildfireReviewQueueContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -74,7 +74,6 @@ function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;su
 function validLifecycle(data:LifecycleSnapshot,unit:string):boolean{
   return !!data&&data.unit_id===unit&&data.simulated===true&&data.operational_incident===false&&data.response_authorized===false&&data.physical_activation_authorized===false&&data.ecological_outcome_verified===false&&typeof data.has_more==="boolean"&&Array.isArray(data.items)&&data.items.length<=100&&data.items.every(r=>!!r&&typeof r.observation_id==="string"&&r.observation_id.length>0&&r.observation_id.length<=36&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&typeof r.observed_at==="string"&&Object.prototype.hasOwnProperty.call(lifecycleStages,r.stage)&&(r.next_action===null||nextActionForStage[r.stage]===r.next_action)&&typeof r.source_digest==="string"&&/^[0-9a-f]{64}$/.test(r.source_digest)&&((r.next_action==="CLOSE_INCIDENT"||r.next_action==="ASSESS_RECOVERY")?(typeof r.execution_digest==="string"&&/^[0-9a-f]{64}$/.test(r.execution_digest)):r.execution_digest===null)&&(r.assessment_kind===null||["BASELINE_REQUIRED","MONITORING_PLAN_REQUIRED","SPECIALIST_REVIEW_REQUIRED"].includes(r.assessment_kind)))
 }
-type Queue<T> = { items: T[]; has_more: boolean; simulated: boolean }
 type EquipmentSnapshot = DeviceHealthSnapshot
 
 type Stakeholder = { group:string; participants:string; responsibilities:string[]; platformUse:string; boundary:string }
@@ -167,8 +166,8 @@ export default function ForestWorkspace() {
   const [mode, setMode] = useState<Mode>("field")
   const [session, setSession] = useState<Session | null>(null)
   const [context, setContext] = useState<Context | null>(null)
-  const [dossiers, setDossiers] = useState<Queue<Dossier> | null>(null)
-  const [observations, setObservations] = useState<Queue<Observation> | null>(null)
+  const [dossiers, setDossiers] = useState<DossierQueueContract | null>(null)
+  const [observations, setObservations] = useState<WildfireReviewQueueContract | null>(null)
   const [candidateHistory,setCandidateHistory]=useState<CandidateHistory|null>(null)
   const [incidentLifecycle,setIncidentLifecycle]=useState<LifecycleSnapshot|null>(null)
   const [manualHistory,setManualHistory]=useState<ManualHistory|null>(null)
@@ -237,7 +236,7 @@ export default function ForestWorkspace() {
     if (s.mode === "equipment") return
     if(!advancedRoutesAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
     if(advancedRoutesAvailable){
-    const jobs = [call<Queue<Dossier>>(s, s.mode === "field" ? apiPaths.forest.dossiers(s.unit) : apiPaths.forest.dossierReview(s.unit))]
+    const jobs = [call<DossierQueueContract>(s, s.mode === "field" ? apiPaths.forest.dossiers(s.unit) : apiPaths.forest.dossierReview(s.unit))]
     const results = await Promise.allSettled(jobs)
     const dossierResult = results[0]
     if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
@@ -258,7 +257,7 @@ export default function ForestWorkspace() {
     } else if(s.mode==="field"){setErrors(e=>[...e,"Observation routes are not registered in this backend runtime."])}
     if (s.mode === "review") {
       try {
-        const queue = await call<Queue<Observation>>(s, apiPaths.forest.wildfireReviewQueue(s.unit))
+        const queue = await call<WildfireReviewQueueContract>(s, apiPaths.forest.wildfireReviewQueue(s.unit))
         if (queue.simulated !== true) throw new Error("Not simulated")
         setObservations(queue)
       } catch { setErrors(e => [...e, "Wildfire review workspace unavailable or not granted."]) }
