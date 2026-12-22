@@ -54,6 +54,47 @@ class TaskPageResponse(BaseModel):
     next_cursor: str | None
 
 
+class RecoveryEvidenceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    evidence_type: Literal["PHOTO", "DOCUMENT", "NOTE", "MEASUREMENT"]
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    storage_status: Literal["DB_STORED"]
+
+
+class RecoveryOutcomeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    state: str
+    manifest_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class RecoveryHandoverResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    from_party: str
+    to_party: str
+    quantity: float | None
+    unit: str | None
+    state: str
+    packet_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class RecoveryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    state: str
+    evidence: list[RecoveryEvidenceResponse]
+    outcome: RecoveryOutcomeResponse | None
+    handover: RecoveryHandoverResponse | None
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
 class TaskIn(BaseModel):
     journey_id:str
     network_id:str|None=None
@@ -108,8 +149,8 @@ def list_tasks(response:Response,journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9
         return {"items":[dict(r) for r in rows[:limit]],
             "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
 
-@router.get("/tasks/{task_id}/recovery")
-def recover_task(task_id:str,principal:Principal=require_active_permission("work:read")):
+@router.get("/tasks/{task_id}/recovery",response_model=RecoveryResponse)
+def recover_task(task_id:str,response:Response,principal:Principal=require_active_permission("work:read")):
     if RUNTIME.managed:
         raise HTTPException(503,"Restricted recovery not qualified for managed runtime")
     with SessionLocal() as db:
@@ -151,9 +192,10 @@ def recover_task(task_id:str,principal:Principal=require_active_permission("work
                 raise HTTPException(409,"Historical handover requires reconciliation")
             proposal={"id":h.id,"task_id":task.id,"from_party":h.from_party,"to_party":h.to_party,
                 "quantity":h.quantity,"unit":h.unit,"state":h.state,"packet_digest":packet.packet_digest}
-        return JSONResponse({"task_id":task.id,"state":task.state,"evidence":items,
-            "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"task_id":task.id,"state":task.state,"evidence":items,
+            "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False}
 
 @router.get("/tasks/{task_id}",response_model=TaskContractResponse)
 def get_task(task_id:str,principal:Principal=require_active_permission("work:read")):
