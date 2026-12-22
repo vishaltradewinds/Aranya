@@ -2,6 +2,7 @@
 
 import {useEffect,useRef,useState} from "react"
 import styles from "../workspace.module.css"
+import {apiFetch} from "../../../lib/aranya-api"
 
 const ORG="synthetic-fi-org", TARGET="synthetic-fi-target"
 const ACTIONS={ "synthetic-fi-auth-login-enroll":"ENROLL", "synthetic-fi-auth-login-revoke":"REVOKE", "synthetic-fi-auth-login-reactivate":"REACTIVATE" } as const
@@ -60,12 +61,8 @@ export default function ForestIdentityAdministration(){
     const c=new AbortController();controller.current=c
     setStatus(null);setError("");setBusy(true);setInput("");setConfirmation("");setNotice("")
     try{
-      const u=new URL(API)
-      if(!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname)))||
-        u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Untrusted origin")
       const query=new URLSearchParams({organization:ORG,target:TARGET})
-      const response=await fetch(u.origin+"/fixture/forest/administration/"+selected+"/status?"+query,{
-        headers:{Authorization:"Bearer "+credential},cache:"no-store",redirect:"error",credentials:"omit",signal:c.signal})
+      const response=await apiFetch("/fixture/forest/administration/"+selected+"/status?"+query,{token:credential,signal:c.signal})
       if(!response.ok)throw new Error("Unavailable")
       const data=validate(await response.json(),selected)
       if(seq.current!==n)return
@@ -93,12 +90,8 @@ export default function ForestIdentityAdministration(){
     actionPending.current=true
     setBusy(true);setConfirmation("");setNotice("");setError("")
     try{
-      const u=new URL(API)
-      if(!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname)))||
-        u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Untrusted origin")
       const query=new URLSearchParams({organization:ORG,target:TARGET,digest:current.request_digest})
-      const response=await fetch(u.origin+"/fixture/forest/administration/"+selected+"/"+(stage==="REQUEST"?"request":"approve")+"?"+query,{
-        method:"POST",headers:{Authorization:"Bearer "+credential},cache:"no-store",redirect:"error",credentials:"omit",signal:c.signal})
+      const response=await apiFetch("/fixture/forest/administration/"+selected+"/"+(stage==="REQUEST"?"request":"approve")+"?"+query,{token:credential,method:"POST",signal:c.signal})
       if(response.status!==201)throw new Error("Recording denied")
       const receipt=await response.json()
       if(!receipt||receipt.request_id!==selected||receipt.request_digest!==current.request_digest||receipt.stage!==stage||
