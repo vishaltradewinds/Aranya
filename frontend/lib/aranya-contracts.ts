@@ -153,7 +153,7 @@ export type IncomingHandoverContract = {
 export type AdvisoryContract = {
   advisory_only: true
   ai: { reply?: string; available?: boolean }
-  journey: { key: string; next_action: string; questions: string[] }
+  journey: { key: string; state: string; next_action: string; questions: string[] }
 }
 export type CommercialIdentitySessionContract = {
   user_id: string
@@ -166,9 +166,10 @@ export type CommercialIdentitySessionContract = {
 }
 
 /** Request payloads mirrored from backend Pydantic input models. */
+export type IntentContextContract = { selected_intent?: "have" | "need" | "can" | "connect" | null; language?: "auto" | "hi" | "en" | "hi-IN" | "en-IN" }
 export type JourneyStartRequest = {
   message: string
-  context: Record<string, unknown>
+  context: IntentContextContract
 }
 export type TaskCreateRequest = {
   journey_id: string
