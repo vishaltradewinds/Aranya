@@ -145,14 +145,40 @@ export type HandoverProposalContract = {
   to_party: string
   quantity: number | null
   unit: string | null
+  evidence_id: string | null
   state: string
-  packet_digest: string
+  packet_digest: string | null
+}
+export type HandoverAcceptanceContract = { id: string; state: "ACCEPTED"; accepted_by: string; accepted_at: string }
+export type HandoverAcceptanceContract = { id: string; state: "ACCEPTED"; accepted_by: string; accepted_at: string }
+export type HandoverEvidenceManifestItemContract = { id: string; type: string; sha256: string; bytes: number }
+export type HandoverEvidenceManifestContract = {
+  version: 2
+  task_id: string
+  organization_id: string
+  owner_id: string
+  items: HandoverEvidenceManifestItemContract[]
+  required_types: string[]
+}
+export type HandoverPacketBodyContract = {
+  version: 1
+  handover_id: string
+  task_id: string
+  journey_id: string
+  organization_id: string
+  sender_id: string
+  recipient_id: string
+  quantity: number | null
+  unit: string | null
+  notes: string | null
+  evidence: HandoverEvidenceManifestContract
 }
 export type HandoverPacketContract = {
   state: string
   packet_digest: string
-  packet: {
-    version: number
+  packet: HandoverPacketBodyContract
+  /* packet: {
+    version: 1
     handover_id: string
     task_id: string
     journey_id: string
@@ -170,7 +196,7 @@ export type HandoverPacketContract = {
       items: ReviewItemContract[]
       required_types: string[]
     }
-  }
+  } */
 }
 export type HandoverReceiptContract = {
   kind: string
@@ -191,6 +217,7 @@ export type IncomingHandoverContract = {
   state: string
   sender_id: string
 }
+export type IncomingHandoverPageContract = DiscoveryPage<IncomingHandoverContract>
 export type AdvisoryContract = {
   advisory_only: true
   ai: { reply?: string; available?: boolean }
