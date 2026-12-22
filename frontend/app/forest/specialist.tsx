@@ -1,6 +1,7 @@
 "use client"
 import {useState} from "react"
 import styles from "./workspace.module.css"
+import type {SpecialistTriageContract,SpatialAssessmentContract,AdvisoryTaskHistoryContract,AdvisoryTaskEventContract,SpecialistReviewCodeContract} from "../../lib/aranya-contracts"
 
 const labels = {
   INDEPENDENT_OBSERVATION_REVIEW: "Independent observation review required",
@@ -11,17 +12,24 @@ const labels = {
   SCIENTIFIC_METHOD_NOT_APPROVED: "Scientific method not approved",
 } as const
 type Code = keyof typeof labels
-type Guidance = {mandatory_review_codes:Code[];deterministic_first:Code;source_manifest_sha256:string}
+type Guidance = Pick<SpecialistTriageContract,"mandatory_review_codes"|"deterministic_first"|"source_manifest_sha256">
 type Item = {id:string;label:string}
-type TaskEvent={event_no:number;state:string;attempt:number;recorded_at:string;report_sha256:string|null}
-type TaskHistory={state:string;events:TaskEvent[]}
+type TaskEvent=Pick<AdvisoryTaskEventContract,"event_no"|"state"|"attempt"|"recorded_at"|"report_sha256">
+type TaskHistory={state:AdvisoryTaskHistoryContract["state"];events:TaskEvent[]}
 const taskStates=['QUEUED','RUNNING','RETRY_READY','ESCALATED','COMPLETED']
 function validateHistory(value:unknown,unit:string,set:string,run:string):TaskHistory {
   if(!value||typeof value!=="object")throw new Error('Missing task history')
-  const h=value as Record<string,any>
+  const h=value as AdvisoryTaskHistoryContract
   if(h.contract!=='ARANYA-ADVISORY-TASK-HISTORY/1'||h.unit_id!==unit||h.set_id!==set||h.run!==run||h.simulated!==true||h.operational_incident!==false||h.physical_activation_authorized!==false||!Array.isArray(h.events)||h.events.length>7)throw new Error('Unexpected task history')
-  const events:TaskEvent[]=h.events.map((e:any,i:number)=>{
-    if(!e||e.event_no!==i+1||!taskStates.includes(e.state)||!Number.isInteger(e.attempt)||e.attempt<0||e.attempt>3||typeof e.recorded_at!=='string'||e.recorded_at.length>40||(e.state==='COMPLETED'?!/^[0-9a-f]{64}$/.test(e.report_sha256??''):e.report_sha256!==null))throw new Error('Invalid event')
+  const events:TaskEvent[]=h.events.map((e:AdvisoryTaskEventContract,i:number)=>{
+    const complete=e.state==="COMPLETED"
+    const running=e.state==="RUNNING"
+    if(!e||e.event_no!==i+1||!taskStates.includes(e.state)||!Number.isInteger(e.attempt)||e.attempt<0||e.attempt>3||
+      typeof e.recorded_at!=='string'||e.recorded_at.length>40||
+      (e.lease_until!==null&&(typeof e.lease_until!=="string"||e.lease_until.length>40))||
+      (complete?(!e.algorithm||!/^[0-9a-f]{64}$/.test(e.source_sha256??"")||!/^[0-9a-f]{64}$/.test(e.report_sha256??"")):
+        (e.algorithm!==null||e.source_sha256!==null||e.report_sha256!==null))||
+      (running?typeof e.lease_until!=="string":e.lease_until!==null))throw new Error('Invalid event')
     return {event_no:e.event_no,state:e.state,attempt:e.attempt,recorded_at:e.recorded_at,report_sha256:e.report_sha256}
   })
   if(h.state!==(events.length?events[events.length-1].state:'NO_RECORDED_TASK'))throw new Error('Invalid task state')
@@ -30,7 +38,7 @@ function validateHistory(value:unknown,unit:string,set:string,run:string):TaskHi
 
 function validate(value:unknown, set:string, run:string):Guidance {
   if (!value || typeof value!=="object") throw new Error("Missing assessment")
-  const a=value as Record<string,any>, g=a.specialist_triage
+  const a=value as SpatialAssessmentContract, g=a.specialist_triage
   if(a.set_id!==set || a.run!==run || a.simulated!==true || a.physical_activation_authorized!==false ||
       a.operational_incident!==false || !g || g.contract!=="ARANYA-SPECIALIST-TRIAGE/1" ||
       g.simulated!==true || g.human_authority_required!==true || g.danger_score!==null ||
