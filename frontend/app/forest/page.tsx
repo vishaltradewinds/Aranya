@@ -13,13 +13,12 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,ReviewedCandidateContract,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
 type Dossier = DossierReceiptContract
 type Observation = ForestObservationQueueItem
-type ReviewedCandidate = ReviewedCandidateContract
 type CandidateHistory = ReviewedCandidatePage
 type ManualObservation = ObservationHistoryItem
 type ManualHistory = ObservationHistoryContract
@@ -237,7 +236,7 @@ export default function ForestWorkspace() {
     }
     if (s.mode === "equipment") return
     if(!advancedRoutesAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
-    if(advancedAvailable){
+    if(advancedRoutesAvailable){
     const jobs = [call<Queue<Dossier>>(s, s.mode === "field" ? apiPaths.forest.dossiers(s.unit) : apiPaths.forest.dossierReview(s.unit))]
     const results = await Promise.allSettled(jobs)
     const dossierResult = results[0]
