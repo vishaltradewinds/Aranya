@@ -1,0 +1,91 @@
+"""Backend-authored capability discovery; informational only, never an authorization grant."""
+from __future__ import annotations
+
+
+def capability_document(app, runtime) -> dict:
+    paths = {
+        getattr(route, "path", "")
+        for route in app.routes
+        if isinstance(getattr(route, "path", None), str)
+    }
+
+    def exact(path: str) -> bool:
+        return path in paths
+
+    def suffix(value: str) -> bool:
+        return any(path.endswith(value) for path in paths)
+
+    def feature(available: bool, reason: str, mode: str = "unavailable") -> dict:
+        return {"available": available, "mode": mode if available else "unavailable", "reason": reason}
+
+    forest_context = runtime.forest_enabled and suffix("/context")
+    forest_observations = runtime.forest_enabled and suffix("/observations")
+    advanced = (
+        runtime.forest_enabled
+        and runtime.environment in {"development", "test"}
+        and runtime.simulation
+        and suffix("/incident-lifecycle")
+    )
+    economy = runtime.economy_enabled and exact("/api/v1/ai/session")
+    simulated = runtime.simulation
+    return {
+        "contract": "ARANYA-CAPABILITIES/1",
+        "api_version": "0.6.0",
+        "runtime": {
+            "environment": runtime.environment,
+            "application_domain": runtime.application_domain,
+            "simulation": simulated,
+            "release_state": "HOLD",
+        },
+        "domains": {
+            "forest": bool(runtime.forest_enabled),
+            "economy": bool(runtime.economy_enabled),
+        },
+        "features": {
+            "forest_context": feature(
+                forest_context,
+                "Forest context routes are registered." if forest_context else
+                "Forest domain routes are not registered in this runtime.",
+                "simulation" if simulated else "managed",
+            ),
+            "forest_observations": feature(
+                forest_observations,
+                "Observation routes are registered; each request still requires backend identity and context authorization." if forest_observations else
+                "Forest observation routes are not registered in this runtime.",
+                "simulation" if simulated else "managed",
+            ),
+            "forest_advanced_workspaces": feature(
+                advanced,
+                "Advanced forest routes are registered only for development/test simulation; outputs are synthetic and non-operational." if advanced else
+                "Advanced forest workspaces are unavailable outside the registered development/test simulation profile.",
+                "simulation",
+            ),
+            "economy_workflows": feature(
+                economy,
+                "Economy workflow routes are registered; each request still requires backend identity, permission and organization-scope authorization." if economy else
+                "Economy workflow routes are not registered in this runtime.",
+                "simulation" if simulated else "managed",
+            ),
+            "forest_identity_administration": feature(
+                False,
+                "The forest identity administration API is an isolated fixture and is not mounted in the normal application.",
+            ),
+            "economy_identity_administration": feature(
+                False,
+                "A production-grade economy identity lifecycle API is not registered in the normal application.",
+            ),
+            "credential_challenge_exchange": feature(
+                False,
+                "Credential challenge and exchange endpoints are not registered in the normal application.",
+            ),
+            "reviewer_grant_administration": feature(
+                False,
+                "Reviewer-grant administration is an isolated lab router and is not registered in the normal application.",
+            ),
+        },
+        "authorization_notice": (
+            "Capabilities describe route registration only. They are not user permissions, identity proof, "
+            "tenant or jurisdiction grants, statutory delegation, physical activation, or approval authority. "
+            "Every request must pass backend authorization; writes must revalidate authority in the transaction."
+        ),
+    }
