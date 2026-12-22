@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Response, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, and_, or_
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from .auth import Principal, Role, FOREST_ROLES, allowed
 from .commercial_receipt_read import handover_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_handover
@@ -17,6 +17,81 @@ from .commercial_task_evidence import build_manifest, canonical_digest, evidence
 from .commercial_handover_packet import make_packet, validated_packet
 
 router=APIRouter(prefix="/api/v1/transactions",tags=["transactions"])
+class HandoverProposalResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    from_party: str
+    to_party: str
+    quantity: float | None
+    unit: str | None
+    evidence_id: str | None
+    state: str
+    packet_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class IncomingHandoverItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    handover_id: str
+    task_id: str
+    state: str
+    sender_id: str
+
+
+class IncomingHandoverPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[IncomingHandoverItemResponse]
+    next_cursor: str | None
+
+
+class HandoverEvidenceManifestItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    type: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bytes: int
+
+
+class HandoverEvidenceManifestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[2]
+    task_id: str
+    organization_id: str
+    owner_id: str
+    items: list[HandoverEvidenceManifestItemResponse]
+    required_types: list[str]
+
+
+class HandoverPacketBodyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[1]
+    handover_id: str
+    task_id: str
+    journey_id: str
+    organization_id: str
+    sender_id: str
+    recipient_id: str
+    quantity: float | None
+    unit: str | None
+    notes: str | None
+    evidence: HandoverEvidenceManifestResponse
+
+
+class HandoverPacketResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: str
+    packet_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    packet: HandoverPacketBodyResponse
+
+
+class HandoverAcceptanceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    state: Literal["ACCEPTED"]
+    accepted_by: str
+    accepted_at: datetime
+
+
 class HandoverIn(BaseModel):
     to_party:str=Field(min_length=1,max_length=100)
     quantity:float|None=Field(default=None,gt=0,allow_inf_nan=False)
@@ -35,7 +110,7 @@ class SettlementIn(BaseModel):
     basis:str=Field(min_length=3,max_length=500)
     outcome_id:str|None=None
 
-@router.post("/tasks/{task_id}/handover",status_code=201)
+@router.post("/tasks/{task_id}/handover",status_code=201,response_model=HandoverProposalResponse)
 def create_handover(task_id:str,p:HandoverIn,principal:Principal=require_active_permission("transaction:handover")):
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal,write=True)
@@ -64,8 +139,8 @@ def create_handover(task_id:str,p:HandoverIn,principal:Principal=require_active_
         t.state="HANDOVER_PENDING";t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(h)
         return {"id":h.id,"task_id":h.task_id,"from_party":h.from_party,"to_party":h.to_party,"quantity":h.quantity,"unit":h.unit,"evidence_id":h.evidence_id,"state":h.state,"packet_digest":canonical_digest(packet) if packet else None}
 
-@router.get("/handovers")
-def list_incoming_handovers(limit:int=Query(25,ge=1,le=50),
+@router.get("/handovers",response_model=IncomingHandoverPageResponse)
+def list_incoming_handovers(response:Response,limit:int=Query(25,ge=1,le=50),
         after:str|None=Query(None,pattern=r"^ARH-[A-F0-9]{12}$"),
         principal:Principal=require_active_permission("transaction:accept")):
     if RUNTIME.managed:
@@ -90,11 +165,12 @@ def list_incoming_handovers(limit:int=Query(25,ge=1,le=50),
                      a.recipient_id==principal.user_id,a.packet_digest==p.packet_digest)))
         if after is not None:q=q.where(h.id>after)
         rows=db.execute(q.order_by(h.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(row) for row in rows[:limit]],
-            "next_cursor":rows[limit-1]["handover_id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(row) for row in rows[:limit]],
+            "next_cursor":rows[limit-1]["handover_id"] if len(rows)>limit else None}
 
-@router.get("/handovers/{handover_id}/packet")
+@router.get("/handovers/{handover_id}/packet",response_model=HandoverPacketResponse)
 def inspect_handover_packet(handover_id:str,principal:Principal=require_active_permission("transaction:accept")):
     with SessionLocal() as db:
         h,t=recipient_handover(db,handover_id,principal)
@@ -115,7 +191,7 @@ def read_handover_evidence(handover_id:str,evidence_id:str,principal:Principal=r
             "Content-Disposition":'attachment; filename="handover-evidence.bin"',
             "X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
 
-@router.post("/handovers/{handover_id}/accept")
+@router.post("/handovers/{handover_id}/accept",response_model=HandoverAcceptanceResponse)
 def accept_handover(handover_id:str,p:AcceptIn,principal:Principal=require_active_permission("transaction:accept")):
     if RUNTIME.commercial_handover_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # The restricted routine checks exact binding, both current actors,
