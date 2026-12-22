@@ -208,7 +208,7 @@ export default function ForestWorkspace() {
     if(s.mode==="lifecycle"){ 
       if(!advancedRoutesAvailable){setErrors(["Incident lifecycle is not registered in this backend runtime."]);return}
       try{
-        const data=await call<LifecycleSnapshot>(s,wildPath(s)+"/incident-lifecycle")
+        const data=await call<LifecycleSnapshot>(s,apiPaths.forest.wildfireIncidentLifecycle(s.unit))
         if(!validLifecycle(data,s.unit))throw new Error("Unexpected lifecycle scope")
         setIncidentLifecycle(data)
       }catch{setErrors(e=>[...e,"Incident lifecycle unavailable or not granted."])}
@@ -216,22 +216,22 @@ export default function ForestWorkspace() {
     }
     if(advancedRoutesAvailable){
     try {
-      const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
+      const data = await call<EquipmentSnapshot>(s, apiPaths.forest.deviceHealth(s.unit))
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
       setEquipment(data)
     } catch { setErrors(e => [...e, "Equipment reception status unavailable or not granted."]) }
     try {
-      const data = await call<EquipmentWorkspace>(s, forestPath(s) + "/equipment-workspace")
+      const data = await call<EquipmentWorkspace>(s, apiPaths.forest.equipmentWorkspace(s.unit))
       if (data.simulated !== true || data.physical_activation_authorized !== false) throw new Error("Unexpected workspace mode")
       setWorkspace(data)
     } catch { setErrors(e => [...e, "Scoped equipment workspace unavailable or not granted."]) }
     try {
-      const data = await call<SpatialSnapshot>(s, forestPath(s) + "/spatial-workspace")
+      const data = await call<SpatialSnapshot>(s, apiPaths.forest.spatialWorkspace(s.unit))
       if (!validSpatial(data,s.unit)) throw new Error("Unexpected spatial scope")
       setSpatial(data)
     } catch { setErrors(e => [...e, "Spatial workspace unavailable or not granted."]) }
     try {
-      const data=await call<GatewayWorkspace>(s,forestPath(s)+"/gateway-workspace")
+      const data=await call<GatewayWorkspace>(s,apiPaths.forest.gatewayWorkspace(s.unit))
       if(!validGateway(data,s.unit))throw new Error("Unexpected gateway scope")
       setGateways(data)
     }catch{setErrors(e=>[...e,"Gateway workspace unavailable or not granted."])}
@@ -239,7 +239,7 @@ export default function ForestWorkspace() {
     if (s.mode === "equipment") return
     if(!advancedRoutesAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
     if(advancedAvailable){
-    const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
+    const jobs = [call<Queue<Dossier>>(s, s.mode === "field" ? apiPaths.forest.dossiers(s.unit) : apiPaths.forest.dossierReview(s.unit))]
     const results = await Promise.allSettled(jobs)
     const dossierResult = results[0]
     if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
@@ -247,7 +247,7 @@ export default function ForestWorkspace() {
     }
     if (s.mode === "field") {
       try {
-        const h=await call<ManualHistory>(s,wildPath(s)+"/observations")
+        const h=await call<ManualHistory>(s,apiPaths.forest.wildfireObservations(s.unit))
         if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||typeof h.draft_scope_sha256!=="string"||! /^[0-9a-f]{64}$/.test(h.draft_scope_sha256)||
           typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
           !h.items.every(r=>typeof r.id==="string"&&typeof r.client_event_id==="string"&&
@@ -260,12 +260,12 @@ export default function ForestWorkspace() {
     }
     if (s.mode === "review") {
       try {
-        const queue = await call<Queue<Observation>>(s, wildPath(s) + "/review-queue")
+        const queue = await call<Queue<Observation>>(s, apiPaths.forest.wildfireReviewQueue(s.unit))
         if (queue.simulated !== true) throw new Error("Not simulated")
         setObservations(queue)
       } catch { setErrors(e => [...e, "Wildfire review workspace unavailable or not granted."]) }
       try{
-        const h=await call<CandidateHistory>(s,wildPath(s)+"/reviewed-candidates")
+        const h=await call<CandidateHistory>(s,apiPaths.forest.wildfireReviewedCandidates(s.unit))
         if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||h.response_authorized!==false||
           typeof h.has_more!=="boolean"||!Array.isArray(h.items)||h.items.length>100||
           !h.items.every(r=>typeof r.observation_id==="string"&&["SMOKE","FLAME","HEAT"].includes(r.kind)&&
@@ -291,7 +291,7 @@ export default function ForestWorkspace() {
     setBusy(true); setNotice(""); setErrors([])
     try {
       const receipt = await call<{simulated?: boolean; physical_activation_authorized?: boolean; operational_incident?: boolean}>(session, path, body)
-      const wildfire = path.startsWith(wildPath(session) + "/observations/")
+      const wildfire = path.startsWith(apiPaths.forest.wildfireUnit(session.unit)+"/observations/")
       if (!receipt || receipt.simulated !== true || (wildfire ? receipt.operational_incident !== false : receipt.physical_activation_authorized !== false)) throw new Error("Unexpected mutation receipt; refresh and verify the recorded state")
       setReason("")
       await refresh(session)
@@ -306,8 +306,7 @@ export default function ForestWorkspace() {
     if(nextActionForStage[row.stage]!==action||!actionPaths[action]||!incidentLifecycle.items.some(r=>r===row))return
     setBusy(true);setNotice("");setErrors([])
     try{
-      const segment=action==="OPEN_INCIDENT"?"/observations/":"/incidents/"
-      const receipt=await call<Record<string,unknown>>(session,wildPath(session)+segment+encodeURIComponent(row.observation_id)+"/"+actionPaths[action],body)
+      const receipt=await call<Record<string,unknown>>(session,apiPaths.forest.wildfireLifecycleAction(session.unit,row.observation_id,actionPaths[action]),body)
       if(!receipt||receipt.observation_id!==row.observation_id||receipt.unit_id!==session.unit||
         receipt.source_digest!==row.source_digest||receipt.status!==actionStatuses[action]||
         receipt.simulated!==true||receipt.operational_incident!==false||receipt.response_authorized!==false||
@@ -329,7 +328,7 @@ export default function ForestWorkspace() {
   }
   function clearManual(){setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")}
   async function sendManual(s:Session,draft:PendingObservation){
-    const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(s,wildPath(s)+"/observations",draft)
+    const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(s,apiPaths.forest.wildfireObservations(s.unit),draft)
     if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
       receipt.client_event_id!==draft.client_event_id||receipt.kind!==draft.kind||
       Date.parse(receipt.observed_at)!==Date.parse(draft.observed_at)||typeof receipt.id!=="string"||!receipt.id||
@@ -378,11 +377,11 @@ export default function ForestWorkspace() {
       if(restore){
         if(!backupFile||backupFile.size>MAX_BACKUP_BYTES)throw new Error("Choose a bounded encrypted backup file")
         // A fresh server response is mandatory before any draft is restored.
-        const h=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        const h=await call<ManualHistory>(session,apiPaths.forest.wildfireObservations(session.unit))
         if(draftScope(h,session)!==draftScope(manualHistory,session))throw new Error("Draft scope changed")
         const rows=await decryptDrafts(draftScope(h,session),await backupFile.text(),backupPass)
         // Recheck after potentially slow key derivation/decryption, before exposing drafts.
-        const current=await call<ManualHistory>(session,wildPath(session)+"/observations")
+        const current=await call<ManualHistory>(session,apiPaths.forest.wildfireObservations(session.unit))
         if(draftScope(current,session)!==draftScope(h,session))throw new Error("Draft scope changed")
         setPendingManual(mergeDrafts(pendingManual,rows))
         setNotice("Encrypted drafts restored in this session. Review and retry individually; no automatic submission.")
@@ -410,7 +409,7 @@ export default function ForestWorkspace() {
     setBusy(true);setErrors([])
     try{
       const area=session.mode==="review"?"dossier-review":"dossiers"
-      const packet=await call<DesignExport>(session,forestPath(session)+"/"+area+"/"+encodeURIComponent(d.id)+"/engineering-export")
+      const packet=await call<DesignExport>(session,apiPaths.forest.dossierExport(session.unit,area,d.id))
       if(packet.contract!=="ARANYA-ASU-DESIGN/1"||packet.dossier_id!==d.id||packet.dossier_sha256!==d.digest||packet.unit_id!==session.unit||packet.simulated!==true||packet.physical_activation_authorized!==false||packet.procurement_authorized_inr!==0)throw new Error("Unexpected export scope")
       const name="aranya-design-"+d.id.replace(/[^a-zA-Z0-9-]/g,"")
       if(format==="json")downloadExport(name+".json",JSON.stringify(packet,null,2),"application/json")
@@ -521,26 +520,26 @@ export default function ForestWorkspace() {
         </> : <p>Equipment status unavailable. No health assumption.</p>}
       </section>}
       {advancedAvailable&&<div id="spatial-workspace"><SpatialPanel data={spatial}/></div>}
-      {advancedAvailable&&session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment/task-history?run=${encodeURIComponent(run)}`)} request={(set,run)=>call(session,forestPath(session)+`/asu-sets/${encodeURIComponent(set)}/spatial-assessment?run=${encodeURIComponent(run)}`)}/>}
+      {advancedAvailable&&session.mode === "review" && spatial && <SpecialistPanel key={`specialist-${workspaceVersion}`} unit={session.unit} items={spatial.items} busy={busy} historyRequest={(set,run)=>call(session,apiPaths.forest.asuSpatialTaskHistory(session.unit,set)+"?run="+encodeURIComponent(run))} request={(set,run)=>call(session,apiPaths.forest.asuSpatialAssessment(session.unit,set)+"?run="+encodeURIComponent(run))}/>}
       {advancedAvailable&&<div id="equipment-registry"><EquipmentPanel key={`equipment-${workspaceVersion}`} workspace={workspace} base={forestPath(session)} request={(path, body)=>call(session,path,body)} busy={busy} action={action}/></div>}
       {advancedAvailable&&<div id="gateway-workspace"><GatewayPanel key={`gateway-${workspaceVersion}`} data={gateways} base={forestPath(session)} busy={busy} action={action}/></div>}
-      {advancedAvailable&&session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design",body)} save={body=>action(forestPath(session)+"/dossiers",body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
-      {advancedAvailable&&session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/preparedness",body)} busy={busy}/>}
-      {advancedAvailable&&session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,forestPath(session)+"/site-design/ecology",body)} busy={busy}/>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <PlanningPanel key={`planning-${workspaceVersion}`} unit={session.unit} request={body=>call(session,apiPaths.forest.siteDesign(session.unit),body)} save={body=>action(apiPaths.forest.dossiers(session.unit),body,"Engineering draft saved; no procurement approval")} busy={busy}/>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <PreparednessPanel key={`preparedness-${workspaceVersion}`} unit={session.unit} request={body=>call(session,apiPaths.forest.siteDesignPreparedness(session.unit),body)} busy={busy}/>}
+      {advancedAvailable&&session.mode === "field" && dossiers && <EcologyPanel key={`ecology-${workspaceVersion}`} unit={session.unit} request={body=>call(session,apiPaths.forest.siteDesignEcology(session.unit),body)} busy={busy}/>}
       {session.mode !== "equipment" && <div id="dossier-workspace" className={styles.grid}>
       {advancedAvailable&&<section className={styles.panel}>
         <h2>{session.mode === "field" ? "Deployment dossiers" : "Deployment review queue"}</h2>
-        {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(forestPath(session)+"/dossiers",{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
+        {session.mode === "field" && dossiers && <form onSubmit={e => { e.preventDefault(); void action(apiPaths.forest.dossiers(session.unit),{request_key:key,virtual_site:site,purpose,virtual_sets:Number(sets)},"Virtual dossier saved") }}>
           <label>Unique request reference<input id="dossier-request" required maxLength={80} value={key} onChange={e=>setKey(e.target.value)} disabled={busy}/></label>
           <label>Virtual site<input id="dossier-site" required pattern={"VIRTUAL-[A-Za-z0-9_\\-]+"} maxLength={100} value={site} onChange={e=>setSite(e.target.value)} disabled={busy}/></label>
           <label>Purpose<textarea id="dossier-purpose" required maxLength={500} value={purpose} onChange={e=>setPurpose(e.target.value)} disabled={busy}/></label>
           <label>Virtual set count<input id="dossier-count" required type="number" min={0} max={100} step={1} value={sets} onChange={e=>setSets(e.target.value)} disabled={busy}/></label>
           <button disabled={busy}>Create virtual dossier</button>
         </form>}
-        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(forestPath(session)+`/dossiers/${encodeURIComponent(d.id)}/request-review`,{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(forestPath(session)+`/dossier-review/${encodeURIComponent(d.id)}`,{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
+        {dossiers ? <><p>{dossiers.items.length}{dossiers.has_more ? "+" : ""} records shown</p>{dossiers.items.map(d => <article className={styles.record} key={d.id} data-dossier-id={d.id}><strong>{dossierDetails(d.payload)}</strong>{qualificationSummary(d.payload)&&<p data-oem-summary="true">{qualificationSummary(d.payload)}</p>}{diagnosticsSummary(d.payload)&&<p data-oem-diagnostics="true">{diagnosticsSummary(d.payload)}</p>}{lifecycleSummary(d.payload)&&<p data-lifecycle-summary="true">{lifecycleSummary(d.payload)}</p>}{commissioningSummary(d.payload)&&<p data-commissioning-summary="true">{commissioningSummary(d.payload)}</p>}<p>Digest: <code>{d.digest.slice(0,12)}…</code></p>{hasEngineering(d.payload)&&<div className={styles.actions}><button disabled={busy} onClick={()=>void exportDesign(d,"json")}>Export verified design JSON</button><button disabled={busy} onClick={()=>void exportDesign(d,"csv")}>Export indicative BOQ CSV</button>{lifecycleSummary(d.payload)&&<button disabled={busy} onClick={()=>void exportDesign(d,"lifecycle")}>Export lifecycle planning CSV</button>}</div>}{session.mode === "field" ? (d.review_requested === true ? <p data-review-state="requested">Review requested — dossier remains draft.</p> : d.review_requested === false ? <button disabled={busy} onClick={()=>void action(apiPaths.forest.dossierRequestReview(session.unit,d.id),{digest:d.digest},"Review requested; dossier remains draft")}>Request review</button> : <p data-review-state="unknown">Review status unavailable; refresh before acting.</p>) : <div className={styles.actions}>{(["READY_FOR_SYNTHETIC_ASSESSMENT","RETURN_FOR_CORRECTION"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.dossierReviewDecision(session.unit,d.id),{digest:d.digest,decision,reason},"Synthetic review recorded")}>{decision === "READY_FOR_SYNTHETIC_ASSESSMENT" ? "Ready for assessment" : "Return for correction"}</button>)}</div>}</article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}
       </section>}
       <section className={styles.panel} id="wildfire-workspace"><h2>{session.mode === "review" ? "Wildfire observation review" : "Virtual field-set integration"}</h2>
-        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(wildPath(session)+`/observations/${encodeURIComponent(o.id)}/review`,{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
+        {session.mode === "review" ? <><label>Reason for next review decision<textarea required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label><p>Decisions apply only to injected synthetic signals.</p>{observations ? <><p>{observations.items.length}{observations.has_more ? "+" : ""} pending records shown</p>{observations.items.map(o=><article className={styles.record} key={o.id}><strong>{o.kind} — simulated</strong><p>{o.note}</p><p>{o.observed_at}</p><div className={styles.actions}>{(["SIMULATED_FIRE_SUPPORTED","DISMISSED"] as const).map(decision=><button key={decision} disabled={busy || !reason.trim()} onClick={()=>void action(apiPaths.forest.wildfireObservationReview(session.unit,o.id),{source_digest:o.payload_sha256,decision,reason},"Observation review recorded; no operational incident")}>{decision === "DISMISSED" ? "Dismiss" : "Support synthetic signal"}</button>)}</div></article>)}</> : <p>Queue unavailable. No zero-count assumption.</p>}</> : <><h3>Manual synthetic observation</h3>
           <p>Training and software qualification only. Do not submit live incidents or sensitive locations.</p>
           {manualHistory ? <>
             <form data-manual-observation-form="true" onSubmit={e=>{e.preventDefault();void submitManual()}}>
