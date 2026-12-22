@@ -97,6 +97,10 @@ def _builder_paths(source: str) -> dict[str, set[str]]:
     return paths
 
 
+def _normalize_path(path: str) -> str:
+    return re.sub(r"\\{[^{}]+\\}", "{}", path)
+
+
 def _openapi_paths() -> set[str]:
     # Pin a harmless isolated runtime profile before importing application
     # modules. No lifespan is entered and no endpoint is invoked.
@@ -118,7 +122,7 @@ def _openapi_paths() -> set[str]:
     document = main.app.openapi()
     if document.get("info", {}).get("title") != "ARANYA API":
         raise RuntimeError("Unexpected OpenAPI application identity")
-    return set(document.get("paths", {}))
+    return {_normalize_path(path) for path in document.get("paths", {})}
 
 
 def main() -> int:
@@ -133,9 +137,9 @@ def main() -> int:
     for builder, patterns in sorted(builders.items()):
         for pattern in patterns:
             checked += 1
-            if pattern in INTENTIONALLY_UNMOUNTED:
+            if _normalize_path(pattern) in {_normalize_path(path) for path in INTENTIONALLY_UNMOUNTED}:
                 continue
-            if pattern not in backend_paths:
+            if _normalize_path(pattern) not in backend_paths:
                 missing.append(f"{builder}: {pattern}")
 
     if missing:
