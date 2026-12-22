@@ -188,6 +188,7 @@ export default function ForestWorkspace() {
   const [gateways,setGateways]=useState<GatewayWorkspace|null>(null)
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [spatial, setSpatial] = useState<SpatialSnapshot | null>(null)
+  const [advancedAvailable,setAdvancedAvailable]=useState(false)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState("")
@@ -200,12 +201,12 @@ export default function ForestWorkspace() {
   const wildPath = (s: Session) => apiPaths.forest.wildfireUnit(s.unit)
 
   async function refresh(s: Session) {
-    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
-    let advancedAvailable=false
-    try{advancedAvailable=(await getCapabilities()).features.forest_advanced_workspaces.available}
+    setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([]);setAdvancedAvailable(false)
+    let advancedRoutesAvailable=false
+    try{advancedRoutesAvailable=(await getCapabilities()).features.forest_advanced_workspaces.available;setAdvancedAvailable(advancedRoutesAvailable)}
     catch{setErrors(["Backend capability discovery unavailable; no feature calls were attempted."]);return}
     if(s.mode==="lifecycle"){ 
-      if(!advancedAvailable){setErrors(["Incident lifecycle is not registered in this backend runtime."]);return}
+      if(!advancedRoutesAvailable){setErrors(["Incident lifecycle is not registered in this backend runtime."]);return}
       try{
         const data=await call<LifecycleSnapshot>(s,wildPath(s)+"/incident-lifecycle")
         if(!validLifecycle(data,s.unit))throw new Error("Unexpected lifecycle scope")
@@ -213,7 +214,7 @@ export default function ForestWorkspace() {
       }catch{setErrors(e=>[...e,"Incident lifecycle unavailable or not granted."])}
       return
     }
-    if(advancedAvailable){
+    if(advancedRoutesAvailable){
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -236,7 +237,7 @@ export default function ForestWorkspace() {
     }catch{setErrors(e=>[...e,"Gateway workspace unavailable or not granted."])}
     }
     if (s.mode === "equipment") return
-    if(!advancedAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
+    if(!advancedRoutesAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
     if(advancedAvailable){
     const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
     const results = await Promise.allSettled(jobs)
