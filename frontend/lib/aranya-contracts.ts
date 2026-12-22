@@ -223,6 +223,7 @@ export type ObservationSubmitReceipt = {
   client_event_id: string
   kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
   observed_at: string
+  received_at: string
   payload_sha256: string
   simulated: true
   status: "OBSERVATION_ONLY"
@@ -264,6 +265,23 @@ export type DossierReviewRequest = {
   digest: string
   decision: "READY_FOR_SYNTHETIC_ASSESSMENT" | "RETURN_FOR_CORRECTION"
   reason: string
+}
+
+export type ForestObservationQueueResponse = {
+  simulated: true
+  items: ForestObservationQueueItem[]
+  has_more: boolean
+}
+
+export type WildfireReviewReceiptContract = {
+  observation_id: string
+  reviewed_by: string
+  decision: "SIMULATED_FIRE_SUPPORTED" | "DISMISSED"
+  reason: string
+  source_digest: string
+  reviewed_at: string
+  simulated: true
+  operational_incident: false
 }
 
 export type ForestObservationQueueItem = {
