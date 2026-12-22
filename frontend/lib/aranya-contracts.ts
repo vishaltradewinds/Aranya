@@ -286,7 +286,7 @@ export type WildfireReviewReceiptContract = {
 
 export type ForestObservationQueueItem = {
   id: string
-  kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
+  kind: "SMOKE" | "FLAME" | "HEAT"
   observed_at: string
   note: string
   payload_sha256: string
