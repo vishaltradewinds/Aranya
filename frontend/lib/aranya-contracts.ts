@@ -218,7 +218,12 @@ export type ObservationHistoryContract = {
   simulated: true
   operational_incident: false
 }
-export type ObservationSubmitReceipt = ObservationHistoryItem & {
+export type ObservationSubmitReceipt = {
+  id: string
+  client_event_id: string
+  kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
+  observed_at: string
+  payload_sha256: string
   simulated: true
   status: "OBSERVATION_ONLY"
 }
