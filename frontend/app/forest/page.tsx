@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -328,7 +328,7 @@ export default function ForestWorkspace() {
   }
   function clearManual(){setEventRef("");setEventTime("");setEventNote("");setEventKind("SMOKE")}
   async function sendManual(s:Session,draft:PendingObservation){
-    const receipt=await call<{id:string;client_event_id:string;kind:string;observed_at:string;payload_sha256:string;simulated:boolean;status:string}>(s,apiPaths.forest.wildfireObservations(s.unit),draft)
+    const receipt=await call<ObservationSubmitReceipt>(s,apiPaths.forest.wildfireObservations(s.unit),draft)
     if(receipt.simulated!==true||receipt.status!=="OBSERVATION_ONLY"||
       receipt.client_event_id!==draft.client_event_id||receipt.kind!==draft.kind||
       Date.parse(receipt.observed_at)!==Date.parse(draft.observed_at)||typeof receipt.id!=="string"||!receipt.id||
