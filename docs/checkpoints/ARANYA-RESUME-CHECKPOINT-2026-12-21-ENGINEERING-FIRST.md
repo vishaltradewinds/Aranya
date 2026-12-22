@@ -415,3 +415,15 @@ Hard controls remain unchanged: continue only on this existing branch/PR; do not
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: ENGINEERING_OPEN — STAKEHOLDER DIRECTORY SOURCE-IMPLEMENTED — VISUAL_ACCEPTANCE_PENDING — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Stakeholder-to-RBAC and data-access matrix — 22 Dec 2026
+
+- Added an 18-group stakeholder authorization matrix to the Forest Operations Centre page. Each group now has target jurisdiction/data scope, proposed RBAC profile, identity proof, approval separation, information sensitivity and audit evidence.
+- Added cross-cutting rules for authoritative jurisdiction, documented delegation, verified human/workload identity, transaction-time authorization, incompatible actor separation, field-level information classification, tamper-evident audit and default-deny/revocation.
+- Permission labels are proposed design vocabulary, not proof of deployed roles or live grants. Reconcile with actual route dependencies, database roles/RLS and migration constraints before provisioning.
+- Preserved blockers: transaction-bound identity epoch/revocation, trusted DB tenant context, DB role/GRANT/RLS coverage, direct-writer/migration reconciliation, dossier/review immutability and fixture credential isolation.
+- Updated frontend, CSS, architecture and checkpoint only. No identities, grants, external integrations, DB permissions or production configuration changed. No tests, build, browser, API, DB probe, migration, runtime, Docker, workflow or deployment was run.
+- PR #3 remains open/draft/unmerged; production remains HOLD; visual acceptance pending.
+
+Status: ENGINEERING_OPEN — STAKEHOLDER_RBAC_MATRIX_SOURCE_IMPLEMENTED — ACCESS_CONTROL_GAPS_OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
