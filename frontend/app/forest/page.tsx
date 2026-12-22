@@ -13,7 +13,7 @@ import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
 import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
-import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot} from "../../lib/aranya-contracts"
+import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = ForestContextContract
@@ -25,8 +25,8 @@ type ManualHistory = ObservationHistoryContract
 type Session = { token: string; unit: string; mode: Mode }
 const lifecycleStages:Record<string,string>={REVIEWED_CANDIDATE:"Reviewed candidate",INCIDENT_OPENED:"Incident opened",RESPONSE_ASSIGNED:"Response assigned",EXECUTION_DECLARED:"Execution declared",EXECUTION_INCOMPLETE:"Execution incomplete — closure blocked",CLOSED:"Independently closed",RECOVERY_ASSESSMENT_DECLARED:"Recovery assessment declared"}
 const lifecycleActions:Record<string,string>={OPEN_INCIDENT:"Open synthetic incident",ASSIGN_RESPONSE:"Assign synthetic response",RECORD_EXECUTION:"Record synthetic execution",CLOSE_INCIDENT:"Independent closure",ASSESS_RECOVERY:"Specialist recovery assessment"}
-type LifecycleRow={observation_id:string;kind:string;observed_at:string;stage:string;next_action:string|null;source_digest:string;execution_digest:string|null;assessment_kind:string|null}
-type LifecycleSnapshot=Queue<LifecycleRow>&{unit_id:string;operational_incident:boolean;response_authorized:boolean;physical_activation_authorized:boolean;ecological_outcome_verified:boolean}
+type LifecycleRow=LifecycleRowContract
+type LifecycleSnapshot=LifecycleSnapshotContract
 
 const nextActionForStage:Record<string,string>={REVIEWED_CANDIDATE:"OPEN_INCIDENT",INCIDENT_OPENED:"ASSIGN_RESPONSE",RESPONSE_ASSIGNED:"RECORD_EXECUTION",EXECUTION_DECLARED:"CLOSE_INCIDENT",CLOSED:"ASSESS_RECOVERY"}
 const actionPaths:Record<string,string>={OPEN_INCIDENT:"open-synthetic-incident",ASSIGN_RESPONSE:"assign-synthetic-response",RECORD_EXECUTION:"record-synthetic-execution",CLOSE_INCIDENT:"close-synthetic-incident",ASSESS_RECOVERY:"assess-synthetic-recovery"}
