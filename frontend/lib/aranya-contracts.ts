@@ -164,3 +164,94 @@ export type CommercialIdentitySessionContract = {
   session_expires?: number
   mutation_scope?: { operation: "transition" | "review" | "handover"; object_id: string }
 }
+
+/** Request payloads mirrored from backend Pydantic input models. */
+export type JourneyStartRequest = {
+  message: string
+  context: Record<string, unknown>
+}
+export type TaskCreateRequest = {
+  journey_id: string
+  network_id?: string | null
+  task_type: string
+  title: string
+  quantity?: number | null
+  unit?: string | null
+  location?: string | null
+  due_at?: string | null
+  evidence_required: string[]
+}
+export type DocumentaryReviewRequest = { note: string; expected_digest: string }
+export type HandoverCreateRequest = {
+  to_party: string
+  quantity?: number | null
+  unit?: string | null
+  evidence_id?: string | null
+  evidence_ids?: string[] | null
+  notes?: string | null
+}
+export type HandoverAcceptRequest = { expected_digest?: string | null; notes?: string | null }
+
+export type ForestContextContract = { id: string; name: string; kind: string }
+export type ObservationSubmitRequest = {
+  client_event_id: string
+  kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
+  observed_at: string
+  note: string
+  simulated: true
+}
+export type ObservationHistoryItem = {
+  id: string
+  client_event_id: string
+  kind: "SMOKE" | "FLAME" | "HEAT" | "OTHER"
+  observed_at: string
+  received_at: string
+  note: string
+  payload_sha256: string
+}
+export type ObservationHistoryContract = {
+  unit_id: string
+  draft_scope_sha256: string
+  items: ObservationHistoryItem[]
+  has_more: boolean
+  simulated: true
+  operational_incident: false
+}
+export type ObservationSubmitReceipt = ObservationHistoryItem & {
+  simulated: true
+  status: "OBSERVATION_ONLY"
+}
+export type WildfireReviewRequest = {
+  decision: "SIMULATED_FIRE_SUPPORTED" | "DISMISSED"
+  reason: string
+  source_digest: string
+}
+export type ReviewedCandidateContract = {
+  observation_id: string
+  kind: "SMOKE" | "FLAME" | "HEAT"
+  observed_at: string
+  reviewed_at: string
+  source_digest: string
+  reason: string
+  status: "REVIEWED_SYNTHETIC_CANDIDATE"
+}
+export type ReviewedCandidatePage = {
+  unit_id: string
+  items: ReviewedCandidateContract[]
+  has_more: boolean
+  simulated: true
+  operational_incident: false
+  response_authorized: false
+}
+export type DossierReceiptContract = {
+  id: string
+  digest: string
+  payload: unknown
+  created_at?: string
+  review_requested_at?: string | null
+}
+export type DossierReviewRequest = {
+  digest: string
+  decision: "READY_FOR_SYNTHETIC_ASSESSMENT" | "RETURN_FOR_CORRECTION"
+  reason: string
+}
