@@ -12,7 +12,7 @@ import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
-import {apiJson} from "../../lib/aranya-api"
+import {apiJson,getCapabilities} from "../../lib/aranya-api"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
 type Context = { id: string; name: string; kind: string }
@@ -201,7 +201,11 @@ export default function ForestWorkspace() {
 
   async function refresh(s: Session) {
     setDossiers(null); setObservations(null); setManualHistory(null); setCandidateHistory(null); setIncidentLifecycle(null); setEquipment(null); setWorkspace(null); setGateways(null); setSpatial(null); setWorkspaceVersion(v=>v+1); setErrors([])
-    if(s.mode==="lifecycle"){
+    let advancedAvailable=false
+    try{advancedAvailable=(await getCapabilities()).features.forest_advanced_workspaces.available}
+    catch{setErrors(["Backend capability discovery unavailable; no feature calls were attempted."]);return}
+    if(s.mode==="lifecycle"){ 
+      if(!advancedAvailable){setErrors(["Incident lifecycle is not registered in this backend runtime."]);return}
       try{
         const data=await call<LifecycleSnapshot>(s,wildPath(s)+"/incident-lifecycle")
         if(!validLifecycle(data,s.unit))throw new Error("Unexpected lifecycle scope")
@@ -209,6 +213,7 @@ export default function ForestWorkspace() {
       }catch{setErrors(e=>[...e,"Incident lifecycle unavailable or not granted."])}
       return
     }
+    if(advancedAvailable){
     try {
       const data = await call<EquipmentSnapshot>(s, forestPath(s) + "/device-health")
       if (data.simulated !== true || data.physical_health_verified !== false) throw new Error("Unexpected status mode")
@@ -229,12 +234,16 @@ export default function ForestWorkspace() {
       if(!validGateway(data,s.unit))throw new Error("Unexpected gateway scope")
       setGateways(data)
     }catch{setErrors(e=>[...e,"Gateway workspace unavailable or not granted."])}
+    }
     if (s.mode === "equipment") return
+    if(!advancedAvailable&&s.mode==="review"){setErrors(e=>[...e,"Wildfire review routes are not registered in this backend runtime."]);return}
+    if(advancedAvailable){
     const jobs = [call<Queue<Dossier>>(s, forestPath(s) + (s.mode === "field" ? "/dossiers" : "/dossier-review"))]
     const results = await Promise.allSettled(jobs)
     const dossierResult = results[0]
     if (dossierResult.status === "fulfilled" && dossierResult.value.simulated === true) setDossiers(dossierResult.value)
     else setErrors(e => [...e, "Dossier workspace unavailable or not granted."])
+    }
     if (s.mode === "field") {
       try {
         const h=await call<ManualHistory>(s,wildPath(s)+"/observations")
