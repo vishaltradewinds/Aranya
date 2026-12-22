@@ -282,6 +282,36 @@ def _check_economy_response_schema_contracts(document: dict, source: str) -> int
     return len(bindings) + len(nested)
 
 
+def _check_recovery_response_contract(document: dict, source: str) -> int:
+    path = "/api/v1/work/tasks/{task_id}/recovery"
+    operation = {
+        _normalize_path(route): methods
+        for route, methods in document.get("paths", {}).items()
+    }.get(path, {}).get("get")
+    if not isinstance(operation, dict):
+        raise RuntimeError(f"Missing recovery response operation: GET {path}")
+    schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+    backend_name = _schema_ref_name(schema)
+    if backend_name != "RecoveryResponse":
+        raise RuntimeError(f"Recovery response schema changed: expected RecoveryResponse, found {backend_name}")
+    schemas = document.get("components", {}).get("schemas", {})
+    if _typescript_fields(source, "RecoveryContract") != set(schemas.get(backend_name, {}).get("properties", {})):
+        raise RuntimeError("RecoveryContract fields differ from OpenAPI RecoveryResponse")
+    nested = {
+        ("RecoveryResponse", "evidence", "RecoveryEvidenceResponse", "EvidenceContract"),
+        ("RecoveryResponse", "outcome", "RecoveryOutcomeResponse", "OutcomeClaimContract"),
+        ("RecoveryResponse", "handover", "RecoveryHandoverResponse", "HandoverProposalContract"),
+    }
+    for parent, field, backend_item, frontend_item in nested:
+        property_schema = schemas.get(parent, {}).get("properties", {}).get(field, {})
+        item_schema = property_schema.get("items", {}) if field == "evidence" else property_schema
+        if _schema_ref_name(item_schema) != backend_item:
+            raise RuntimeError(f"Unexpected {parent}.{field} response schema")
+        if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
+    return 1 + len(nested)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -296,6 +326,7 @@ def main() -> int:
     schema_contract_count = _check_request_schema_contracts(document, source)
     response_contract_count = _check_response_schema_contracts(document, source)
     economy_response_contract_count = _check_economy_response_schema_contracts(document, source)
+    recovery_response_contract_count = _check_recovery_response_contract(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -315,7 +346,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count} response/nested schemas field-checked."
     )
     return 0
 
