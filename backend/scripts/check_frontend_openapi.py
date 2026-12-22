@@ -256,7 +256,8 @@ def main() -> int:
 
     document = _openapi_document()
     backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
-    schema_contract_count = _check_request_schema_contracts(document, source)\n    response_contract_count = _check_response_schema_contracts(document, source)
+    schema_contract_count = _check_request_schema_contracts(document, source)
+    response_contract_count = _check_response_schema_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
