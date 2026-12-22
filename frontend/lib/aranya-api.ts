@@ -83,3 +83,30 @@ export async function getCapabilities(signal?: AbortSignal): Promise<AranyaCapab
 export function unavailableReason(capability: FeatureCapability | undefined): string {
   return capability?.reason || "The backend has not advertised this capability."
 }
+
+const segment = (value: string) => encodeURIComponent(value)
+export const apiPaths = {
+  capabilities: "/api/v1/platform/capabilities",
+  forest: {
+    unit: (unit: string) => "/api/v1/forest/units/" + segment(unit),
+    context: (unit: string) => "/api/v1/forest/units/" + segment(unit) + "/context",
+    wildfireUnit: (unit: string) => "/api/v1/wildfire/units/" + segment(unit),
+  },
+  economy: {
+    aiSession: "/api/v1/ai/session",
+    aiUnderstand: "/api/v1/ai/understand",
+    journeys: "/api/v1/journeys",
+    journey: (id: string) => "/api/v1/journeys/" + segment(id),
+    journeyAdvance: (id: string) => "/api/v1/journeys/" + segment(id) + "/advance",
+    tasks: "/api/v1/work/tasks",
+    task: (id: string) => "/api/v1/work/tasks/" + segment(id),
+    taskRecovery: (id: string) => "/api/v1/work/tasks/" + segment(id) + "/recovery",
+    taskEvidence: (id: string, evidenceId?: string) => "/api/v1/work/tasks/" + segment(id) + "/evidence" + (evidenceId ? "/" + segment(evidenceId) : ""),
+    reviewAssignments: "/api/v1/work/review-assignments",
+    handovers: "/api/v1/transactions/handovers",
+    handover: (id: string) => "/api/v1/transactions/handovers/" + segment(id),
+    taskHandover: (id: string) => "/api/v1/transactions/tasks/" + segment(id) + "/handover",
+    credentialChallenge: "/api/v1/identity/credential/challenge",
+    credentialExchange: "/api/v1/identity/credential/exchange",
+  },
+}
