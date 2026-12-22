@@ -70,12 +70,15 @@ export async function apiJson<T>(path: string, options: {
 export async function getCapabilities(signal?: AbortSignal): Promise<AranyaCapabilities> {
   const value = await apiJson<AranyaCapabilities>("/api/v1/platform/capabilities", { signal })
   if (!value || value.contract !== "ARANYA-CAPABILITIES/1" ||
-      value.runtime?.release_state !== "HOLD" ||
+      !["development", "test", "staging", "production"].includes(value.runtime?.environment) ||
+      !["forest", "economy", "combined_lab"].includes(value.runtime?.application_domain) ||
+      typeof value.runtime?.simulation !== "boolean" || value.runtime?.release_state !== "HOLD" ||
       typeof value.domains?.forest !== "boolean" || typeof value.domains?.economy !== "boolean" ||
-      !value.features || Object.values(value.features).some(feature =>
+      typeof value.authorization_notice !== "string" || !value.authorization_notice ||
+      !value.features || Object.values(value.features).length !== 8 || Object.values(value.features).some(feature =>
         !feature || typeof feature.available !== "boolean" ||
         !["managed", "simulation", "advisory", "unavailable"].includes(feature.mode) ||
-        typeof feature.reason !== "string")) {
+        typeof feature.reason !== "string" || !feature.reason) {
     throw new Error("Unsupported ARANYA capability contract")
   }
   return value
