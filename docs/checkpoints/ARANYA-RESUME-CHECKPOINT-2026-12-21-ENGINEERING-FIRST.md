@@ -446,3 +446,30 @@ Status: ENGINEERING_OPEN — STAKEHOLDER_RBAC_MATRIX_SOURCE_IMPLEMENTED — ACCE
 Implement the alignment foundation without exposing lab/fixture routes: define a backend-authored runtime capability/route contract, add a typed frontend API client and shared contracts, then correct the three unmounted administration surfaces and credential challenge/exchange to render unavailable unless an explicit isolated-lab capability is returned. Continue route-by-route contract reconciliation for all remaining Forest and Economy features. Do not run tests/build/browser/runtime/DB validation until engineering freeze and explicit authorization.
 
 Status: FRONTEND_BACKEND_ALIGNMENT_INVENTORY_SOURCE_RECORDED — IMPLEMENTATION_PENDING — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend–backend alignment implementation phase 1 — 22 Dec 2026
+
+User said "do it" to the next alignment engineering action. Implemented the capability-discovery and safe-routing foundation on the existing branch:
+
+- Added `backend/app/platform_capabilities.py` and `GET /api/v1/platform/capabilities` in `backend/app/main.py`. Contract `ARANYA-CAPABILITIES/1` derives feature availability from actual registered FastAPI route paths and runtime domain/simulation conditions. It is informational metadata only; it does not authorize users or change router registration.
+- Added `frontend/lib/aranya-api.ts`: shared origin validation, fetch transport, error normalization, capability schema validation and named route builders.
+- Added `frontend/components/backend-capability-gate.tsx` and Forest/Economy layouts. Forest and Economy routes fail closed if their backend route groups are unavailable. Separate Forest identity and Economy identity administration layouts block fixture/lab-only surfaces before their page components mount.
+- Credential challenge/exchange panel now also requires an explicit backend capability; the public `NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB` flag cannot enable it by itself.
+- Forest Operations Centre now reads the backend capability document before refresh and skips advanced workspace requests when the development/test simulation route group is not registered. Field observation reads remain separately handled.
+- Migrated primary Forest/Economy API transport and administration/reviewer-grant helper transport to the shared API client. Added named common route builders for Forest and Economy.
+- Updated `docs/FRONTEND_BACKEND_ALIGNMENT_2026-12-22.md` with implementation state and remaining phase-2 work.
+
+Key source commits in this phase (all on `cto/spatial-postgis-qualification`):
+- Capability contract: `d5514a7f5ae2df45ef01a5423ea173fccc1c603f`
+- Backend route: `f8c023cc4aaaf7c897f5a4fb172ec3e98a98c26c`
+- Shared API client: `a15e20daf6a88a63fcd9c251f9635480cda2cdc0`
+- Capability gates/layouts: `fbc76daf890df608c0afe8d911bed9bdd7b34987`, `48bd87467805f3c25359ebfb0c2450322be8f2e3`, `df6e5f5c6a8c13cc3e688f56c3977fde61f84dd1`, `2af40c5b840485c5f51af1ed28e03f20adfe5e95`, `63bd9c7cd93dea1c6c9576d3f7c7029a8bf61c28`
+- Shared transport migration and route builders: `42ce88c6cb6f596c2c610ea7a97c8d87ccc19566`, `311d56da19cea59026ac4ff89eb8f917a13e0142`, `798ce00ee7f7b7feda6e04a89633837fecfb96df`, `12c81ec66b04c6fa0085de9e03776e99b572e803`, `f7bb109df630a8782b113a3f8d3a5f472266064b`, `f394f8b965876c249c5fca7e0d58c754edf36ad3`, `2af71803dfd9233e8159d05918bed9c234420083`, `25793736cda5343666bf250a1eaa22c587be56da`, `7e2c97214d2bfd6a593f953c1ba0776b038a9bf9`, `c72256a75df063166f65ff51ef3451633755ccf7`, `ffd69f57d1ca50431edc6417072be5966a413e0e`, `06eb942bb2b828d2709593236fbf2b07943e9cf1`, `45dc8775cbfe88446b6af3a2fe4271af9a1dbd9a`
+- Alignment register: `096c5252c6a23b4c07a3b7719af3ea21463d1d1d`
+
+Remaining phase 2: complete request/response contracts against backend Pydantic models; finish route builders and eliminate remaining literals; per-panel capability states and all action contract alignment; error/pagination/idempotency/digest/upload durability/revocation/recovery semantics; keep unmounted identity/reviewer administration blocked until separate governed backend services exist. Backend network, lot/audit/legacy evidence and settlement APIs remain backend-only pending domain governance.
+
+No tests, typecheck, lint, build, browser, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run. This is source implementation only; capability route behavior, UI type correctness and visual behavior remain unverified. Production HOLD.
+
+Branch head at checkpoint write will be refreshed and verified after commit; PR #3 must remain open/draft/unmerged.
