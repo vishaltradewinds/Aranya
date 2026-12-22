@@ -343,6 +343,43 @@ def _check_review_assignment_response_contract(document: dict, source: str) -> i
     return 2
 
 
+def _check_economy_outcome_response_contracts(document: dict, source: str) -> int:
+    bindings = {
+        ("/api/v1/work/tasks/{task_id}/outcomes", "post", "201"): ("OutcomeClaimContract", "OutcomeClaimResponse"),
+        ("/api/v1/work/tasks/{task_id}/evidence", "post", "201"): ("EvidenceContract", "EvidenceCaptureResponse"),
+        ("/api/v1/work/tasks/{task_id}/outcomes/{outcome_id}/review", "get", "200"): ("DocumentaryReviewContract", "OutcomeReviewInspectionResponse"),
+        ("/api/v1/work/tasks/{task_id}/outcomes/{outcome_id}/review", "post", "201"): ("OutcomeReviewReceiptContract", "OutcomeReviewReceiptResponse"),
+    }
+    paths = {_normalize_path(route): methods for route, methods in document.get("paths", {}).items()}
+    schemas = document.get("components", {}).get("schemas", {})
+    for (path, method, status), (frontend_type, backend_schema) in bindings.items():
+        operation = paths.get(_normalize_path(path), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing outcome/evidence response operation: {method.upper()} {path}")
+        response_schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        actual_ref = _schema_ref_name(response_schema)
+        if actual_ref != backend_schema:
+            raise RuntimeError(f"{method.upper()} {path} response schema changed: expected {backend_schema}, found {actual_ref}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+    nested = {
+        ("OutcomeReviewInspectionResponse", "manifest", "ReviewManifestResponse", "ReviewManifestContract"),
+        ("ReviewManifestResponse", "items", "ReviewManifestItemResponse", "ReviewItemContract"),
+    }
+    for parent, field, backend_item, frontend_item in nested:
+        prop = schemas.get(parent, {}).get("properties", {}).get(field, {})
+        actual = _schema_ref_name(prop)
+        if actual is None:
+            actual = next((_schema_ref_name(x) for x in prop.get("anyOf", []) if _schema_ref_name(x)), None)
+        if field == "items":
+            actual = _schema_ref_name(prop.get("items", {}))
+        if actual != backend_item:
+            raise RuntimeError(f"Unexpected {parent}.{field} response schema")
+        if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
+    return len(bindings) + len(nested)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -359,6 +396,7 @@ def main() -> int:
     economy_response_contract_count = _check_economy_response_schema_contracts(document, source)
     recovery_response_contract_count = _check_recovery_response_contract(document, source)
     review_assignment_contract_count = _check_review_assignment_response_contract(document, source)
+    outcome_response_contract_count = _check_economy_outcome_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -378,7 +416,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count} response/nested schemas field-checked."
     )
     return 0
 
