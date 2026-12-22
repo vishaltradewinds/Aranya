@@ -54,7 +54,7 @@ function validate(value:unknown, set:string, run:string):Guidance {
   return {mandatory_review_codes:g.mandatory_review_codes,deterministic_first:g.deterministic_first,source_manifest_sha256:g.source_manifest_sha256}
 }
 
-export default function SpecialistPanel({unit,items,request,historyRequest,busy}:{unit:string;items:Item[];request:(set:string,run:string)=>Promise<unknown>;historyRequest:(set:string,run:string)=>Promise<unknown>;busy:boolean}){
+export default function SpecialistPanel({unit,items,request,historyRequest,busy}:{unit:string;items:Item[];request:(set:string,run:string)=>Promise<SpatialAssessmentContract>;historyRequest:(set:string,run:string)=>Promise<AdvisoryTaskHistoryContract>;busy:boolean}){
   const [set,setSet]=useState("")
   const [run,setRun]=useState("")
   const [guidance,setGuidance]=useState<Guidance|null>(null)
