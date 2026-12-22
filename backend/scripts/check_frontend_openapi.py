@@ -146,9 +146,9 @@ def _schema_ref_name(schema: dict) -> str | None:
 
 def _check_request_schema_contracts(document: dict, source: str) -> int:
     bindings = {
-        ("/api/v1/forest/units/{}/site-design", "post"): ("SiteDesignRequest", "SiteDesign"),
-        ("/api/v1/forest/units/{}/site-design/preparedness", "post"): ("PreparednessPreviewRequest", "PreparednessPreview"),
-        ("/api/v1/forest/units/{}/site-design/ecology", "post"): ("EcologyPreviewRequest", "EcologyPreview"),
+        ("/api/v1/forest/units/{unit_id}/site-design", "post"): ("SiteDesignRequest", "SiteDesign"),
+        ("/api/v1/forest/units/{unit_id}/site-design/preparedness", "post"): ("PreparednessPreviewRequest", "PreparednessPreview"),
+        ("/api/v1/forest/units/{unit_id}/site-design/ecology", "post"): ("EcologyPreviewRequest", "EcologyPreview"),
     }
     paths = {
         _normalize_path(path): operations
@@ -200,6 +200,9 @@ def main() -> int:
     if not builders:
         raise SystemExit("No frontend API path builders were discovered")
 
+    document = _openapi_document()
+    backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
+    schema_contract_count = _check_request_schema_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
