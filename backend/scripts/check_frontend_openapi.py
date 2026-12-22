@@ -16,6 +16,8 @@ FRONTEND_API = ROOT / "frontend/lib/aranya-api.ts"
 
 # These builders intentionally point to an unmounted credential lab. Their UI
 # remains capability-gated and must not be mistaken for supported API routes.
+EXPECTED_FRONTEND_BUILDER_COUNT = 51
+
 INTENTIONALLY_UNMOUNTED = {
     "/api/v1/identity/credential/challenge",
     "/api/v1/identity/credential/exchange",
@@ -197,8 +199,11 @@ def _check_request_schema_contracts(document: dict, source: str) -> int:
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
-    if not builders:
-        raise SystemExit("No frontend API path builders were discovered")
+    if len(builders) != EXPECTED_FRONTEND_BUILDER_COUNT:
+        raise SystemExit(
+            f"Expected {EXPECTED_FRONTEND_BUILDER_COUNT} frontend API builders, discovered {len(builders)}; "
+            "update the parser deliberately when apiPaths changes."
+        )
 
     document = _openapi_document()
     backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
