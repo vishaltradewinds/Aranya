@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import {apiFetch,apiPaths} from "../../lib/aranya-api"
 import BackendCapabilityGate from "../../components/backend-capability-gate"
-import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -177,7 +177,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
 
 function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
   const [task,setTask]=useState("")
-  const [assignments,setAssignments]=useState<Discovery<ReviewAssignment>|null>(null)
+  const [assignments,setAssignments]=useState<ReviewAssignmentPageContract|null>(null)
   const [outcome,setOutcome]=useState("")
   const [packet,setPacket]=useState<Review|null>(null)
   const [verified,setVerified]=useState<string[]>([])
@@ -203,7 +203,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
   }
   async function discover(signal:AbortSignal,after?:string){
     setAssignments(null);clear();setTask("");setOutcome("")
-    const p=await call<Discovery<ReviewAssignment>>(session.token,apiPaths.economy.reviewAssignments+"?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<ReviewAssignmentPageContract>(session.token,apiPaths.economy.reviewAssignments+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.outcome_id,"ARO")||!validId(r.task_id,"ART")||
       !["CLAIMED","DOCUMENTED"].includes(r.state)||typeof r.title!=="string")||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARO")))throw new Error("Unexpected assignment page")
