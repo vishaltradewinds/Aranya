@@ -1218,3 +1218,14 @@ Status: ENGINEERING_OPEN — FRONTEND SESSION/STORAGE SOURCE AUDIT RECORDED — 
 - No tests/workflows, builds, migrations/replays, DB probes, app startup, browser/API checks, object storage, MQTT, process fixtures, scanners, Docker builds, deployment, procurement or field activity performed.
 
 Status: ENGINEERING_OPEN — FOREST CHILD-PANEL ACTION/ROUTE MATRIX SOURCE-MAPPED — ADVANCED ROUTES DEV/TEST SIMULATION ONLY — DEVICE DIRECT-SQL TRANSITION GUARD GAP — SPATIAL DB CONTAINMENT/IMMUTABILITY GAP — DOSSIER APPEND-ONLY GAP — GATEWAY READ-GRANT SEMANTICS OPEN — LIST PAGINATION GAPS RECORDED — FULL SCRIPT/WORKFLOW/PRIVILEGE WRITER AUDIT OPEN — TESTS_DEFERRED — PRODUCTION_HOLD
+
+
+## Frontend command dashboard implementation — 22 Dec 2026
+
+- Updated `frontend/app/forest/page.tsx` and `frontend/app/forest/workspace.module.css` to present the existing Forest Department workspace as an authenticated Forest Operations Centre command dashboard.
+- Added a clear qualification-environment header, section navigation, authorized-unit context bar, command overview metrics, production HOLD / physical readiness / statutory-authority indicators, and workspace shortcut links.
+- Dashboard metrics are derived only from already-authorized, in-memory snapshots: visible sensor credentials, equipment sets, spatial records and gateway sets. Missing snapshots display an em dash with an unavailable/not-granted explanation; no zero-count inference or fabricated live telemetry is introduced.
+- Added section anchors for readiness, wildfire, equipment, spatial, gateway and dossiers. Existing backend calls, bearer-token handling, route contracts, RBAC checks and mutation handlers were not changed.
+- Preserved explicit synthetic/qualification labeling and the distinction between registry/receipt evidence and physical inventory, health, field readiness or statutory authority.
+- Source-only implementation. No tests, typecheck, lint, build, workflow, browser, API, database, migration, runtime, Docker, deployment or field operation was run. Visual rendering and responsive behavior remain unverified pending the post-engineering validation phase.
+- Production remains HOLD; PR #3 remains draft/open/unmerged.
