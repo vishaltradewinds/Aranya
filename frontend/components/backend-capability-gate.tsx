@@ -14,11 +14,11 @@ export default function BackendCapabilityGate({feature,children}:{feature:Featur
     })
     return ()=>controller.abort()
   },[feature])
-  if(state.loading)return <main className="walk-panel" role="status">Checking backend capability…</main>
-  if(state.error||!state.capability?.available)return <main className="walk-panel" role="status" aria-live="polite">
+  if(state.loading)return <section className="walk-panel" role="status">Checking backend capability…</section>
+  if(state.error||!state.capability?.available)return <section className="walk-panel" role="status" aria-live="polite">
     <h1>Backend capability unavailable</h1>
     <p>{state.error?"The ARANYA capability service could not be reached. No protected API request was attempted.":unavailableReason(state.capability??undefined)}</p>
     <p>Access is not inferred from frontend flags or page visibility. Production release remains on HOLD.</p>
-  </main>
+  </section>
   return <>{children}</>
 }
