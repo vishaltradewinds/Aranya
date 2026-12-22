@@ -584,3 +584,18 @@ Status: PHASE_5_SPECIALIST_AND_SCIENTIFIC_NESTED_CONTRACTS_SOURCE_IMPLEMENTED �
 - PR #3 remains open/draft/unmerged; production remains HOLD.
 
 Status: PHASE_6_OPENAPI_ROUTE_AND_SELECTED_REQUEST_SCHEMA_GUARD_SOURCE_IMPLEMENTED — RESPONSE_SCHEMA_AUTOMATION_PARTIAL — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## Implementation phase 7 — Forest read-response schema enforcement — 22 Dec 2026
+
+- Added explicit FastAPI response models to the forest-context endpoint and synthetic wildfire observation/review endpoints:
+  - Forest context.
+  - Observation history and observation submission receipt.
+  - Independent review queue and reviewed synthetic candidates.
+  - Synthetic review receipt.
+- Aligned frontend response contracts with the authoritative response fields, including the observation receipt's server-issued `received_at` timestamp and the review queue's eligible observation-kind union.
+- Extended `check_frontend_openapi.py` to compare these six endpoint response component references and exact top-level TypeScript field sets. It also checks nested observation-history, review-queue and reviewed-candidate item fields.
+- This adds mechanical response drift coverage for these named routes only. Other read models and dictionary-returning endpoints remain source-maintained until their response contracts are reconciled; complete frontend/backend response alignment is not yet established.
+- No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
+
+Status: PHASE_7_FOREST_RESPONSE_MODELS_AND_SELECTED_RESPONSE_DRIFT_GUARD_SOURCE_IMPLEMENTED — REMAINING_RESPONSE_SURFACES_SOURCE_RECONCILIATION_PENDING — SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
