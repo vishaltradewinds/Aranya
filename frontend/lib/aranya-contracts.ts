@@ -67,6 +67,7 @@ export type ReviewAssignmentContract = {
   title: string
   state: string
 }
+export type ReviewAssignmentPageContract = DiscoveryPage<ReviewAssignmentContract>
 
 export type OutcomeClaimContract = {
   id: string
