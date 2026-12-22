@@ -21,3 +21,40 @@
 .readinessSources .record { margin:0; min-width:0; }
 .readinessSources h3 { font-size:16px; margin:0; }
 @media(max-width:600px) { .readinessSources { grid-template-columns:1fr; } }
+
+/* Command-centre dashboard */
+.header { max-width: 1240px; padding: 26px 28px 20px; border: 1px solid #31594a; background: radial-gradient(ellipse at 90% 0%, #285846 0%, transparent 42%), linear-gradient(125deg,#102e25,#174537 68%,#12382d); box-shadow: 0 14px 38px rgba(13,48,37,.14); }
+.headerTop { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; }
+.header h1 { font-size:clamp(27px,4vw,42px); letter-spacing:-.035em; }
+.headerSub { max-width:650px; color:#d1e2d9; line-height:1.55; }
+.headerStatus { display:flex; align-items:center; gap:9px; padding:9px 12px; border:1px solid #668b78; border-radius:999px; color:#e1eee6; font-size:11px; font-weight:800; letter-spacing:.08em; white-space:nowrap; }
+.statusDot { width:8px; height:8px; border-radius:50%; background:#e7bf62; box-shadow:0 0 0 4px rgba(231,191,98,.14); }
+.topNav { display:flex; flex-wrap:wrap; gap:7px; margin-top:22px; padding-top:14px; border-top:1px solid rgba(220,239,228,.18); }
+.topNav a { color:#e3eee7; text-decoration:none; font-size:13px; padding:8px 11px; border-radius:8px; background:rgba(255,255,255,.07); }
+.topNav a:hover,.topNav a:focus-visible { background:rgba(255,255,255,.16); outline:2px solid #b8d8c5; outline-offset:2px; }
+.headerNotice { margin:14px 0 0; color:#e8d9b5; font-size:12px; }
+.contextBar { max-width:1240px; margin:0 auto 14px; padding:18px 20px; border:1px solid #cbdad1; border-radius:13px; background:#fff; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.contextBar h2 { margin:2px 0 4px; font-size:21px; }
+.contextBar p { margin:4px 0; color:#536b5e; }
+.contextLabel { margin:0!important; color:#577765!important; font-size:10px; font-weight:850; letter-spacing:.14em; }
+.commandPanel { max-width:1240px; margin:0 auto 16px; padding:22px; border:1px solid #c5d8cc; border-radius:14px; background:linear-gradient(135deg,#fff 0%,#f3f8f4 100%); box-shadow:0 8px 25px rgba(22,58,43,.06); }
+.commandHeading { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.commandHeading h2 { margin:4px 0 0; font-size:22px; }
+.simulationPill,.holdPill,.neutralPill { display:inline-flex; align-items:center; border-radius:999px; padding:6px 10px; font-size:10px; font-weight:850; letter-spacing:.06em; }
+.simulationPill { background:#fff3d9; color:#75551c; border:1px solid #ead5a7; }
+.metricGrid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:11px; margin-top:18px; }
+.metricCard { min-width:0; padding:15px; border:1px solid #d5e2d9; border-radius:11px; background:#fff; display:flex; flex-direction:column; gap:8px; }
+.metricCard span { color:#536b5e; font-size:12px; font-weight:700; }
+.metricCard strong { color:#193d2e; font-size:30px; line-height:1; font-variant-numeric:tabular-nums; }
+.metricCard small { color:#78897e; line-height:1.4; }
+.commandBottom { display:flex; flex-wrap:wrap; gap:10px 22px; padding:15px 0; margin-top:16px; border-top:1px solid #dce7df; border-bottom:1px solid #dce7df; }
+.commandBottom > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:#385747; }
+.holdPill { background:#fce9e6; color:#9b332a; }
+.neutralPill { background:#edf1ee; color:#4f6558; }
+.workspaceLinks { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:9px; margin-top:16px; }
+.workspaceLinks a { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; padding:12px; border:1px solid #d3e0d7; border-radius:9px; color:#234b38; text-decoration:none; font-size:12px; font-weight:750; background:#fff; }
+.workspaceLinks a span { color:#6a9278; font-size:18px; }
+.workspaceLinks a:hover,.workspaceLinks a:focus-visible { border-color:#5b8c6e; background:#f5faf6; outline:2px solid #b4d0bd; outline-offset:2px; }
+#readiness,#spatial-workspace,#equipment-workspace,#equipment-registry,#gateway-workspace,#wildfire-workspace,#dossier-workspace { scroll-margin-top:16px; }
+@media(max-width:900px){.metricGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspaceLinks{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.headerTop,.contextBar,.commandHeading{align-items:flex-start;flex-direction:column}.headerStatus{white-space:normal}.commandPanel{padding:16px}.metricGrid{gap:8px}.metricCard{padding:12px}.metricCard strong{font-size:25px}.workspaceLinks{grid-template-columns:1fr 1fr}.contextBar .actions{width:100%}.contextBar .actions button{flex:1}}
