@@ -342,3 +342,18 @@ export type PreparednessPreviewRequest = {
 export type EcologyPreviewRequest = {
   fixture: "soil-stock" | "flux-complete" | "flux-incomplete"
 }
+
+export type DeviceRegisterRequest = {
+  key_id: string
+  operator: string
+  device: "camera-01" | "gas-01" | "weather-01"
+  public_key_hex: string
+}
+export type DeviceDecisionRequest = { digest: string }
+export type GatewayRegisterRequest = {
+  key_id: string
+  operator_id: string
+  gateway_id: string
+  public_key_hex: string
+}
+export type GatewayDecisionRequest = { binding_sha256: string }
