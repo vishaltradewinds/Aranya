@@ -113,7 +113,7 @@ export const apiPaths = {
     wildfireReviewQueue: (unit: string) => "/api/v1/wildfire/units/" + segment(unit) + "/review-queue",
     wildfireReviewedCandidates: (unit: string) => "/api/v1/wildfire/units/" + segment(unit) + "/reviewed-candidates",
     wildfireObservationReview: (unit: string, observation: string) => "/api/v1/wildfire/units/" + segment(unit) + "/observations/" + segment(observation) + "/review",
-    wildfireLifecycleAction: (unit: string, observation: string, action: string) => "/api/v1/wildfire/units/" + segment(unit) + "/" + action + "/" + segment(observation),
+    wildfireLifecycleAction: (unit: string, observation: string, action: string) => "/api/v1/wildfire/units/" + segment(unit) + "/" + (action === "open-synthetic-incident" ? "observations/" : "incidents/") + segment(observation) + "/" + action,
   },
   economy: {
     aiSession: "/api/v1/ai/session",
