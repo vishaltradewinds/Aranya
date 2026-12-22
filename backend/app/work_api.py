@@ -103,9 +103,10 @@ def list_tasks(response:Response,journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9
         if after is not None:
             q=q.where(WorkTaskRecord.id>after)
         rows=db.execute(q.order_by(WorkTaskRecord.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(r) for r in rows[:limit]],
-            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(r) for r in rows[:limit]],
+            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
 
 @router.get("/tasks/{task_id}/recovery")
 def recover_task(task_id:str,principal:Principal=require_active_permission("work:read")):
