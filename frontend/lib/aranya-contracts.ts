@@ -56,7 +56,7 @@ export type EvidenceContract = {
   id: string
   task_id: string
   content_hash: string
-  storage_status: string
+  storage_status: "DB_STORED"
   evidence_type: "PHOTO" | "DOCUMENT" | "NOTE" | "MEASUREMENT"
   size_bytes: number
 }
@@ -154,7 +154,6 @@ export type HandoverProposalContract = {
   state: string
   packet_digest: string | null
 }
-export type HandoverAcceptanceContract = { id: string; state: "ACCEPTED"; accepted_by: string; accepted_at: string }
 export type HandoverAcceptanceContract = { id: string; state: "ACCEPTED"; accepted_by: string; accepted_at: string }
 export type HandoverEvidenceManifestItemContract = { id: string; type: string; sha256: string; bytes: number }
 export type HandoverEvidenceManifestContract = {
