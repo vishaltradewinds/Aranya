@@ -1,11 +1,11 @@
 """Deterministic, read-only synthetic evidence assembly, not fire inference."""
+import json
 from hashlib import sha256
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict
 
-import json
 from cryptography.exceptions import InvalidSignature
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
@@ -22,6 +22,7 @@ from .fsi_adapter import compare_fixture, fixture_location_review
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
 
 LIMIT = 100
+
 
 class SpatialAssessmentResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
