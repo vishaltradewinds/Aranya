@@ -1,6 +1,47 @@
 """Backend-authored capability discovery; informational only, never an authorization grant."""
 from __future__ import annotations
 
+from typing import Literal
+from pydantic import BaseModel
+
+
+class FeatureCapabilityResponse(BaseModel):
+    available: bool
+    mode: Literal["managed", "simulation", "advisory", "unavailable"]
+    reason: str
+
+
+class RuntimeCapabilityResponse(BaseModel):
+    environment: str
+    application_domain: str
+    simulation: bool
+    release_state: Literal["HOLD"]
+
+
+class DomainCapabilityResponse(BaseModel):
+    forest: bool
+    economy: bool
+
+
+class FeatureSetCapabilityResponse(BaseModel):
+    forest_context: FeatureCapabilityResponse
+    forest_observations: FeatureCapabilityResponse
+    forest_advanced_workspaces: FeatureCapabilityResponse
+    economy_workflows: FeatureCapabilityResponse
+    forest_identity_administration: FeatureCapabilityResponse
+    economy_identity_administration: FeatureCapabilityResponse
+    credential_challenge_exchange: FeatureCapabilityResponse
+    reviewer_grant_administration: FeatureCapabilityResponse
+
+
+class PlatformCapabilitiesResponse(BaseModel):
+    contract: Literal["ARANYA-CAPABILITIES/1"]
+    api_version: str
+    runtime: RuntimeCapabilityResponse
+    domains: DomainCapabilityResponse
+    features: FeatureSetCapabilityResponse
+    authorization_notice: str
+
 
 def capability_document(app, runtime) -> dict:
     paths = {
