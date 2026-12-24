@@ -493,6 +493,8 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
         ("/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment/task-history", "get"): ("AdvisoryTaskHistoryContract", "AdvisoryTaskHistoryResponse"),
         ("/api/v1/forest/units/{unit_id}/dossier-review", "get"): ("DossierQueueContract", "DossierPageResponse"),
         ("/api/v1/forest/units/{unit_id}/dossier-review/{dossier_id}/engineering-export", "get"): ("EngineeringDossierExportContract", "EngineeringDossierExportResponse"),
+        ("/api/v1/wildfire/units/{unit_id}/incident-lifecycle", "get"): ("LifecycleSnapshotContract", "IncidentLifecycleResponse"),
+        ("/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/devices/{key_id}/measurements", "get"): ("MeasurementPageContract", "MeasurementPageResponse"),
     }
     for (route, method), (frontend_type, backend_schema) in routes.items():
         operation = paths.get(_normalize_path(route), {}).get(method)
@@ -528,6 +530,9 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
     nested = {
         ("DossierPageResponse", "items", "DossierReceiptResponse", "DossierReceiptContract"),
         ("AdvisoryTaskHistoryResponse", "events", "AdvisoryTaskEventResponse", "AdvisoryTaskEventContract"),
+        ("IncidentLifecycleResponse", "items", "IncidentLifecycleItemResponse", "LifecycleRowContract"),
+        ("MeasurementPageResponse", "items", "MeasurementFrameResponse", "MeasurementFrameContract"),
+        ("MeasurementPageResponse", "diagnostics", "GatewayDiagnosticFrameResponse", "GatewayDiagnosticFrameContract"),
     }
     for parent, field, backend_item, frontend_item in nested:
         prop = schemas.get(parent, {}).get("properties", {}).get(field, {})
