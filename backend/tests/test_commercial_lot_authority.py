@@ -94,9 +94,12 @@ def test_attachment_scope(api,monkeypatch):
     assert result.status_code==201
     lot=result.json()["id"]
     calls=[]
-    def store(key,data,kind):
+    monkeypatch.setattr(evidence_objects_api,"S3_BUCKET","synthetic-evidence")
+    monkeypatch.setattr(evidence_objects_api,"S3_ACCESS_KEY","synthetic-access")
+    monkeypatch.setattr(evidence_objects_api,"S3_SECRET_KEY","synthetic-secret")
+    def store(key,data,kind,digest,object_id):
         calls.append(key)
-        return None,"RECEIVED"
+        return f"s3://synthetic-evidence/{key}"
     monkeypatch.setattr(evidence_objects_api,"store_object",store)
     path="/api/v1/evidence-objects"
     params={"entity_id":lot,"evidence_type":"PHOTO"}
