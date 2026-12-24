@@ -1,0 +1,139 @@
+# ARANYA — Source Reconciliation and Engineering Freeze Assessment
+Date: 24 December 2026
+Repository: `vishaltradewinds/Aranya`
+Working branch: `cto/spatial-postgis-qualification`
+PR: #3 — draft, open, unmerged
+Reviewed source head: `f645c7c0bbd421e6ad2546a13c2148a69db25d64`
+PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
+
+## Decision
+
+**ENGINEERING FREEZE NOT CLEARED. PRODUCTION HOLD. VALIDATION DEFERRED.**
+
+This report records a bounded source-only reconciliation pass. It does not claim repository-wide completion, runtime validation, production readiness, institutional acceptance, statutory authority, or physical/field readiness. Source work may continue only on the existing branch and PR. No test, build, typecheck, lint, OpenAPI guard, CI, app startup, API/runtime request, database query, migration, Docker build, browser automation, deployment, identity provisioning, procurement, or field operation was performed in this pass.
+
+## Repository and scope facts
+
+- The branch tree contains 522 tracked paths and 202 Python modules directly under `backend/app/`.
+- The prior module inventory document described 201 modules at its recorded tree. The current branch tree now contains 202; this is a path-count delta, not proof that one specific module is new or that all modules have been reviewed.
+- This pass inspected application registration in `backend/app/main.py`, the shared API transport and frontend route builders, the Forest/Economy frontend consumers, and a bounded set of active route modules. It did not read every backend module, script, workflow, test, migration, or external operator entrypoint.
+- The current PR base is `cto/forest-conservation-reconciliation`, not `main`. No retargeting was made.
+
+## Confirmed route registration boundaries
+
+From source in `backend/app/main.py`:
+
+1. Economy AI, network, journey, work, transaction and evidence-object routers are mounted only when `RUNTIME.economy_enabled`.
+2. Forest context and observation routers are mounted only when `RUNTIME.forest_enabled`.
+3. Advanced Forest routers (review, synthetic incident/response/closure/recovery/lifecycle, dossier, site design, dossier review, ASU sets, device provisioning, gateway diagnostics/workspace, device health, measurement, equipment workspace, spatial workspace and spatial assessment) are mounted only when Forest is enabled, the environment is development/test, and simulation is true.
+4. Forest identity fixture administration and reviewer-grant administration are not mounted by the normal application. Credential challenge/exchange and identity administration capabilities remain unavailable in the normal application.
+5. The capabilities endpoint describes route registration, not user permissions, tenant/jurisdiction grants, statutory delegation, physical activation, or approval authority.
+
+The advanced Forest endpoints must remain explicitly labelled synthetic/qualification-only. A page rendering or frontend compile cannot establish that a route is mounted in a given runtime profile or that the caller is authorized.
+
+## Frontend/backend response-contract reconciliation
+
+### Forest: remaining untyped JSON response surfaces
+
+The bounded route inspection found these registered development/test simulation routes without explicit FastAPI `response_model` declarations:
+
+| Module | Routes needing explicit response contracts |
+|---|---|
+| `wildfire_incident.py` | Open synthetic incident |
+| `wildfire_response.py` | Assign synthetic response; record synthetic execution |
+| `wildfire_closure.py` | Close synthetic incident |
+| `wildfire_recovery.py` | Record synthetic recovery assessment |
+| `asu_sets.py` | ASU set listing |
+| `device_provisioning.py` | Device credential creation; approve-test; revoke-test |
+| `gateway_diagnostics.py` | Gateway credential creation; approve-test; revoke-test; diagnostics receipt |
+| `spatial_assessment.py` | Satellite fixture submission |
+
+The existing OpenAPI drift guard covers numerous Forest read models, dossier receipts, lifecycle/measurement projections, previews and capability schemas. The source inspection above identifies additional action/list surfaces that must be reconciled with their frontend consumers and added to the guard before declaring full Forest endpoint alignment.
+
+Binary evidence-download routes in `work_api.py` and `transaction_api.py` intentionally return byte streams. They should have explicit media/header/content-integrity acceptance contracts, not be incorrectly forced into JSON response models.
+
+### Economy: remaining response-contract gaps
+
+| Module | Routes needing explicit contracts or deliberate exception records |
+|---|---|
+| `ai_api.py` | AI health; commercial session; advisory intent-understanding response |
+| `network_api.py` | Network create/list/read/link/matches |
+| `transaction_api.py` | Settlement creation and settlement acceptance |
+| `main.py` | Health endpoints; audit read; lot evidence create/list; evidence verification |
+| `evidence_objects_api.py` | Evidence-object upload and metadata read |
+
+`ai_api.py` session currently returns a direct `JSONResponse` to preserve no-store/nosniff headers; if converted to a response-model route, retain those headers through an injected `Response` and return a validated data object. Do not remove cache/security headers to satisfy schema checks.
+
+Network and settlement routes were found in the backend but were not identified as current consumers in the inspected frontend route-builder/workspace paths. They still require an explicit classification as supported backend-only APIs, future UI surfaces, or intentionally unavailable capabilities. Do not add a UI merely to make the inventory appear complete.
+
+### Frontend transport and runtime decoding
+
+- `frontend/lib/aranya-api.ts` has a 20-second default JSON request deadline, caller abort composition, timer/listener cleanup, and a 1–120 second bounded override.
+- `apiJson<T>` still uses a TypeScript assertion after `response.json()`; it does not universally decode/validate every payload at runtime.
+- The raw `apiFetch` helper bounds the request through response headers; streamed/binary body consumers remain responsible for their body lifecycle and should supply cancellation where appropriate.
+- The capabilities response has a manual runtime validator; other response contracts are not universally runtime-decoded.
+- Frontend consumers contain endpoint-specific checks, but these are not a substitute for consistent shared runtime decoders and backend response schemas.
+
+## Bootstrap and execution-boundary findings
+
+### Import-time database initialization
+
+`backend/app/main.py` calls `init_db()` in the lifespan and again at module import. The OpenAPI source checker currently neutralizes the imported `db.init_db` reference before importing `app.main`. This workaround documents a lifecycle side effect; it does not remove the underlying side effect.
+
+Remediation must be preceded by a complete import/entrypoint/call-site map. Refactor to an explicit application factory/startup boundary only after deployment entrypoints, tests, CLI commands, worker imports and migration tooling are reconciled. Do not simply delete initialization or change production startup semantics without that review.
+
+### Evidence object durability and idempotency
+
+`backend/app/evidence_objects_api.py` reads a bounded upload, checks lot scope, performs S3-compatible `put_object`, then inserts/commits the metadata row. A successful object write followed by a failed database commit can orphan an object; retries create a new random object ID and can duplicate content. When storage credentials are absent, the route records an `evidence://` URI with `RECEIVED` status, which must not be represented as durable object storage.
+
+Required design: client/request idempotency key; durable database intent/outbox; deterministic or persisted object key; staging/quarantine; checksum verification; explicit promotion state; retry/reconciliation worker; compensating cleanup; retention/deletion policy; and tenant/object authorization. Do not claim cross-system atomicity. No storage operation was performed.
+
+### Direct writers and tenant boundary
+
+The earlier module and tenant-isolation inventories remain useful starting documents, not a complete writer/privilege audit. The current bounded route review confirms application-level scope checks in several handlers, but does not establish database-enforced tenant isolation.
+
+Still required:
+- Trace all 202 backend modules, scripts, CLI entrypoints, CI workflows, tests, workers, scheduled commands and external operator tooling for ORM writes, raw SQL, subprocess/network/object-store activity, filesystem mutation, credential reads, destructive fixture cleanup and worker scheduling.
+- Reconcile SQLAlchemy metadata and the full Alembic chain, including tables, partitions, views, sequences, functions, triggers, policies, grants, owners and extensions.
+- Resolve the database-authenticated tenant context design. Caller-writable custom GUCs and application-only scope checks are not equivalent to database-enforced tenant isolation.
+- Reconcile composite ownership constraints across parent/child and evidence/task/organization relationships before any RLS or integrity migration.
+- Keep identity epoch/revocation revalidation bound to protected write transactions; role labels and route dependencies alone are not sufficient.
+- Review every lab/probe/native/browser/acceptance module by import reachability, entrypoint and environment gate, not by filename alone.
+
+## Consolidated outstanding blockers
+
+1. Forest synthetic write/list response models and corresponding frontend contracts/guard coverage listed above.
+2. Economy AI/network/settlement/legacy/evidence-object response contracts and API classification.
+3. Universal frontend runtime decoding and explicit binary-stream lifecycle contracts.
+4. Import-time `init_db()` side effect and complete import/entrypoint impact map.
+5. Complete direct-writer and destructive-effect inventory across modules, scripts, workflows and operator paths.
+6. Database-authenticated tenant context decision; RLS/GRANT/role and composite ownership design.
+7. Evidence-object idempotency/outbox/compensation design.
+8. Device-key and dossier transition/append-only database enforcement gaps already recorded in the tenant-isolation architecture.
+9. Gateway read-grant semantics and measurement-read authority reconciliation.
+10. Exact pinned Node APK package availability remains an external qualification blocker; do not silently downgrade or substitute unverified package versions.
+11. Retained API readiness/container diagnostics and the separate Node 22 upstream-binary qualification path remain unverified.
+12. Official MP Forest boundary/CRS, departmental identity, legal delegation, institutional agreements and field acceptance remain unverified.
+
+## Engineering freeze exit criteria
+
+Freeze can be requested only after all of the following are documented:
+
+- Every frontend-consumed API route is mapped to exact runtime registration condition, request/query schema, response schema, pagination, error behavior, identity/scope enforcement and authority boundary.
+- Every backend-only route is explicitly classified and owned.
+- All JSON routes have explicit response contracts or a reviewed, documented exception; binary streams have explicit integrity and cancellation contracts.
+- The OpenAPI drift guard covers the full agreed frontend route inventory and nested contracts.
+- Frontend runtime decoders are implemented for all security- and workflow-critical responses, or residual typed-only contracts are explicitly accepted with risk owners.
+- Import/entrypoint and direct-writer inventories are complete enough to safely authorize validation.
+- Tenant/database and evidence-object design decisions are resolved and implementation risks are documented.
+- Exact validation commands, isolated fixtures, PostgreSQL version/replay plan, no-production-side-effect controls and acceptance evidence are reviewed.
+- The user explicitly authorizes the validation phase.
+
+## Actions not taken in this pass
+
+- No tests, typecheck, lint, build, OpenAPI guard execution, CI workflow, app startup, API request, browser automation or runtime probe.
+- No database connection/query, migration, schema replay, RLS/GRANT/role change or production configuration change.
+- No object-store, MQTT, external provider, device, gateway or field operation.
+- No identity provisioning, grant mutation, procurement, merge, deployment or PR retargeting.
+
+**Status:** `SOURCE_RECONCILIATION_BOUNDED_PASS_COMPLETE — ADDITIONAL_RESPONSE_CONTRACT_GAPS_FOUND — DIRECT_WRITER_INVENTORY_INCOMPLETE — ENGINEERING_FREEZE_NOT_CLEARED — VALIDATION_DEFERRED — PRODUCTION_HOLD`
