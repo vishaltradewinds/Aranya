@@ -40,7 +40,7 @@ export default function PreparednessPanel({unit,request,busy}:{unit:string;reque
     <p>Fictional planning fixtures only. No actual reserve data, equipment quotes, fire prediction, deployment or dispatch authority. Model coverage is not measured detection performance.</p>
     <form onSubmit={e=>{e.preventDefault();void calculate()}}>
       <fieldset disabled={busy||loading}>
-        <label>Fictional landscape<select value={profile} onChange={e=>{setProfile(e.target.value);setResult(null);setError("")}}>
+        <label>Fictional landscape<select value={profile} onChange={e=>{const value=e.target.value;if(value==="central-dry"||value==="steep-remote"||value==="community-mosaic")setProfile(value);setResult(null);setError("")}}>
           <option value="central-dry">Central dry forest</option><option value="steep-remote">Steep remote terrain</option><option value="community-mosaic">Community mosaic</option>
         </select></label>
         <label>Fictional budget (INR)<input type="number" required min={0} max={3000000} step={1} value={budget} onChange={e=>{setBudget(e.target.value);setResult(null);setError("")}}/></label>
