@@ -141,3 +141,19 @@ The earlier pure `forest_identity_dual_session.review()` remains a non-transacti
 
 Checkpoint: `ARANYA-2026-12-21-SYNTHETIC-DUAL-CONSENT-EXECUTOR`
 
+
+
+## 9. Authenticated consent qualification fixture correction — 2026-12-24
+
+The native acceptance entry point previously invoked the lifecycle executor directly after hand-inserting a synthetic target request and approval. Once migration `0033_forest_identity_consent` made both immutable consent stages mandatory, that older probe correctly failed closed because no current `REQUEST` or `APPROVE` consent rows existed.
+
+The correction is fixture-side; the executor's consent requirement is unchanged:
+
+- `forest_identity_record_probe.stage_administrators()` now seeds only the two fixed synthetic HQ fixture identities with internally linked request, approval, receipt, binding, epoch and proof rows. This is a disposable test trust-anchor fixture, not an execution of the production lifecycle, not an appointment record and not evidence of real administrators.
+- The actual synthetic target transition is then recorded through `forest_identity_record_lab.create_request()` and `approve_request()`, using separate signed Ed25519 fixture sessions, current epoch/proof/delegation checks, and the immutable consent recorder.
+- The native `forest_identity_execution_probe` entry point now delegates to the authenticated recording probe and requires evidence of a request, independent approval, both consent rows, rollback-only execution and `production_authorized=false`.
+- No consent bypass, consent backfill, executor relaxation, real identity provisioning, production route or production privilege was introduced.
+
+**Verification status:** source changes committed to the existing PR #3 branch. The prior CI failure is explained by the stale direct-executor harness. The corrected exact head has not yet produced a visible CI run; therefore this increment is not marked test-passed. The synthetic fixture trust anchor itself still requires native PostgreSQL validation, including the consent foreign keys and immutability triggers.
+
+Checkpoint: `ARANYA-2026-12-24-AUTHENTICATED-CONSENT-PROBE`
