@@ -41,8 +41,8 @@ def routine(stage):
     return f"""DECLARE q public.{table}; v public.forest_identity_consents;
       t bigint; h text; obj jsonb;
     BEGIN
-      q:=jsonb_populate_record(NULL::public.{table},p_row);
-      v:=jsonb_populate_record(NULL::public.forest_identity_consents,p_consent);
+      SELECT * INTO q FROM jsonb_populate_record(NULL::public.{table},p_row);
+      SELECT * INTO v FROM jsonb_populate_record(NULL::public.forest_identity_consents,p_consent);
       t:=floor(extract(epoch FROM clock_timestamp()))::bigint;
       IF v.stage IS DISTINCT FROM '{stage}' OR v.actor_id IS DISTINCT FROM '{actor}'
         OR v.organization_id IS DISTINCT FROM 'synthetic-fi-org'
