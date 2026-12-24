@@ -373,3 +373,13 @@ Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — REC
 - Extended backend/scripts/check_frontend_openapi.py to require those four Forest response-model references and compare root and nested frontend fields against generated OpenAPI schemas.
 - These changes are source-implemented only. No tests, typecheck, lint, build, OpenAPI guard execution, browser/runtime checks, database probes, or CI were run in this continuation. The new response models and guard remain unverified until the separately authorized validation phase.
 - PR #3 remains open/draft/unmerged; production HOLD. No merge, deployment, production data/configuration change, identity provisioning, or field activation was performed.
+
+## 24 Dec 2026 — Continued source alignment
+
+- Added FastAPI response models for synthetic deployment dossier listing, creation, review receipt and engineering export. The dossier payload remains an opaque JSON object at the API boundary; the engineering export has explicit scope, digest, qualification/diagnostics/lifecycle/commissioning and HOLD fields.
+- Added explicit response models for spatial evidence assessment and actor-scoped advisory task history, including the no-incident/no-physical-activation boundary and task event receipt fields. Lease secrets remain excluded by the existing read-history projection.
+- Added explicit response models for site-design, preparedness and ecology preview endpoints. Preview outputs remain non-persistent and retain zero-procurement / no-activation controls.
+- Extended the OpenAPI drift guard to check dossier GET/POST/export/review receipts, spatial assessment and task history, and all three planning/scientific preview response schemas against the frontend contracts.
+- Tightened frontend dossier receipt/export and nullable satellite comparison types to reflect the backend response envelopes.
+- Source review identified and removed an accidental duplicate spatial assessment response-model declaration before continuing. The response models and OpenAPI guard have not been executed or runtime-validated.
+- Remaining engineering scope is to reconcile any other frontend-consumed Forest endpoints without explicit response models, inspect the complete response contract map for drift, and then freeze implementation. Validation remains deferred. PR #3 open/draft/unmerged; production HOLD.
