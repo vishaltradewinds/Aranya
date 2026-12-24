@@ -44,7 +44,8 @@ def test_canonical_resolution(db):
     row=resolve_current(db,"user","org","economy")
     assert row.epoch==3 and row.active and row.role.value=="PRODUCER"
     assert resolve_current(db,"user","forest","economy") is None
-    assert resolve_current(db,"field","forest","forest") is None
+    forest=resolve_current(db,"field","forest","forest")
+    assert forest is not None and forest.epoch==2 and forest.role.value=="FOREST_FIELD"
     assert resolve_current(db,"field","forest","economy") is None
 
 @pytest.mark.parametrize("sql",[
