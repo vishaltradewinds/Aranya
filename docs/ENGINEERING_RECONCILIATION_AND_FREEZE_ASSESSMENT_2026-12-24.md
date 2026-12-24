@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `307815e3b8b6489900803eaf583b83ca2a10c111`
+Reviewed code head: `ee7cbd5833f9ee982a81e907cc8e4ee34816cac2`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -209,3 +209,5 @@ Freeze can be requested only after all of the following are documented:
 - No blanket RLS migration or grant change was introduced: doing so without a complete table-by-table ownership map and query/policy coverage would risk breaking legitimate application access or create false isolation assurances. Required next: reconcile every ORM/Alembic table and view to a tenant owner or documented global/system class; map all read/write query paths and indirect evidence parent scopes; design FORCE RLS/owner/BYPASSRLS/GRANT policy per role; then qualify on disposable PostgreSQL before any release migration is considered.
 - Route inventory remains partial at repository level. Binary evidence streaming routes need explicit media type, content disposition, content length/range, integrity, and cancellation semantics; conditionally mounted router families and modules not mounted by the current runtime profile still need separate disposition. Do not infer that a Python route decorator is live in production.
 - No tests, typechecks, builds, OpenAPI guard execution, CI, migrations, runtime/database probes, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred; engineering freeze and production release remain on HOLD.
+
+- Binary evidence download routes now have explicit OpenAPI response documentation for `application/octet-stream` binary payloads and the headers already emitted by the handlers (`Content-Disposition`, `X-Content-Type-Options`, `Cache-Control`, and generated `Content-Length`). The drift guard checks both task-evidence and handover-evidence download contracts. No range/resume support is claimed or added; cancellation behavior remains framework-level and requires runtime qualification.
