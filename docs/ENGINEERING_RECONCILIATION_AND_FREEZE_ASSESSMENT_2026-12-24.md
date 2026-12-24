@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `8df9225bf6105534e75a732dc430b4044910ed74`
+Reviewed code head: `4f35bd4ddc4246a2626c856ceae2f33e9cd88921`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -175,3 +175,13 @@ Freeze can be requested only after all of the following are documented:
 - This closes the previously listed device-provisioning and gateway-diagnostics response-model gap at source level only. It does not establish tenant/database enforcement, independent authority readiness, operational gateway health, physical device acceptance, or production authorization.
 - Remaining response-contract work still includes the synthetic wildfire incident/response/closure/recovery routes and the full audit of mounted/conditional router surfaces; economy settlement and legacy audit/lot-evidence routes also require explicit contracts or documented backend-only exceptions. Universal runtime decoding and binary evidence-stream lifecycle contracts remain open.
 - PR #3 remains open/draft/unmerged on branch cto/spatial-postgis-qualification, base cto/forest-conservation-reconciliation. No tests, typechecks, builds, OpenAPI guard, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, or field operation was performed. Validation remains deferred.
+
+
+## Source-only engineering continuation — synthetic wildfire lifecycle receipts
+
+- Added explicit strict Pydantic response models to synthetic incident opening, response assignment, exercise execution, incident closure, and post-closure recovery-assessment routes.
+- Response fields were derived from the exact row projections returned by each route. Timestamp fields remain strings to match the source persistence representation. Literal response flags preserve the distinction between synthetic exercise records and operational incidents, dispatch authority, verified fire suppression, or verified ecological recovery.
+- Added matching TypeScript wire contracts and extended the OpenAPI source drift guard to check all five lifecycle receipt endpoints and their response field sets, in addition to the seven device/gateway lifecycle endpoints.
+- These endpoints remain mounted only in the Forest development/test simulation profile. Typed responses do not change their authorization model or make them production-operational.
+- This source batch closes the five previously identified synthetic wildfire lifecycle receipt-model gaps. The remaining response-contract review still includes full mounted/conditional router reconciliation, economy settlement and legacy audit/lot-evidence APIs, and explicit treatment of binary evidence streams. Frontend runtime decoding remains incomplete.
+- No tests, typechecks, builds, OpenAPI guard execution, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred by instruction; engineering freeze and production release remain on HOLD.
