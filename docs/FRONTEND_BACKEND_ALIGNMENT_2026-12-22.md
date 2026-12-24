@@ -399,3 +399,15 @@ Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — REC
 - Added an explicit independent dossier decision receipt model and typed frontend contract; dossier-review queue, engineering export and decision receipt are included in the OpenAPI drift guard.
 - The Forest UI's currently consumed read surfaces now have explicit backend response models for context, observations/review queues, lifecycle, device health, equipment, measurements, gateway, spatial workspace/assessment/task history, dossier queues/exports, and planning/scientific previews. This is a source-level coverage inventory, not a claim that every internal or unconsumed backend route has been typed.
 - Validation remains deferred. No OpenAPI guard execution, test/build/typecheck/lint, browser/runtime request, DB query, or CI was run.
+
+
+## 24 Dec 2026 — Capability contract drift closure (source only)
+
+- The final route/response inventory confirmed that the capability endpoint was runtime-validated by the frontend but its backend response was still an untyped dictionary and its nested field contract was not included in the OpenAPI drift guard.
+- Added explicit Pydantic response models for the capability envelope, runtime/domain metadata, feature map and individual feature capabilities. The endpoint now declares the response model; this is schema enforcement for public route-registration metadata only and does not grant user permissions.
+- Refactored the frontend capability types into named nested contracts and extended the OpenAPI guard to compare the capability envelope and all four nested structures field-for-field.
+- This closes the capability-document schema omission in source. The guard remains unexecuted and must not be described as passed. Capability discovery remains informational; authorization remains per-request and backend-enforced.
+- The shared API transport still has no explicit built-in request deadline, and many response payloads are compile-time typed/manual runtime-validated rather than universally runtime-decoded. These are residual transport/contract-hardening items for a later bounded batch; no unsafe assumption or permissive fallback was added.
+- No tests, typecheck, lint, build, OpenAPI guard execution, browser/runtime request, workflow, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run. PR #3 remains open/draft/unmerged; production HOLD.
+
+Status: CAPABILITY_RESPONSE_SCHEMA_SOURCE_IMPLEMENTED — FRONTEND_OPENAPI_GUARD_EXTENDED_NOT_EXECUTED — TRANSPORT_DEADLINE_AND_UNIVERSAL_RUNTIME_DECODING_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
