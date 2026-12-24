@@ -130,7 +130,13 @@ def make_gateway_router(engine,*,simulation:bool):
         return row
 
     def key_receipt(row):
-        return {**dict(row),'test_approved':row['approved_by'] is not None and row['revoked_by'] is None,
+        # Explicit response projection: internal database probe/locking columns
+        # must never leak into the strict public receipt contract.
+        fields=('key_id','organization_id','unit_id','set_id','operator_id','gateway_id',
+            'public_key_hex','binding_sha256','registered_by','registered_at',
+            'approved_by','approved_at','revoked_by','revoked_at')
+        return {**{field:row[field] for field in fields},
+            'test_approved':row['approved_by'] is not None and row['revoked_by'] is None,
             'simulated':True,'physical_activation_authorized':False}
 
     @router.post('',status_code=201,response_model=GatewayKeyReceiptResponse)
