@@ -91,7 +91,7 @@ function requestInit(path: string, options: ApiRequestOptions, signal: AbortSign
   const multipart = typeof FormData !== "undefined" && options.body instanceof FormData
   const body: BodyInit | undefined = options.body === undefined
     ? undefined
-    : multipart ? options.body : JSON.stringify(options.body)
+    : multipart ? options.body as FormData : JSON.stringify(options.body)
   return {
     method: options.method ?? (options.body ? "POST" : "GET"),
     headers: {
