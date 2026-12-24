@@ -653,6 +653,13 @@ def run(page, tokens):
                         const value = await response.json();
                         const features = value && value.features;
                         const featureValues = features && typeof features === 'object' ? Object.values(features) : [];
+                        const openapiResponse = await fetch('http://127.0.0.1:8000/openapi.json', {
+                          method: 'GET', cache: 'no-store', credentials: 'omit'
+                        });
+                        const openapi = openapiResponse.ok ? await openapiResponse.json() : null;
+                        const registeredContextPaths = openapi?.paths && typeof openapi.paths === 'object'
+                          ? Object.keys(openapi.paths).filter(path => path.endsWith('/context')).sort()
+                          : [];
                         const invalid = [];
                         if (value?.contract !== 'ARANYA-CAPABILITIES/1') invalid.push('contract');
                         if (!['development','test','staging','production'].includes(value?.runtime?.environment)) invalid.push('runtime.environment');
@@ -673,6 +680,9 @@ def run(page, tokens):
                           simulation_type: typeof value?.runtime?.simulation,
                           release_state: value?.runtime?.release_state ?? null,
                           domain_keys: value?.domains ? Object.keys(value.domains).sort() : [],
+                          domain_forest_enabled: value?.domains?.forest ?? null,
+                          openapi_status: openapiResponse.status,
+                          registered_context_paths: registeredContextPaths,
                           feature_keys: features ? Object.keys(features).sort() : [],
                           feature_count: featureValues.length,
                           forest_context: features?.forest_context ? {
