@@ -180,16 +180,29 @@ cmp qualification/web-wolfi-node-modules-build.sha256 qualification/web-wolfi-no
 
 cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-node22-diagnostic)
 ready=0
+probe_output=''
 for i in $(seq 1 30); do
-  if docker exec "$cid" "$runtime" -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Forest Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then
+  if probe_output=$(docker exec "$cid" "$runtime" -e '
+    fetch("http://127.0.0.1:3000/forest").then(async response=>{
+      const html=await response.text();
+      const match=html.match(/<h1[^>]*>(.*?)<\\/h1>/i);
+      const heading=match?match[1].replace(/<[^>]*>/g,"").slice(0,120):null;
+      const result={status:response.status,content_type:response.headers.get("content-type"),has_forest_heading:html.includes("Forest Operations Centre"),heading};
+      console.log(JSON.stringify(result));
+      if(!response.ok||!result.has_forest_heading)process.exit(1);
+    }).catch(error=>{console.log(JSON.stringify({fetch_error_type:error?.name??"Error"}));process.exit(1)});
+  ' 2>&1); then
     ready=1
     break
   fi
   sleep 1
 done
 if [ "$ready" != 1 ]; then
+  printf '%s\\n' "$probe_output" > qualification/web-wolfi-readiness-probe.txt
   docker logs "$cid" > qualification/web-wolfi-container.log 2>&1 || true
   docker inspect --format '{{json .State}}' "$cid" > qualification/web-wolfi-container-state.json || true
+  echo "WOLFI_NODE22_READINESS_PROBE" >&2
+  cat qualification/web-wolfi-readiness-probe.txt >&2 || true
   echo "WOLFI_NODE22_FRONTEND_READINESS_FAILED" >&2
   tail -n 100 qualification/web-wolfi-container.log >&2 || true
   cat qualification/web-wolfi-container-state.json >&2 || true
