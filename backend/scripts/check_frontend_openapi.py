@@ -183,7 +183,7 @@ def _check_request_schema_contracts(document: dict, source: str) -> int:
     }
     schemas = document.get("components", {}).get("schemas", {})
     for (path, method), (frontend_type, backend_schema) in bindings.items():
-        operation = paths.get(path, {}).get(method)
+        operation = paths.get(_normalize_path(path), {}).get(method)
         if not isinstance(operation, dict):
             raise RuntimeError(f"Missing OpenAPI operation: {method.upper()} {path}")
         request_schema = (
