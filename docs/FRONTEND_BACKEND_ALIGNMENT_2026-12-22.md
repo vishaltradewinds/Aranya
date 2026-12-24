@@ -383,3 +383,11 @@ Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — REC
 - Tightened frontend dossier receipt/export and nullable satellite comparison types to reflect the backend response envelopes.
 - Source review identified and removed an accidental duplicate spatial assessment response-model declaration before continuing. The response models and OpenAPI guard have not been executed or runtime-validated.
 - Remaining engineering scope is to reconcile any other frontend-consumed Forest endpoints without explicit response models, inspect the complete response contract map for drift, and then freeze implementation. Validation remains deferred. PR #3 open/draft/unmerged; production HOLD.
+
+## 24 Dec 2026 — Forest read-model continuation
+
+- Added explicit response models for the actor-scoped synthetic incident lifecycle projection and the signed measurement page, including nested measurement/diagnostic frame envelopes and non-activation flags.
+- Aligned the independent dossier-review queue with the field dossier receipt envelope by returning the same digest-checked receipt projection, including `created_at`, draft phase and synthetic/physical-activation flags. Added typed review decision receipts and engineering-export responses.
+- Extended the OpenAPI guard to cover lifecycle, measurement, independent dossier-review queue/export and decision receipt schemas, including nested lifecycle and measurement frame contracts.
+- Frontend dossier review receipt contract is now explicit. Field and review dossier queues share one consistent response shape rather than relying on optional/missing fields.
+- The remaining pass is a final source-only inventory of frontend-consumed routes and response contracts, followed by an implementation freeze. No validation has been run; do not interpret response-model registration as runtime verification.
