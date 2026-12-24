@@ -157,3 +157,25 @@ The correction is fixture-side; the executor's consent requirement is unchanged:
 **Verification status:** source changes committed to the existing PR #3 branch. The prior CI failure is explained by the stale direct-executor harness. The corrected exact head has not yet produced a visible CI run; therefore this increment is not marked test-passed. The synthetic fixture trust anchor itself still requires native PostgreSQL validation, including the consent foreign keys and immutability triggers.
 
 Checkpoint: `ARANYA-2026-12-24-AUTHENTICATED-CONSENT-PROBE`
+
+
+
+## 10. Native CI failure analysis and corrective source increment — 2026-12-24
+
+The exact-head CI batch for `cbcf31f3584a74353861685611beea3a97ae6073` exposed three source/qualification issues and two independent image-security/package-availability blockers:
+
+- Native PostgreSQL identity recorder: the generated PL/pgSQL function failed while assigning JSON-populated composite rows to typed row variables. The restricted recorder now uses explicit `SELECT * INTO` for both the request/approval row and consent row. No grant, role, executor, or consent policy was relaxed.
+- Backend OpenAPI source contract: the evidence lifecycle checker searched for the next route using an incorrectly escaped newline delimiter and failed to isolate the upload handler. The delimiter now matches the actual newline before the next router decorator. The evidence route's fail-closed storage requirements remain unchanged.
+- Previous native job also logged expected denial cases for restricted table/function access, immutable consent updates/deletes/truncate, and missing provenance storage. These are denial-test diagnostics, not by themselves evidence of a bypass. The actionable native failure was the composite-row assignment error.
+- Refreshed Distroless strict scan failed on HIGH/CRITICAL findings in the Debian 13.8 base audit. Preserve the finding output and strict threshold; do not suppress or mislabel this as a clean image.
+- Wolfi Node 22/24 and package-managed frontend qualification failed because the pinned exact package versions were not available in the current Chainguard package index. Keep application Node pins and lockfiles unchanged until a reviewed, security-equivalent package resolution is established.
+
+Corrective commits on the same PR branch:
+- `a2911c3ba9fdabb8b7db7cba5bd12bbf1e63a713` — explicit composite-row loading in the restricted recorder.
+- `086a034d2bc5dcc24031e6414e61876a542b4121` — correct evidence route source boundary in the OpenAPI checker.
+
+At this checkpoint, PR #3 remains open and draft, branch `cto/spatial-postgis-qualification`, exact head `086a034d2bc5dcc24031e6414e61876a542b4121`. No workflow run for this exact head was visible at the time of inspection. The earlier exact-head batch failed in native lab, backend CI and refreshed Distroless qualification; frontend CI passed; artifact dependency qualification was still in progress at first inspection and its Node/package-managed subjobs subsequently failed. The next gate is fresh CI on `086a034d`, including native PostgreSQL/PostGIS replay and the authenticated dual-consent probe. No test pass is claimed for these corrections.
+
+Production, merge, deployment, identity provisioning and field activation remain HOLD. The synthetic recorder is not a production authorization service; external dual-administrator authority evidence remains a separate blocker.
+
+Checkpoint: `ARANYA-2026-12-24-NATIVE-CI-FORENSIC-CORRECTION`
