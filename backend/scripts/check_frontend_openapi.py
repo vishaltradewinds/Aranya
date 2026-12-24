@@ -502,6 +502,18 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
         if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
             raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
 
+    dossier_mutations = {
+        ("/api/v1/forest/units/{unit_id}/dossiers", "post", "201"),
+        ("/api/v1/forest/units/{unit_id}/dossiers/{dossier_id}/request-review", "post", "200"),
+    }
+    for route, method, status_code in dossier_mutations:
+        operation = paths.get(_normalize_path(route), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing dossier receipt operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get(status_code, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != "DossierReceiptResponse":
+            raise RuntimeError(f"Dossier mutation receipt schema changed for {route}")
+
     nested = {
         ("DossierPageResponse", "items", "DossierReceiptResponse", "DossierReceiptContract"),
         ("AdvisoryTaskHistoryResponse", "events", "AdvisoryTaskEventResponse", "AdvisoryTaskEventContract"),
@@ -513,7 +525,7 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
             raise RuntimeError(f"Unexpected {parent}.{field} response schema")
         if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
             raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
-    return len(routes) + len(nested)
+    return len(routes) + len(dossier_mutations) + len(nested)
 
 
 
