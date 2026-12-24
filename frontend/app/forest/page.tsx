@@ -12,7 +12,7 @@ import GatewayPanel,{validGateway,type GatewayWorkspace} from "./gateway"
 import ReadinessPanel from "./readiness"
 import SpecialistPanel from "./specialist"
 import {lifecycleCsv} from "./lifecycle-export"
-import {apiJson,apiPaths,getCapabilities} from "../../lib/aranya-api"
+import {apiJson,apiOrigin,apiPaths,getCapabilities} from "../../lib/aranya-api"
 import type {DossierReceiptContract,ForestContextContract,ForestObservationQueueItem,ObservationHistoryContract,ObservationHistoryItem,ReviewedCandidatePage,DossierDraftRequest,DossierRequestReview,DossierReviewRequest,WildfireReviewRequest,LifecycleActionRequest,ObservationSubmitReceipt,DeviceHealthSnapshot,LifecycleSnapshotContract,LifecycleRowContract,DesignExportContract,SpatialAssessmentContract,AdvisoryTaskHistoryContract,DossierQueueContract,WildfireReviewQueueContract} from "../../lib/aranya-contracts"
 
 type Mode = "field" | "review" | "equipment" | "lifecycle"
@@ -51,8 +51,8 @@ function LifecycleActionForm({row,busy,submit}:{row:LifecycleRow;busy:boolean;su
       case "OPEN_INCIDENT":body={source_digest,reason};break
       case "ASSIGN_RESPONSE":body={source_digest,assigned_to:assignee.trim(),assignment_kind:kind,reason};break
       case "RECORD_EXECUTION":body={source_digest,outcome,note:reason};break
-      case "CLOSE_INCIDENT":body={execution_digest,reason};break
-      case "ASSESS_RECOVERY":body={execution_digest,assessment_kind:assessment,note:reason};break
+      case "CLOSE_INCIDENT":if(!execution_digest)return;body={execution_digest,reason};break
+      case "ASSESS_RECOVERY":if(!execution_digest)return;body={execution_digest,assessment_kind:assessment,note:reason};break
       default:return
     }
     void submit(row,body)
@@ -365,7 +365,7 @@ export default function ForestWorkspace() {
   function draftScope(h:ManualHistory,s:Session){
     if(h.unit_id!==s.unit||h.simulated!==true||h.operational_incident!==false||
       typeof h.draft_scope_sha256!=="string"||!/^[0-9a-f]{64}$/.test(h.draft_scope_sha256))throw new Error("Draft scope unavailable")
-    return JSON.stringify([window.location.origin,new URL(api).origin,h.draft_scope_sha256])
+    return JSON.stringify([window.location.origin,apiOrigin(),h.draft_scope_sha256])
   }
   async function backupManual(restore:boolean){
     if(!session||busy||session.mode!=="field"||!manualHistory)return
@@ -412,7 +412,7 @@ export default function ForestWorkspace() {
       if(format==="json")downloadExport(name+".json",JSON.stringify(packet,null,2),"application/json")
       else if(format==="lifecycle")downloadExport(name+"-lifecycle.csv",lifecycleCsv(packet),"text/csv;charset=utf-8")
       else{
-        const columns=["function","quantity","existing_quantity","new_quantity","daily_load_wh","incremental_equipment_inr","annual_maintenance_inr"]
+        const columns=["function","quantity","existing_quantity","new_quantity","daily_load_wh","incremental_equipment_inr","annual_maintenance_inr"] as const
         const lines=packet.engineering.result.equipment.map(row=>columns.map(key=>{
           const val=row[key]
           if(val===null)return "UNKNOWN"
