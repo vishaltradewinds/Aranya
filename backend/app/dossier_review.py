@@ -8,7 +8,7 @@ from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .design_snapshot import export_snapshot
-from .deployment_dossier import DossierPageResponse, EngineeringDossierExportResponse, _receipt
+from .deployment_dossier import DossierPageResponse, EngineeringDossierExportResponse, _digest, _receipt
 
 AUTH = '''SELECT 1 FROM forest_dossier_review_grants r
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -81,7 +81,8 @@ def make_dossier_review_router(engine, *, simulation: bool):
             lock=' FOR UPDATE OF d' if c.dialect.name=='postgresql' else ''
             row=c.execute(text('SELECT d.id,d.submitted_by,d.payload,d.digest FROM forest_deployment_dossiers d WHERE '+SCOPE+' AND d.id=:id'+lock),p).mappings().one_or_none()
             if row is None: raise HTTPException(404,'Review candidate not found')
-            integrity(row)
+            if _digest(row['payload']) != row['digest']:
+                raise HTTPException(409,'Dossier integrity check failed')
             try:
                 body=json.loads(row['payload'])
             except (ValueError,TypeError):
