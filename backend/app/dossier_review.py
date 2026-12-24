@@ -9,6 +9,7 @@ from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .design_snapshot import export_snapshot
+from .deployment_dossier import DossierPageResponse, EngineeringDossierExportResponse, DossierReceiptResponse, _receipt
 
 AUTH = '''SELECT 1 FROM forest_dossier_review_grants r
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -20,6 +21,19 @@ AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'
 AND r.active=true AND g.active=true AND f.active=true AND u.active=true'''
 SCOPE = 'd.organization_id=:org AND d.unit_id=:unit AND d.submitted_by<>:actor AND d.review_requested_at IS NOT NULL'
 JOIN = ' FROM forest_deployment_dossiers d LEFT JOIN forest_dossier_reviews r ON (r.organization_id,r.unit_id,r.dossier_id)=(d.organization_id,d.unit_id,d.id) '
+
+class DossierReviewReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    reviewed_by: str
+    digest: str
+    decision: Literal['READY_FOR_SYNTHETIC_ASSESSMENT', 'RETURN_FOR_CORRECTION']
+    reason: str
+    reviewed_at: str
+    dossier_id: str
+    phase: Literal['DRAFT']
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
+
 
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
@@ -49,15 +63,14 @@ def make_dossier_review_router(engine, *, simulation: bool):
             raise HTTPException(404,'Review context not found')
         return p
 
-    @router.get('')
+    @router.get('', response_model=DossierPageResponse)
     def queue(unit_id:str,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=authorize(c,unit_id,principal)
-            rows=c.execute(text('SELECT d.id,d.payload,d.digest,d.review_requested_at'+JOIN+'WHERE '+SCOPE+' AND r.dossier_id IS NULL ORDER BY d.review_requested_at,d.id LIMIT 101'),p).mappings().all()
-            for row in rows[:100]: integrity(row)
-            return {'items':[dict(row) for row in rows[:100]],'has_more':len(rows)>100,'simulated':True,'physical_activation_authorized':False}
+            rows=c.execute(text('SELECT d.id,d.payload,d.digest,d.created_at,d.review_requested_at'+JOIN+'WHERE '+SCOPE+' AND r.dossier_id IS NULL ORDER BY d.review_requested_at,d.id LIMIT 101'),p).mappings().all()
+            return {'items':[_receipt(row) for row in rows[:100]],'has_more':len(rows)>100,'simulated':True}
 
-    @router.get('/{dossier_id}/engineering-export')
+    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse)
     def engineering_export(unit_id:str,dossier_id:str,response:Response,principal:Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
         with engine.begin() as c:
@@ -66,7 +79,7 @@ def make_dossier_review_router(engine, *, simulation: bool):
             if row is None: raise HTTPException(404,'Review candidate not found')
             return export_snapshot(row,p['org'],unit_id)
 
-    @router.post('/{dossier_id}',status_code=201)
+    @router.post('/{dossier_id}',status_code=201,response_model=DossierReviewReceiptResponse)
     def decide(unit_id:str,dossier_id:str,payload:ReviewIn,response:Response,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=authorize(c,unit_id,principal)
