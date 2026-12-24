@@ -883,6 +883,27 @@ def _check_blocked_settlement_contracts(document: dict, source: str) -> int:
     return len(bindings)
 
 
+
+def _check_binary_evidence_download_contracts(document: dict) -> int:
+    bindings = (
+        "/api/v1/work/tasks/{task_id}/evidence/{evidence_id}",
+        "/api/v1/transactions/handovers/{handover_id}/packet/evidence/{evidence_id}",
+    )
+    required_headers = {"Content-Disposition", "X-Content-Type-Options", "Cache-Control", "Content-Length"}
+    for route in bindings:
+        operation = document.get("paths", {}).get(route, {}).get("get")
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing binary evidence download: GET {route}")
+        response = operation.get("responses", {}).get("200", {})
+        content = response.get("content", {})
+        schema = content.get("application/octet-stream", {}).get("schema", {})
+        if schema != {"type": "string", "format": "binary"}:
+            raise RuntimeError(f"Binary evidence media contract changed for {route}")
+        if not required_headers.issubset(set(response.get("headers", {}))):
+            raise RuntimeError(f"Binary evidence headers are incomplete for {route}")
+    return len(bindings)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -917,6 +938,7 @@ def main() -> int:
     root_legacy_contract_count = _check_root_health_and_legacy_evidence(document, source)
     signed_telemetry_contract_count = _check_signed_telemetry_receipt(document, source)
     blocked_settlement_contract_count = _check_blocked_settlement_contracts(document, source)
+    binary_download_contract_count = _check_binary_evidence_download_contracts(document)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -938,7 +960,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count + asu_satellite_contract_count + device_gateway_contract_count + root_legacy_contract_count + signed_telemetry_contract_count + blocked_settlement_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count + evidence_metadata_guard_count} evidence storage lifecycle/read guard(s) checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count + asu_satellite_contract_count + device_gateway_contract_count + root_legacy_contract_count + signed_telemetry_contract_count + blocked_settlement_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count + evidence_metadata_guard_count} evidence storage lifecycle/read guard(s) checked; {binary_download_contract_count} binary evidence download(s) contract-checked."
     )
     return 0
 
