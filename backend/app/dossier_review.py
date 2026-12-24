@@ -1,5 +1,4 @@
 """Independent synthetic dossier review; no statutory approval or phase advance."""
-import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Literal
