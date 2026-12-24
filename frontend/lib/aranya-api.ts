@@ -3,8 +3,16 @@ export type FeatureCapability = {
   mode: "managed" | "simulation" | "advisory" | "unavailable"
   reason: string
 }
-export type RuntimeCapability = { environment: string; application_domain: string; simulation: boolean; release_state: "HOLD" }
-export type DomainCapabilities = { forest: boolean; economy: boolean }
+export type RuntimeCapability = {
+  environment: string
+  application_domain: string
+  simulation: boolean
+  release_state: "HOLD"
+}
+export type DomainCapabilities = {
+  forest: boolean
+  economy: boolean
+}
 export type FeatureCapabilities = {
   forest_context: FeatureCapability
   forest_observations: FeatureCapability
