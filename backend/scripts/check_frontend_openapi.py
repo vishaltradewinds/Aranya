@@ -834,7 +834,10 @@ def _check_root_health_and_legacy_evidence(document: dict, source: str) -> int:
         operation = paths.get(route, {}).get(method)
         if not isinstance(operation, dict):
             raise RuntimeError(f"Missing health/audit/evidence operation: {method.upper()} {route}")
-        response = operation.get("responses", {}).get("200" if method == "get" or route == "/health/ready" else "201", {})
+        # FastAPI defaults POST responses to 200 unless the route explicitly
+        # declares 201 (the evidence-creation route is the only such binding).
+        response_status = "201" if route == "/api/v1/lots/{lot_id}/evidence" and method == "post" else "200"
+        response = operation.get("responses", {}).get(response_status, {})
         if method == "get" and backend_model in {"AuditRecordResponse", "LotEvidenceItemResponse"}:
             schema = response.get("content", {}).get("application/json", {}).get("schema", {})
             if schema.get("type") != "array" or _schema_ref_name(schema.get("items", {})) != backend_model:
