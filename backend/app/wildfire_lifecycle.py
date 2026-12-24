@@ -6,6 +6,34 @@ from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
 from .wildfire_response import _EXECUTOR
 
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
+
+
+class IncidentLifecycleItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    observation_id: str
+    kind: Literal["SMOKE", "FLAME", "HEAT"]
+    observed_at: str
+    stage: Literal["REVIEWED_CANDIDATE", "INCIDENT_OPENED", "RESPONSE_ASSIGNED", "EXECUTION_DECLARED", "EXECUTION_INCOMPLETE", "CLOSED", "RECOVERY_ASSESSMENT_DECLARED"]
+    next_action: Literal["OPEN_INCIDENT", "ASSIGN_RESPONSE", "RECORD_EXECUTION", "CLOSE_INCIDENT", "ASSESS_RECOVERY"] | None
+    source_digest: str
+    execution_digest: str | None
+    assessment_kind: Literal["BASELINE_REQUIRED", "MONITORING_PLAN_REQUIRED", "SPECIALIST_REVIEW_REQUIRED"] | None
+
+
+class IncidentLifecycleResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_id: str
+    items: list[IncidentLifecycleItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+    ecological_outcome_verified: Literal[False]
+
+
 _GRANTS=(('can_open','wildfire:incident-open-test','forest_incident_grants'),
          ('can_assign','wildfire:response-assign-test','forest_response_grants'),
          ('can_close','wildfire:incident-close-test','forest_closure_grants'),
@@ -33,7 +61,7 @@ _ROWS="""SELECT o.id AS observation_id,o.kind,o.observed_at,o.payload_sha256 AS 
 def make_lifecycle_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-lifecycle-read'])
 
-    @router.get('/incident-lifecycle')
+    @router.get('/incident-lifecycle', response_model=IncidentLifecycleResponse)
     def lifecycle(response:Response,unit_id:str=Path(min_length=1,max_length=40),
                   principal:Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
