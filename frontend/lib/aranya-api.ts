@@ -191,7 +191,6 @@ export const apiPaths = {
     taskReviewReceipt: (taskId: string, outcomeId: string) => "/api/v1/work/tasks/" + segment(taskId) + "/outcomes/" + segment(outcomeId) + "/review/receipt",
     reviewAssignments: "/api/v1/work/review-assignments",
     handovers: "/api/v1/transactions/handovers",
-    handover: (id: string) => "/api/v1/transactions/handovers/" + segment(id),
     handoverPacket: (id: string) => "/api/v1/transactions/handovers/" + segment(id) + "/packet",
     handoverReceipt: (id: string) => "/api/v1/transactions/handovers/" + segment(id) + "/receipt",
     handoverAccept: (id: string) => "/api/v1/transactions/handovers/" + segment(id) + "/accept",
