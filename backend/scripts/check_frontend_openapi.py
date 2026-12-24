@@ -516,6 +516,27 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
     return len(routes) + len(nested)
 
 
+
+def _check_scientific_planning_response_contracts(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    paths = {_normalize_path(path): methods for path, methods in document.get("paths", {}).items()}
+    routes = {
+        ("/api/v1/forest/units/{unit_id}/site-design", "post"): ("SiteDesignPreviewResponse", "SiteDesignPreviewResponse"),
+        ("/api/v1/forest/units/{unit_id}/site-design/preparedness", "post"): ("PreparednessPreviewResponse", "PreparednessPreviewResponse"),
+        ("/api/v1/forest/units/{unit_id}/site-design/ecology", "post"): ("EcologyPreviewResponse", "EcologyPreviewResponse"),
+    }
+    for (route, method), (frontend_type, backend_schema) in routes.items():
+        operation = paths.get(_normalize_path(route), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing planning response operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != backend_schema:
+            raise RuntimeError(f"Planning response schema changed for {route}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+    return len(routes)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -537,6 +558,7 @@ def main() -> int:
     receipt_response_contract_count = _check_receipt_response_contracts(document, source)
     forest_workspace_contract_count = _check_forest_workspace_response_contracts(document, source)
     dossier_specialist_contract_count = _check_dossier_and_specialist_response_contracts(document, source)
+    scientific_planning_contract_count = _check_scientific_planning_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -556,7 +578,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count} response/nested schemas field-checked."
     )
     return 0
 
