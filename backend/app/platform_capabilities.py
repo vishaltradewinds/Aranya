@@ -44,11 +44,10 @@ class PlatformCapabilitiesResponse(BaseModel):
 
 
 def capability_document(app, runtime) -> dict:
-    paths = {
-        getattr(route, "path", "")
-        for route in app.routes
-        if isinstance(getattr(route, "path", None), str)
-    }
+    # FastAPI may expose included routers as deferred route wrappers in
+    # app.routes. The generated OpenAPI path map resolves those wrappers and
+    # represents the routes actually mounted on this application.
+    paths = set(app.openapi().get("paths", {}))
 
     def exact(path: str) -> bool:
         return path in paths
