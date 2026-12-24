@@ -89,13 +89,16 @@ async function withRequestDeadline<T>(
 function requestInit(path: string, options: ApiRequestOptions, signal: AbortSignal): RequestInit {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path")
   const multipart = typeof FormData !== "undefined" && options.body instanceof FormData
+  const body: BodyInit | undefined = options.body === undefined
+    ? undefined
+    : multipart ? options.body : JSON.stringify(options.body)
   return {
     method: options.method ?? (options.body ? "POST" : "GET"),
     headers: {
       ...(options.token ? { Authorization: "Bearer " + options.token } : {}),
       ...(options.body && !multipart ? { "Content-Type": "application/json" } : {}),
     },
-    body: options.body ? (multipart ? options.body : JSON.stringify(options.body)) : undefined,
+    body,
     signal,
     cache: "no-store",
     redirect: "error",
