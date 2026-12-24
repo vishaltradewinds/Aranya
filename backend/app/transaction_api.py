@@ -201,7 +201,16 @@ def inspect_handover_packet(handover_id:str,principal:Principal=require_active_p
             raise HTTPException(404,"Handover packet not found")
         return {"packet":packet.packet,"packet_digest":packet.packet_digest,"state":h.state}
 
-@router.get("/handovers/{handover_id}/packet/evidence/{evidence_id}")
+@router.get("/handovers/{handover_id}/packet/evidence/{evidence_id}", responses={200: {
+        "description": "Scoped binary evidence download; not a JSON response.",
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        "headers": {
+            "Content-Disposition": {"schema": {"type": "string"}},
+            "X-Content-Type-Options": {"schema": {"type": "string"}},
+            "Cache-Control": {"schema": {"type": "string"}},
+            "Content-Length": {"schema": {"type": "integer"}},
+        },
+    }})
 def read_handover_evidence(handover_id:str,evidence_id:str,principal:Principal=require_active_permission("transaction:accept")):
     with SessionLocal() as db:
         h,t=recipient_handover(db,handover_id,principal)
