@@ -217,3 +217,36 @@ Observed workflow evidence:
 At the time of this checkpoint, PR #3 remains open, draft, unmerged, and based on `cto/forest-conservation-reconciliation`. Continue only on `cto/spatial-postgis-qualification`. No merge, deployment, production DB/config mutation, real identity provisioning or field activation is authorized. Production remains HOLD.
 
 Checkpoint: `ARANYA-2026-12-24-NATIVE-IDENTITY-AND-BROWSER-FOLLOW-UP`
+
+
+## 13. Backend fixture isolation, response contracts and browser navigation — 2026-12-24
+
+The next CI forensic pass produced the following bounded corrections on the existing PR #3 branch:
+
+- The default economy API tests now create their ORM schema only after asserting the configured engine is SQLite. This fixes missing `organizations` tables in isolated test modules without permitting test bootstrap against a managed database.
+- The AI session endpoint omits optional epoch capability fields when they are absent. The AI-boundary mock now returns the complete strict interpretation response contract.
+- Application-profile tests now treat `/api/v1/platform/capabilities` as a shared platform route, rather than incorrectly classifying it as an economy-only route.
+- Engineering dossier export omits optional qualification, diagnostics, lifecycle and commissioning sections when absent; immutable stored dossier content and integrity checks are unchanged.
+- Documentary review and handover receipt recovery responses now set `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+- Evidence-object upload now checks the authenticated lot scope before disclosing whether durable object storage is configured. The test uses a synthetic fake object-store adapter with the production call signature.
+- Direct unit calls to the AI session route now supply an explicit FastAPI `Response` object; this tests the route implementation without accidentally passing a principal as the response object.
+- The native browser smoke now waits for DOM content rather than `networkidle`, which is not a reliable readiness signal for a live Next.js page with persistent network activity.
+
+Relevant commits:
+- `dfbf595377d922d8fa66e6804c527aeb84b01d61` and `6d8a09fa7589461af2dd97247da50ef518d64f7b` — isolated SQLite schema initialization for economy API tests.
+- `0692dc09f2514eb40e391b0de6babb539a053f2d` — omit absent AI session epoch fields.
+- `9a1c431574e6c5c1b5821047ea338496a37d11b2` — complete AI interpretation test fixture.
+- `ba5b1d3d49f82090964c2e9265a3583fe94c678f` — shared platform capability route classification.
+- `42caf203b42096df5be6243f0d655e5e74f6f88a` — omit absent optional engineering export sections.
+- `b5ee983ae333a7f7bf36c06dcce54f8a9277dd2b` and `b8240541a2d038d6513b42a8051072b8bec488f7` — no-store receipt recovery headers.
+- `965017286103bb25667f0673a91b8b290bf7ec59` — browser DOM readiness.
+- `73bc3cea4c4bbaaa24263561fa7d46064fc6e132` and `8bfc06a435f8c18fd58d0a540acc6ea193ee4589` — explicit Response injection in direct route tests.
+- `71342518098a52d3cfbbbeb9ca30781ca5df57ce` and `b9fd2d4c66b48872ef7f25b91aa3a873c4006dd1` — evidence scope-before-storage check and synthetic object-store test adapter.
+
+Latest available backend CI evidence is still from the preceding source head and reported 1,987 passed, 14 failed and 9 errors. The above corrections require a fresh exact-head run before any pass claim. The latest native run reached the browser test after the database, identity, authenticated consent and rollback gates, then failed at initial navigation; the navigation readiness check is corrected, but a fresh exact-head browser run is still required.
+
+Security remains a hard blocker: the artifact scan reported 54 HIGH findings in the Debian 13.8 API filesystem diagnostic, spanning 17 distinct vulnerability IDs; the refreshed Distroless scan also failed its HIGH/CRITICAL gate. Wolfi frontend builds still cannot resolve the exact pinned Node package versions `22.23.5-r0` and `24.24.0-r0`; the package-managed frontend candidate also failed. No CVE suppression, scanner-threshold relaxation, dependency downgrade or lockfile weakening was made.
+
+PR #3 remains open, draft and unmerged on `cto/spatial-postgis-qualification`. No production database/configuration mutation, merge, deployment, real identity provisioning or field activation is authorized. Production remains HOLD.
+
+Checkpoint: `ARANYA-2026-12-24-BACKEND-AND-BROWSER-FORENSIC-CORRECTIONS`
