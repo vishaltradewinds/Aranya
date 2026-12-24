@@ -1,7 +1,8 @@
 """Rollback-only native authenticated creation and independent approval.
 
-Explicit unbound synthetic roots are used solely to stage enrolled HQ accounts
-through the existing executor. They never get signed managed sessions.
+Fixed synthetic HQ identities are seeded as disposable canonical fixtures.
+Actual target lifecycle requests and approvals use independent signed sessions,
+immutable consent recording, and the confirmed rollback-only executor.
 """
 import json,time,sys
 from dataclasses import replace
