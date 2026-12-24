@@ -40,6 +40,23 @@ class Decision(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     digest: str = Field(pattern=r'^[0-9a-f]{64}$')
 
+class DeviceProvisionReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    key: str
+    operator: str
+    device: Literal['camera-01','gas-01','weather-01']
+    pub: str
+    active: bool
+    digest: str
+    registered_by: str
+    registered_at: str
+    approved_by: str | None
+    approved_at: str | None
+    revoked_by: str | None
+    revoked_at: str | None
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
+
 
 def digest(p):
     return sha256(json.dumps({k:p[k] for k in ('org','unit','set','key','operator','device','pub')},sort_keys=True,separators=(',',':')).encode()).hexdigest()
@@ -81,7 +98,7 @@ def make_device_provision_router(engine, *, simulation: bool):
         if digest({**p,**row}) != row['digest']: raise HTTPException(409,'Device binding changed')
         return row
 
-    @router.post('',status_code=201)
+    @router.post('',status_code=201,response_model=DeviceProvisionReceiptResponse)
     def register(unit_id:str,set_id:str,payload:Registration,principal:Principal=Depends(current_forest_principal)):
         try:
             with engine.begin() as c:
@@ -97,7 +114,7 @@ def make_device_provision_router(engine, *, simulation: bool):
         except IntegrityError:
             raise HTTPException(409,'Device identity or slot already registered') from None
 
-    @router.post('/{key_id}/approve-test')
+    @router.post('/{key_id}/approve-test',response_model=DeviceProvisionReceiptResponse)
     def approve(unit_id:str,set_id:str,key_id:str,payload:Decision,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=scope(c,principal,unit_id,set_id,'APPROVE'); p['key']=key_id
@@ -110,7 +127,7 @@ def make_device_provision_router(engine, *, simulation: bool):
             c.execute(text('UPDATE virtual_device_provision_records SET approved_by=:actor,approved_at=:now WHERE key_id=:key'),p)
             return receipt(load(c,p))
 
-    @router.post('/{key_id}/revoke-test')
+    @router.post('/{key_id}/revoke-test',response_model=DeviceProvisionReceiptResponse)
     def revoke(unit_id:str,set_id:str,key_id:str,payload:Decision,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=scope(c,principal,unit_id,set_id,'REVOKE'); p['key']=key_id
