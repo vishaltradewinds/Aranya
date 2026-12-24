@@ -82,10 +82,10 @@ class DossierReceiptResponse(BaseModel):
     digest: str
     created_at: str
     review_requested_at: str | None
-    phase: str
+    phase: Literal['DRAFT']
     review_requested: bool
-    simulated: bool
-    physical_activation_authorized: bool
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
 
 
 class DossierPageResponse(BaseModel):
@@ -127,7 +127,7 @@ def make_dossier_router(engine, *, simulation: bool):
             raise HTTPException(404, 'Dossier context not found')
         return p
 
-    @router.post('', status_code=201)
+    @router.post('', status_code=201, response_model=DossierReceiptResponse)
     def create(payload: DraftIn, response: Response, unit_id: str = Path(min_length=1,max_length=40),
                principal: Principal = Depends(current_forest_principal)):
         with engine.begin() as c:
@@ -191,7 +191,7 @@ def make_dossier_router(engine, *, simulation: bool):
             if row is None: raise HTTPException(404,'Dossier not found')
             return export_snapshot(row,p['org'],unit_id)
 
-    @router.post('/{dossier_id}/request-review')
+    @router.post('/{dossier_id}/request-review', response_model=DossierReceiptResponse)
     def request_review(payload: SubmitIn, unit_id: str = Path(min_length=1,max_length=40),
                        dossier_id: str = Path(min_length=1,max_length=36), principal: Principal = Depends(current_forest_principal)):
         with engine.begin() as c:
