@@ -353,7 +353,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
       (r.outcome&&(!validId(r.outcome.id,"ARO")||r.outcome.task_id!==task.id||!isDigest(r.outcome.manifest_digest)))||
       (r.handover&&(!validId(r.handover.id,"ARH")||r.handover.task_id!==task.id||r.handover.from_party!==session.identity.user_id||!isDigest(r.handover.packet_digest))))
       throw new Error("Unexpected recovery records")
-    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome);setProposal(r.handover)
+    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome)
     if(heldTask.current===task.id){heldTask.current=null;setWriteHold(false)}
   }
   function speak(){
