@@ -624,7 +624,7 @@ def run(page, tokens):
     except Exception as exc:
         # Emit only non-sensitive navigation metadata; never browser exception text,
         # request headers, tokens, cookies, storage values or page body contents.
-        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection', 'field measurement device button'):
+        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection', 'field measurement device button', 'session observation queue lost network retry'):
             try:
                 diagnostic = {
                     'url': page.url,
@@ -656,6 +656,12 @@ def run(page, tokens):
                     'weather_device_text': page.locator('[data-equipment-key="lab-weather-01"]').all_text_contents()[:2],
                     'weather_measurement_button_count': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count(),
                     'weather_measurement_button_disabled': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).is_disabled() if page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count() else None,
+                    'session_queue_text': page.get_by_role('region',name='Session-only observation queue').all_text_contents()[:2],
+                    'refresh_button_count': page.get_by_role('button',name='↻ Refresh',exact=True).count(),
+                    'refresh_button_disabled': page.get_by_role('button',name='↻ Refresh',exact=True).is_disabled() if page.get_by_role('button',name='↻ Refresh',exact=True).count() else None,
+                    'retry_button_count': page.get_by_role('button',name='Retry exact draft',exact=True).count(),
+                    'retry_button_disabled': page.get_by_role('button',name='Retry exact draft',exact=True).is_disabled() if page.get_by_role('button',name='Retry exact draft',exact=True).count() else None,
+                    'visible_error_paragraphs': page.locator('main .messages p').all_text_contents()[:5],
                     'main_heading_text': page.locator('main h1,main h2').all_text_contents()[:12],
                     'capability_contract': page.evaluate("""async () => {
                       try {
