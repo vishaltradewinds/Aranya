@@ -196,3 +196,24 @@ Corrective commits:
 No passing qualification is claimed for these changes until fresh workflows on the latest exact head complete. Production, merge, deployment, identity provisioning and field activation remain HOLD.
 
 Checkpoint: `ARANYA-2026-12-24-RECORDER-PROBE-ISOLATION`
+
+
+## 12. Native identity, reviewer, test-fixture and browser acceptance follow-up — 2026-12-24
+
+The follow-on exact-head runs isolated additional test and contract defects. Corrections were made only on the existing PR #3 branch; none changes production authorization or relaxes security controls.
+
+- The native missing-recorder probe initially reused an already recorded request ID, so duplicate-request validation prevented it from reaching the missing-recorder persistence boundary. It now uses a distinct synthetic request ID and recomputed digest.
+- The confirmed-execution test restored a mutated synthetic HQ provider proof to a hard-coded digest instead of the fixture's original SHA-256. It now restores the exact deterministic provider digest. The native verifier identified the mismatch as `proof_digest`; subsequent native runs passed migration replay, identity schema/privilege checks, rollback-only lifecycle transitions, authenticated request/approval recording, and actual forest recording login acceptance.
+- The confirmed-execution lab now reports only failed provenance field names when a mismatch occurs. This is diagnostic-only; all authorization comparisons remain enforced.
+- The dossier reviewer called an undefined `integrity` helper. It now uses the canonical `_digest` function and returns the existing 409 integrity response on mismatch. Its SQLite test fixture now includes the migration's required `created_at` column.
+- The managed identity resolution test contained JavaScript `.repeat(64)` expressions in Python fixture code. These are now Python string repetition; the seeded forest identity is asserted as a valid current identity instead of incorrectly expecting no result.
+- The isolated lab page smoke previously expected the obsolete `Virtual Operations Centre` heading. It now checks that the `/forest` route returns an HTML document. The Chromium browser test's initial heading assertion was also updated to the current `Forest Operations Centre` heading.
+
+Observed workflow evidence:
+- Run `51583414625` on source head `091b72cbf1c7479c65537cd6d7d98a3c449c2fb2`: PostgreSQL/PostGIS replay, identity schema and privileges, rollback-only lifecycle, authenticated consent recording, restricted login, TLS/MQTT, backup/restore, and dossier acceptance progressed successfully. It then failed at browser `initial navigation` because the browser test still expected the obsolete heading. The heading assertion is corrected in commit `c63a3f85fed8ef2c4fc23cee88e09baab93f4771`; a fresh exact-head run is required.
+- Backend CI run `51583324593` on the earlier source head reported 1,987 passed, 14 failed and 9 errors. The previously identified dossier-review fixture, Python `.repeat`, and forest-resolution assertion defects were corrected; the remaining failures include separate AI-boundary, commercial identity/work authority, deployment-dossier contract, and SQLite API/network fixture issues. Do not describe backend CI as green.
+- Refreshed Distroless qualification continues to fail the strict HIGH/CRITICAL scan; the refreshed upstream base reports HIGH `CVE-2026-146838` on glibc. Wolfi frontend Node 22/24 jobs continue to fail because the exact pinned package versions are unavailable in the current package index. No pin, lockfile, scanner threshold or vulnerability finding was suppressed.
+
+At the time of this checkpoint, PR #3 remains open, draft, unmerged, and based on `cto/forest-conservation-reconciliation`. Continue only on `cto/spatial-postgis-qualification`. No merge, deployment, production DB/config mutation, real identity provisioning or field activation is authorized. Production remains HOLD.
+
+Checkpoint: `ARANYA-2026-12-24-NATIVE-IDENTITY-AND-BROWSER-FOLLOW-UP`
