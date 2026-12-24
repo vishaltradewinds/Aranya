@@ -756,6 +756,25 @@ def _check_evidence_metadata_read_guard(source: str) -> int:
     return 1
 
 
+def _check_asu_and_satellite_response_contracts(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    paths = {_normalize_path(path): methods for path, methods in document.get("paths", {}).items()}
+    bindings = (
+        ("/api/v1/forest/units/{unit_id}/asu-sets", "get", "200", "ASUSetListResponse", "ASUSetListContract"),
+        ("/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment/satellite-fixtures", "post", "201", "SatelliteFixtureReceiptResponse", "SatelliteFixtureReceiptContract"),
+    )
+    for route, method, status, backend_model, frontend_model in bindings:
+        operation = paths.get(_normalize_path(route), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing ASU/satellite response operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != backend_model:
+            raise RuntimeError(f"Response schema changed for {route}")
+        if _typescript_fields(source, frontend_model) != set(schemas.get(backend_model, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_model} fields differ from OpenAPI {backend_model}")
+    return len(bindings)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -785,6 +804,7 @@ def main() -> int:
     evidence_object_contract_count = _check_evidence_object_response_contracts(document, source)
     evidence_storage_lifecycle_count = _check_evidence_storage_lifecycle(source)
     evidence_metadata_guard_count = _check_evidence_metadata_read_guard(source)
+    asu_satellite_contract_count = _check_asu_and_satellite_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
