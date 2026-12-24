@@ -314,6 +314,18 @@ export type DossierReceiptContract = {
   simulated: true
   physical_activation_authorized: false
 }
+export type DossierReviewReceiptContract = {
+  reviewed_by: string
+  digest: string
+  decision: "READY_FOR_SYNTHETIC_ASSESSMENT" | "RETURN_FOR_CORRECTION"
+  reason: string
+  reviewed_at: string
+  dossier_id: string
+  phase: "DRAFT"
+  simulated: true
+  physical_activation_authorized: false
+}
+
 export type DossierReviewRequest = {
   digest: string
   decision: "READY_FOR_SYNTHETIC_ASSESSMENT" | "RETURN_FOR_CORRECTION"
