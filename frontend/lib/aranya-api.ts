@@ -47,36 +47,77 @@ export function apiOrigin(): string {
   }
   return url.origin
 }
-export async function apiFetch(path: string, options: {
+type ApiRequestOptions = {
   token?: string
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   body?: object | FormData
   signal?: AbortSignal
-} = {}): Promise<Response> {
+  timeoutMs?: number
+}
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000
+const MAX_REQUEST_TIMEOUT_MS = 120_000
+
+function requestTimeout(options: ApiRequestOptions): number {
+  const timeout = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_REQUEST_TIMEOUT_MS) {
+    throw new Error(`ARANYA API timeoutMs must be an integer between 1 and ${MAX_REQUEST_TIMEOUT_MS}`)
+  }
+  return timeout
+}
+
+async function withRequestDeadline<T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  callerSignal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController()
+  const abortFromCaller = () => controller.abort(callerSignal?.reason)
+  if (callerSignal?.aborted) abortFromCaller()
+  else callerSignal?.addEventListener("abort", abortFromCaller, { once: true })
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("ARANYA API request deadline exceeded", "TimeoutError")),
+    timeoutMs,
+  )
+  try {
+    return await operation(controller.signal)
+  } finally {
+    clearTimeout(timer)
+    callerSignal?.removeEventListener("abort", abortFromCaller)
+  }
+}
+
+function requestInit(path: string, options: ApiRequestOptions, signal: AbortSignal): RequestInit {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Invalid API path")
   const multipart = typeof FormData !== "undefined" && options.body instanceof FormData
-  const response = await fetch(apiOrigin() + path, {
+  return {
     method: options.method ?? (options.body ? "POST" : "GET"),
     headers: {
       ...(options.token ? { Authorization: "Bearer " + options.token } : {}),
       ...(options.body && !multipart ? { "Content-Type": "application/json" } : {}),
     },
     body: options.body ? (multipart ? options.body : JSON.stringify(options.body)) : undefined,
-    signal: options.signal,
+    signal,
     cache: "no-store",
     redirect: "error",
     credentials: "omit",
-  })
-  if (!response.ok) throw new ApiError(response.status)
-  return response
+  }
 }
-export async function apiJson<T>(path: string, options: {
-  token?: string
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  body?: object | FormData
-  signal?: AbortSignal
-} = {}): Promise<T> {
-  return (await apiFetch(path, options)).json() as Promise<T>
+
+export async function apiFetch(path: string, options: ApiRequestOptions = {}): Promise<Response> {
+  const timeoutMs = requestTimeout(options)
+  return withRequestDeadline(async signal => {
+    const response = await fetch(apiOrigin() + path, requestInit(path, options, signal))
+    if (!response.ok) throw new ApiError(response.status)
+    return response
+  }, options.signal, timeoutMs)
+}
+export async function apiJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const timeoutMs = requestTimeout(options)
+  return withRequestDeadline(async signal => {
+    const response = await fetch(apiOrigin() + path, requestInit(path, options, signal))
+    if (!response.ok) throw new ApiError(response.status)
+    return await response.json() as T
+  }, options.signal, timeoutMs)
 }
 export async function getCapabilities(signal?: AbortSignal): Promise<AranyaCapabilities> {
   const value = await apiJson<AranyaCapabilities>("/api/v1/platform/capabilities", { signal })
