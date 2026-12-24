@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `ee7cbd5833f9ee982a81e907cc8e4ee34816cac2`
+Reviewed code head: `3b54a96b50daa03c458e253ebd3618c717270283`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -211,3 +211,13 @@ Freeze can be requested only after all of the following are documented:
 - No tests, typechecks, builds, OpenAPI guard execution, CI, migrations, runtime/database probes, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred; engineering freeze and production release remain on HOLD.
 
 - Binary evidence download routes now have explicit OpenAPI response documentation for `application/octet-stream` binary payloads and the headers already emitted by the handlers (`Content-Disposition`, `X-Content-Type-Options`, `Cache-Control`, and generated `Content-Length`). The drift guard checks both task-evidence and handover-evidence download contracts. No range/resume support is claimed or added; cancellation behavior remains framework-level and requires runtime qualification.
+
+
+## Source-only engineering continuation — conditional router exposure inventory
+
+- Extended the AST-only source inventory to record each `app.include_router(...)` call, the router/factory expression, and the enclosing conditional expressions. This makes runtime exposure conditions visible without importing FastAPI application modules or evaluating environment flags.
+- The current `main.py` source declares six economy routers under `RUNTIME.economy_enabled`; two forest routers under `RUNTIME.forest_enabled`; and nineteen additional forest simulation routers only when forest is enabled, environment is `development` or `test`, and simulation mode is enabled. The economy legacy routes are attached to a local `APIRouter` and their decorators are separately in `main.py`; they are not counted as `include_router` calls. This is source declaration only; actual deployment environment values and generated OpenAPI remain unverified.
+- The scanner records router factory expressions and condition stacks but does not resolve imported symbols, evaluate flags, expand nested router prefixes, or prove the final runtime route table. It remains a source heuristic and has not been executed.
+- Database ownership classification remains a blocker. Existing commercial scopes and current-identity checks establish application-level scoping for selected commercial routes; forest context and review grants establish selected forest scopes. The schema inventory is designed to collect actual table ownership, RLS flags/policies, grants, role membership, triggers and functions, but no live catalog inventory was executed. Do not apply blanket RLS or infer that all ORM/Alembic tables are tenant-protected.
+- Next engineering work: create a full source-based table/route scope crosswalk from ORM metadata, migrations, and query joins; label global, organization-scoped, object-scoped, and unclassified entities with evidence; then define per-role database policy requirements. Live database qualification remains deferred.
+- No tests, builds, typechecks, scanner execution, OpenAPI guard execution, CI, migrations, runtime/database probes, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Engineering freeze and production release remain on HOLD.
