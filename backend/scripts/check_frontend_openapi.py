@@ -438,6 +438,50 @@ def _check_receipt_response_contracts(document: dict, source: str) -> int:
     return len(bindings)
 
 
+
+def _check_forest_workspace_response_contracts(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    paths = {_normalize_path(path): methods for path, methods in document.get("paths", {}).items()}
+    routes = {
+        "/api/v1/forest/units/{unit_id}/device-health": ("DeviceHealthSnapshot", "DeviceHealthResponse"),
+        "/api/v1/forest/units/{unit_id}/equipment-workspace": ("EquipmentWorkspaceContract", "EquipmentWorkspaceResponse"),
+        "/api/v1/forest/units/{unit_id}/gateway-workspace": ("GatewayWorkspaceContract", "GatewayWorkspaceResponse"),
+        "/api/v1/forest/units/{unit_id}/spatial-workspace": ("SpatialWorkspaceContract", "SpatialWorkspaceResponse"),
+    }
+    for route, (frontend_type, backend_schema) in routes.items():
+        operation = paths.get(_normalize_path(route), {}).get("get")
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing Forest workspace response operation: GET {route}")
+        schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != backend_schema:
+            raise RuntimeError(f"Forest workspace response schema changed for {route}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+
+    nested = {
+        ("DeviceHealthResponse", "items", "DeviceHealthItemResponse", "DeviceHealthItem"),
+        ("EquipmentWorkspaceResponse", "items", "EquipmentSetResponse", "EquipmentSetRecord"),
+        ("EquipmentSetResponse", "devices", "EquipmentDeviceResponse", "EquipmentDeviceRecord"),
+        ("GatewayWorkspaceResponse", "items", "GatewaySetResponse", "GatewaySetRecord"),
+        ("GatewaySetResponse", "keys", "GatewayKeyResponse", "GatewayKeyRecord"),
+        ("GatewayKeyResponse", "latest_verified_receipt", "GatewayReceiptResponse", "GatewayReceiptContract"),
+        ("SpatialWorkspaceResponse", "bounds", "SpatialBoundsResponse", "SpatialBoundsContract"),
+        ("SpatialWorkspaceResponse", "items", "SpatialPointResponse", "SpatialPointContract"),
+    }
+    for parent, field, backend_item, frontend_item in nested:
+        prop = schemas.get(parent, {}).get("properties", {}).get(field, {})
+        actual = _schema_ref_name(prop)
+        if actual is None:
+            actual = next((_schema_ref_name(option) for option in prop.get("anyOf", []) if _schema_ref_name(option)), None)
+        if field in {"items", "devices", "keys"}:
+            actual = _schema_ref_name(prop.get("items", {}))
+        if actual != backend_item:
+            raise RuntimeError(f"Unexpected {parent}.{field} response schema")
+        if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
+    return len(routes) + len(nested)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     builders = _builder_paths(source)
@@ -457,6 +501,7 @@ def main() -> int:
     outcome_response_contract_count = _check_economy_outcome_response_contracts(document, source)
     handover_response_contract_count = _check_handover_response_contracts(document, source)
     receipt_response_contract_count = _check_receipt_response_contracts(document, source)
+    forest_workspace_contract_count = _check_forest_workspace_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -476,7 +521,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count} response/nested schemas field-checked."
+        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count} response/nested schemas field-checked."
     )
     return 0
 
