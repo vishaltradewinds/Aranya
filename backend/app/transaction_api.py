@@ -119,6 +119,11 @@ class HandoverIn(BaseModel):
 class AcceptIn(BaseModel):
     expected_digest:str|None=Field(default=None,pattern=r"^[0-9a-f]{64}$")
     notes:str|None=Field(default=None,max_length=1000)
+class SettlementOperationErrorResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    detail: str
+
+
 class SettlementIn(BaseModel):
     payer:str=Field(min_length=1,max_length=100)
     payee:str=Field(min_length=1,max_length=100)
@@ -245,13 +250,13 @@ def accept_handover(handover_id:str,p:AcceptIn,principal:Principal=require_activ
         t.state="EVIDENCE_PENDING";t.updated_at=datetime.now(timezone.utc)
         db.commit();return {"id":h.id,"state":h.state,"accepted_by":h.accepted_by,"accepted_at":h.accepted_at}
 
-@router.post("/tasks/{task_id}/settlements",status_code=201)
+@router.post("/tasks/{task_id}/settlements",status_code=409,response_model=SettlementOperationErrorResponse)
 def create_settlement(task_id:str,p:SettlementIn,principal:Principal=require_active_permission("transaction:settlement")):
     with SessionLocal() as db:
         scoped_task(db,task_id,principal,write=True)
         raise HTTPException(409,"Settlement authority and verified payable outcome not yet qualified")
 
-@router.post("/settlements/{settlement_id}/accept")
+@router.post("/settlements/{settlement_id}/accept",status_code=404,response_model=SettlementOperationErrorResponse)
 def accept_settlement(settlement_id:str,principal:Principal=require_active_permission("transaction:accept")):
     # No historical proposal has a qualified immutable party/value binding.
     # Do not disclose existence, change records, or initiate a payment.
