@@ -75,6 +75,42 @@ def _receipt(row):
             'simulated': True, 'physical_activation_authorized': False}
 
 
+class DossierReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    payload: dict
+    digest: str
+    created_at: str
+    review_requested_at: str | None
+    phase: str
+    review_requested: bool
+    simulated: bool
+    physical_activation_authorized: bool
+
+
+class DossierPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[DossierReceiptResponse]
+    has_more: bool
+    simulated: bool
+
+
+class EngineeringDossierExportResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contract: str
+    dossier_id: str
+    dossier_sha256: str
+    unit_id: str
+    engineering: dict
+    qualification: dict | None = None
+    diagnostics: dict | None = None
+    lifecycle: dict | None = None
+    commissioning: dict | None = None
+    simulated: bool
+    procurement_authorized_inr: int
+    physical_activation_authorized: bool
+
+
 def make_dossier_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/forest/units/{unit_id}/dossiers', tags=['deployment-dossiers'])
 
@@ -138,14 +174,14 @@ def make_dossier_router(engine, *, simulation: bool):
                 response.status_code = 200
             return _receipt(row)
 
-    @router.get('')
+    @router.get('', response_model=DossierPageResponse)
     def listing(unit_id: str = Path(min_length=1,max_length=40), principal: Principal = Depends(current_forest_principal)):
         with engine.begin() as c:
             p = authorize(c, unit_id, principal)
             rows = c.execute(text('SELECT '+_FIELDS+' FROM forest_deployment_dossiers WHERE '+_SCOPE+' ORDER BY created_at DESC,id LIMIT 101'),p).mappings().all()
             return {'items':[_receipt(r) for r in rows[:100]],'has_more':len(rows)>100,'simulated':True}
 
-    @router.get('/{dossier_id}/engineering-export')
+    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse)
     def engineering_export(response: Response, unit_id: str, dossier_id: str=Path(min_length=1,max_length=36),
                            principal: Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
