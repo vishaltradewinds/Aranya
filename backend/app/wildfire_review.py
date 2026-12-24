@@ -32,6 +32,25 @@ class ReviewQueueResponse(BaseModel):
     has_more: bool
 
 
+class ReviewedCandidateItemResponse(BaseModel):
+    observation_id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    reviewed_at: datetime
+    source_digest: str
+    reason: str
+    status: Literal['REVIEWED_SYNTHETIC_CANDIDATE']
+
+
+class ReviewedCandidateResponse(BaseModel):
+    unit_id: str
+    items: list[ReviewedCandidateItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+
+
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
@@ -69,7 +88,7 @@ def make_review_router(engine, *, simulation: bool):
                 ' AND d.observation_id IS NULL ORDER BY o.observed_at,o.id LIMIT 101'), p).mappings().all()
         return {'simulated': True, 'items': [dict(row) for row in rows[:100]], 'has_more': len(rows) > 100}
 
-    @router.get('/units/{unit_id}/reviewed-candidates')
+    @router.get('/units/{unit_id}/reviewed-candidates', response_model=ReviewedCandidateResponse)
     def reviewed_candidates(response: Response, unit_id: str = Path(min_length=1,max_length=40),
                             principal: Principal = Depends(current_forest_principal)):
         """Read only the caller's supported synthetic reviews for a later handoff.
