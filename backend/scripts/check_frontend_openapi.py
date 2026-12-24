@@ -710,6 +710,35 @@ def _check_evidence_object_response_contracts(document: dict, source: str) -> in
     return 2
 
 
+
+def _check_evidence_storage_lifecycle(source: str) -> int:
+    start = source.find("async def upload_evidence(")
+    end = source.find("\\n@router.get(", start)
+    if start < 0 or end < 0:
+        raise RuntimeError("Evidence upload route not found for lifecycle inspection")
+    route = source[start:end]
+    required = (
+        "Durable evidence storage is not configured",
+        'storage_status="STORAGE_PENDING"',
+        "db.commit()",
+        "store_object(key,data,file.content_type,digest,object_id)",
+        'obj.storage_status="STORAGE_FAILED"',
+        'obj.storage_status="STORED"',
+        "Evidence object storage failed; object is not accepted",
+        "Evidence object stored but metadata finalization is pending",
+    )
+    positions = [route.find(token) for token in required]
+    if any(position < 0 for position in positions):
+        raise RuntimeError("Evidence storage lifecycle is missing a fail-closed state or error path")
+    if not (positions[0] < positions[1] < positions[2] < positions[3] < positions[5]):
+        raise RuntimeError("Evidence metadata must be reserved before object storage and marked STORED only after success")
+    if positions[4] < positions[3] or positions[6] < positions[3]:
+        raise RuntimeError("Evidence storage failure must not be represented as accepted evidence")
+    if '"RECEIVED"' in route or "evidence://" in route:
+        raise RuntimeError("Evidence upload must not emit a synthetic received URI without durable storage")
+    return 1
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -737,6 +766,7 @@ def main() -> int:
     scientific_planning_contract_count = _check_scientific_planning_response_contracts(document, source)
     ai_network_contract_count = _check_ai_and_network_response_contracts(document, source)
     evidence_object_contract_count = _check_evidence_object_response_contracts(document, source)
+    evidence_storage_lifecycle_count = _check_evidence_storage_lifecycle(source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -758,7 +788,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count} evidence storage lifecycle guard(s) checked."
     )
     return 0
 
