@@ -110,4 +110,8 @@ def get_evidence_object(object_id:str,principal:Principal=require_active_permiss
         o=db.get(EvidenceObjectRecord,object_id)
         if not o: raise HTTPException(404,"Evidence object not found")
         scoped_lot(db,o.entity_id,principal)
+        if o.storage_status=="STORAGE_PENDING":
+            raise HTTPException(409,"Evidence object storage is still pending")
+        if o.storage_status!="STORED":
+            raise HTTPException(410,"Evidence object is not available")
         return {"id":o.id,"entity_id":o.entity_id,"evidence_type":o.evidence_type,"object_uri":o.object_uri,"content_hash":o.content_hash,"mime_type":o.mime_type,"size_bytes":o.size_bytes,"captured_by":o.captured_by,"captured_at":o.captured_at,"storage_status":o.storage_status}
