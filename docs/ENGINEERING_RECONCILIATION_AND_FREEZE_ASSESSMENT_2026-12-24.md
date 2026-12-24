@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `3b54a96b50daa03c458e253ebd3618c717270283`
+Reviewed code head: `9d4dd7d6eed69c64142b7aed0175cccc11b28d8d`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -221,3 +221,11 @@ Freeze can be requested only after all of the following are documented:
 - Database ownership classification remains a blocker. Existing commercial scopes and current-identity checks establish application-level scoping for selected commercial routes; forest context and review grants establish selected forest scopes. The schema inventory is designed to collect actual table ownership, RLS flags/policies, grants, role membership, triggers and functions, but no live catalog inventory was executed. Do not apply blanket RLS or infer that all ORM/Alembic tables are tenant-protected.
 - Next engineering work: create a full source-based table/route scope crosswalk from ORM metadata, migrations, and query joins; label global, organization-scoped, object-scoped, and unclassified entities with evidence; then define per-role database policy requirements. Live database qualification remains deferred.
 - No tests, builds, typechecks, scanner execution, OpenAPI guard execution, CI, migrations, runtime/database probes, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Engineering freeze and production release remain on HOLD.
+
+
+## Source-only engineering continuation — tenant scope crosswalk
+
+- Added `docs/TENANT_SCOPE_SOURCE_CROSSWALK_2026-12-24.md`, a source-derived crosswalk covering the current commercial/platform ORM tables, commercial identity tables, commercial review-grant lifecycle tables, and forest identity metadata. Each table is classified as organization-scoped, object-scoped, user-scoped, shared/global, indirect/weakly scoped, or explicitly caveated where scope is inherited through a parent relation.
+- The crosswalk records evidence from actual model columns, foreign keys, and selected authorization query helpers. It highlights weakly scoped legacy evidence/audit records, nullable-organization shared networks, network-link dual-endpoint checks, and forest statutory-jurisdiction separation as unresolved policy requirements.
+- This crosswalk is intentionally not represented as complete: Alembic-only tables, views, materialized views, operational forest/GIS tables, and trigger/function effects still require catalog-to-migration reconciliation. It does not authorize a generic RLS migration.
+- Source-only work remains unvalidated. No tests, builds, typechecks, scanner/OpenAPI guard execution, CI, migrations, runtime/database probes, deployment, identity provisioning, procurement, or field activation were performed. Production remains HOLD.
