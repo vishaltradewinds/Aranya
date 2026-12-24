@@ -42,6 +42,7 @@ class InventoryVisitor(ast.NodeVisitor):
         self.routes: list[dict[str, str]] = []
         self.entrypoint = False
         self.env_keys: set[str] = set()
+        self.function_stack: list[str] = []
 
     def visit_Import(self, node: ast.Import) -> None:
         self.imports.update(alias.name for alias in node.names)
@@ -55,32 +56,48 @@ class InventoryVisitor(ast.NodeVisitor):
         leaf = name.rsplit(".", 1)[-1]
         groups = [group for group, names in SIGNALS.items() if leaf in names]
         if groups or leaf in ENV_NAMES:
-            self.calls.append({"line": node.lineno, "call": name, "signals": groups or ["environment"]})
+            self.calls.append({"line": node.lineno, "function": self.function_stack[-1] if self.function_stack else "<module>", "call": name, "signals": groups or ["environment"]})
         if leaf in ENV_NAMES and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
             self.env_keys.add(node.args[0].value)
         self.generic_visit(node)
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+    def _visit_route_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         for decorator in node.decorator_list:
             name = dotted(decorator.func if isinstance(decorator, ast.Call) else decorator)
             leaf = name.rsplit(".", 1)[-1]
-            if leaf in ROUTE_DECORATORS:
-                route = ""
-                if isinstance(decorator, ast.Call) and decorator.args and isinstance(decorator.args[0], ast.Constant):
+            if leaf not in ROUTE_DECORATORS:
+                continue
+            route = ""
+            response_model = ""
+            status_code = ""
+            if isinstance(decorator, ast.Call):
+                if decorator.args and isinstance(decorator.args[0], ast.Constant):
                     route = str(decorator.args[0].value)
-                self.routes.append({"line": decorator.lineno, "method": leaf.upper(), "path": route})
+                for keyword in decorator.keywords:
+                    if keyword.arg in {"response_model", "status_code"}:
+                        value = keyword.value
+                        rendered = ast.unparse(value) if hasattr(ast, "unparse") else ""
+                        if keyword.arg == "response_model":
+                            response_model = rendered
+                        else:
+                            status_code = rendered
+            self.routes.append({
+                "line": decorator.lineno,
+                "function": node.name,
+                "method": leaf.upper(),
+                "path": route,
+                "response_model": response_model,
+                "status_code": status_code,
+            })
+        self.function_stack.append(node.name)
         self.generic_visit(node)
+        self.function_stack.pop()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_route_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        for decorator in node.decorator_list:
-            name = dotted(decorator.func if isinstance(decorator, ast.Call) else decorator)
-            leaf = name.rsplit(".", 1)[-1]
-            if leaf in ROUTE_DECORATORS:
-                route = ""
-                if isinstance(decorator, ast.Call) and decorator.args and isinstance(decorator.args[0], ast.Constant):
-                    route = str(decorator.args[0].value)
-                self.routes.append({"line": decorator.lineno, "method": leaf.upper(), "path": route})
-        self.generic_visit(node)
+        self._visit_route_function(node)
 
     def visit_If(self, node: ast.If) -> None:
         if isinstance(node.test, ast.Compare) and isinstance(node.test.left, ast.Name) and node.test.left.id == "__name__":
