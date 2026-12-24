@@ -999,3 +999,53 @@ export type DossierDiagnosticSnapshotContract = {
  physical_units_tested:0;actual_candidate_capture:false;procurement_authorized_inr:0;
  physical_acceptance_verified:false;physical_activation_authorized:false;diagnostics_sha256:string
 }
+
+
+/** AI advisory wire contracts; these never confer statutory or operational authority. */
+export type AIHealthContract = { service: "aranya-ai"; mode: "local-first" }
+export type AIIntentResultContract = {
+  intent_type: "I_HAVE" | "I_NEED" | "I_CAN" | "I_WANT_TO_CONNECT" | "UNKNOWN"
+  object: string | null
+  quantity: string | null
+  location: string | null
+  goal: string | null
+  language: string
+  confidence: number
+  missing_questions: string[]
+  journey_key: string
+  next_action: string
+}
+export type AIInterpretationContract = {
+  provider: string
+  model: string
+  mode: "local"
+  available: boolean
+  reply: string
+  error?: string | null
+}
+export type AIUnderstandContract = {
+  intent: AIIntentResultContract
+  ai: AIInterpretationContract
+  advisory_only: true
+  journey: { key: string; state: "INTENT_IDENTIFIED"; next_action: string; questions: string[] }
+}
+export type NetworkContract = {
+  id: string
+  name: string
+  network_type: string
+  description: string | null
+  capabilities: string[]
+  needs: string[]
+  jurisdiction: string | null
+  organization_id: string
+  active: boolean
+  created_at: string
+}
+export type NetworkLinkContract = {
+  id: string
+  source_network_id: string
+  target_network_id: string
+  relation: string
+  status: string
+}
+export type NetworkMatchContract = { score: number; network: NetworkContract }
