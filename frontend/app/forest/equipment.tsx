@@ -72,7 +72,7 @@ export default function EquipmentPanel({ workspace, unit, request, busy, action 
         <h3>{confirmation.verb === "approve-test" ? "Confirm synthetic approval" : "Confirm terminal revocation"}</h3>
         <p>{confirmation.set} · {confirmation.device.key_id}</p><p>Binding digest: <code>{confirmation.device.digest}</code></p>
         <p>{confirmation.verb === "approve-test" ? "Authorises synthetic telemetry only, not field deployment." : "Revocation stops new telemetry and replay; historical evidence remains."}</p>
-        <div className={styles.actions}><button disabled={disabled} onClick={()=>void action(apiPaths.forest.deviceKeyAction(unit,confirmation.set,confirmation.device.key_id,confirmation.verb),{digest:confirmation.device.digest} satisfies DeviceDecisionRequest,"Synthetic device decision recorded")}>Confirm {confirmation.verb === "approve-test" ? "approval" : "revocation"}</button><button disabled={disabled} onClick={()=>setConfirmation(null)}>Cancel</button></div>
+        <div className={styles.actions}><button disabled={disabled||!confirmation.device.digest} onClick={()=>{const digest=confirmation.device.digest;if(!digest)return;void action(apiPaths.forest.deviceKeyAction(unit,confirmation.set,confirmation.device.key_id,confirmation.verb),{digest} satisfies DeviceDecisionRequest,"Synthetic device decision recorded")}}>Confirm {confirmation.verb === "approve-test" ? "approval" : "revocation"}</button><button disabled={disabled} onClick={()=>setConfirmation(null)}>Cancel</button></div>
       </div>}
       {selected && <div className={styles.record}>
         <h3>Historical measurements — {selected.device.key_id}</h3>
