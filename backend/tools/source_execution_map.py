@@ -43,6 +43,8 @@ class InventoryVisitor(ast.NodeVisitor):
         self.entrypoint = False
         self.env_keys: set[str] = set()
         self.function_stack: list[str] = []
+        self.condition_stack: list[str] = []
+        self.router_mounts: list[dict[str, object]] = []
 
     def visit_Import(self, node: ast.Import) -> None:
         self.imports.update(alias.name for alias in node.names)
@@ -53,6 +55,14 @@ class InventoryVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         name = dotted(node.func)
+        if name.endswith('.include_router') and node.args:
+            router = node.args[0]
+            self.router_mounts.append({
+                'line': node.lineno,
+                'router_expression': ast.unparse(router) if hasattr(ast, 'unparse') else dotted(router),
+                'factory': dotted(router.func) if isinstance(router, ast.Call) else dotted(router),
+                'conditions': list(self.condition_stack),
+            })
         leaf = name.rsplit(".", 1)[-1]
         groups = [group for group, names in SIGNALS.items() if leaf in names]
         if groups or leaf in ENV_NAMES:
@@ -103,7 +113,16 @@ class InventoryVisitor(ast.NodeVisitor):
         if isinstance(node.test, ast.Compare) and isinstance(node.test.left, ast.Name) and node.test.left.id == "__name__":
             if any(isinstance(op, ast.Eq) for op in node.test.ops):
                 self.entrypoint = True
-        self.generic_visit(node)
+        condition = ast.unparse(node.test) if hasattr(ast, "unparse") else "<conditional>"
+        self.condition_stack.append(condition)
+        for statement in node.body:
+            self.visit(statement)
+        self.condition_stack.pop()
+        if node.orelse:
+            self.condition_stack.append(f"NOT ({condition})")
+            for statement in node.orelse:
+                self.visit(statement)
+            self.condition_stack.pop()
 
 
 def scan(path: Path, root: Path) -> dict[str, object]:
