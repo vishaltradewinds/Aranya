@@ -47,6 +47,8 @@ def reconcile(*, limit: int, apply: bool) -> int:
     bucket, client = storage_client()
     checked = 0
     with SessionLocal() as db:
+        if apply and db.bind.dialect.name != "postgresql":
+            raise RuntimeError("--apply requires PostgreSQL row-lock semantics; use dry-run only on other dialects")
         records = db.execute(
             select(EvidenceObjectRecord)
             .where(EvidenceObjectRecord.storage_status == "STORAGE_PENDING")
