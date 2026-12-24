@@ -422,3 +422,18 @@ Status: CAPABILITY_RESPONSE_SCHEMA_SOURCE_IMPLEMENTED — FRONTEND_OPENAPI_GUARD
 - Source implementation only. No tests, typecheck, lint, build, browser/runtime request, OpenAPI guard, workflow, database query, migration or deployment was run.
 
 Status: SHARED_JSON_API_REQUEST_DEADLINE_SOURCE_IMPLEMENTED — RAW_RESPONSE_BODY_LIFECYCLE_REQUIRES_CALLER_CONTROL — RESPONSE_CONTRACT_INVENTORY_SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+## 24 Dec 2026 — Validation-driven source remediation (implementation only)
+
+- Corrected the Economy recovery UI state to accept the compact recovery-outcome projection separately from the full outcome-claim response; the UI only relies on the shared identifier and manifest digest.
+- Added fail-closed guards before synthetic device/gateway approval or revocation when the binding digest is absent. The action remains disabled and cannot submit a nullable digest.
+- Narrowed nullable lifecycle execution digests at the individual close/recovery action boundaries, narrowed preparedness profile selections to the three supported literals, and made the engineering CSV column inventory a literal key tuple.
+- Replaced an undefined API-origin reference in encrypted draft scoping with the shared validated `apiOrigin()` helper.
+- Narrowed JSON/FormData request bodies to a fetch-compatible `BodyInit` before constructing `RequestInit`; no request semantics, retry behavior or timeout bounds were relaxed.
+- The OpenAPI source-check process now supplies a fixed test-only JWT signing value before importing application modules. It is not a production secret and the check does not issue tokens.
+- Added bounded, credential-free container state/log capture to the isolated Wolfi API readiness step so the next qualification run can identify startup failure rather than retaining only client-side connection-refused traces.
+- Existing signed Wolfi APK repositories do not currently offer the exact pinned Node package revisions `nodejs-22=22.23.5-r0` and `nodejs-24=24.24.0-r0`. These pins were not downgraded or replaced with an unverified package. The Node 22 signed upstream-binary qualification path remains separate; the APK matrix remains an explicit availability blocker.
+- These edits are source remediation, not validation evidence. No build, typecheck, OpenAPI guard, Docker build, database probe, browser test, migration, merge or deployment has been executed as part of this remediation batch.
+- PR #3 remains open/draft/unmerged; production HOLD. Official forest boundary/CRS authority, real departmental identity and field acceptance remain outstanding.
+
+Status: VALIDATION_FINDINGS_SOURCE_REMEDIATED — WOLFI_APK_EXACT_NODE_PACKAGE_AVAILABILITY_BLOCKED — API_READINESS_ROOT_CAUSE_AWAITING_RETAINED_CONTAINER_DIAGNOSTICS — FRESH_PHASE_0_1_VALIDATION_PENDING — PRODUCTION_HOLD
