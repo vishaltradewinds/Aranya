@@ -1234,3 +1234,48 @@ export type SyntheticRecoveryAssessmentReceiptContract = {
   response_authorized: false
   physical_activation_authorized: false
 }
+
+
+/** Root health and legacy lot-evidence/audit JSON contracts. */
+export type HealthStatusContract = { status: string }
+export type ServiceHealthContract = {
+  status: string
+  service: string
+  version: string
+  persistence: string
+  regulatory_gate: boolean
+  ai_mode: string
+}
+export type AuditRecordContract = {
+  id: string
+  action: string
+  entity_id: string
+  actor: string
+  data: Record<string, unknown>
+  occurred_at: string
+}
+export type LotEvidenceCreateContract = {
+  id: string
+  entity_id: string
+  evidence_type: string
+  status: string
+  content_hash: string
+  captured_at: string
+}
+export type LotEvidenceItemContract = {
+  id: string
+  entity_id: string
+  evidence_type: string
+  status: string
+  source: string
+  reference: string
+  metadata: Record<string, unknown>
+  content_hash: string
+  captured_at: string
+}
+export type LotEvidenceVerifyContract = {
+  id: string
+  entity_id: string
+  status: string
+  content_hash: string
+}
