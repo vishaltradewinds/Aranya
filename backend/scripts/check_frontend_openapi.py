@@ -144,13 +144,13 @@ def _typescript_fields(source: str, type_name: str) -> set[str]:
         # the generic object's declared top-level fields. The item type is
         # checked independently by its own contract binding.
         alias = re.search(
-            rf"export type\\s+{re.escape(type_name)}\\s*=\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*<[^;\\n]+>",
+            rf"export type\s+{re.escape(type_name)}\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*<[^;\n]+>",
             source,
         )
         if alias:
             generic_name = alias.group(1)
             match = re.search(
-                rf"export type\\s+{re.escape(generic_name)}\\s*<[^>]+>\\s*=\\s*\\{{",
+                rf"export type\s+{re.escape(generic_name)}\s*<[^>]+>\s*=\s*\{{",
                 source,
             )
         if not match:
