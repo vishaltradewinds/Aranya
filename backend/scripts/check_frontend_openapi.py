@@ -713,7 +713,7 @@ def _check_evidence_object_response_contracts(document: dict, source: str) -> in
 
 def _check_evidence_storage_lifecycle(source: str) -> int:
     start = source.find("async def upload_evidence(")
-    end = source.find("\\n@router.get(", start)
+    end = source.find("\n@router.get(", start)
     if start < 0 or end < 0:
         raise RuntimeError("Evidence upload route not found for lifecycle inspection")
     route = source[start:end]
