@@ -226,7 +226,7 @@ export type CommercialIdentitySessionContract = {
   access_profile?: "EPOCH_READ_ONLY" | "EPOCH_SCOPED_WRITE"
   mutation_enabled?: boolean
   session_expires?: number
-  mutation_scope?: { operation: "transition" | "review" | "handover"; object_id: string }
+  mutation_scope?: MutationScopeContract
 }
 
 /** Request payloads mirrored from backend Pydantic input models. */
