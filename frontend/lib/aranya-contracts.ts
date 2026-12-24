@@ -1279,3 +1279,12 @@ export type LotEvidenceVerifyContract = {
   status: string
   content_hash: string
 }
+
+
+/** Signed virtual telemetry receipt. This never authorizes operational ingestion. */
+export type SignedTelemetryReceiptContract = {
+  payload_sha256: string
+  observation_id: string | null
+  simulated: true
+  status: "OBSERVATION_ONLY" | "TELEMETRY_ONLY"
+}
