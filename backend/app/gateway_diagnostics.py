@@ -5,7 +5,7 @@ authority is granted. Gateway grants are explicit and initially absent.
 """
 from datetime import datetime,timezone
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Literal
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import APIRouter,Depends,HTTPException,Path,Response
 from pydantic import BaseModel,ConfigDict,Field
