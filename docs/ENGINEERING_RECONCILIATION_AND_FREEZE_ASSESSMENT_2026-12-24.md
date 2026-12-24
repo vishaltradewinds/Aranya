@@ -137,3 +137,13 @@ Freeze can be requested only after all of the following are documented:
 - No identity provisioning, grant mutation, procurement, merge, deployment or PR retargeting.
 
 **Status:** `SOURCE_RECONCILIATION_BOUNDED_PASS_COMPLETE — ADDITIONAL_RESPONSE_CONTRACT_GAPS_FOUND — DIRECT_WRITER_INVENTORY_INCOMPLETE — ENGINEERING_FREEZE_NOT_CLEARED — VALIDATION_DEFERRED — PRODUCTION_HOLD`
+
+
+## Source-only engineering continuation — 24 Dec 2026
+
+- Added explicit Pydantic response models for AI health, commercial identity session, intent interpretation and advisory response, including a named mutation-scope object. The session route now uses FastAPI response validation while retaining its `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` headers.
+- Added explicit response models for network create/list/read/link/matches endpoints. Network match results now have a named nested response contract.
+- Added corresponding TypeScript wire contracts and extended `check_frontend_openapi.py` to compare the AI/network endpoint response schemas and nested model fields against the frontend contracts.
+- Removed the module-import-time `init_db()` call from `backend/app/main.py`. Database initialization remains in the ASGI lifespan only. Removed the OpenAPI checker’s monkeypatch workaround; importing the app to generate OpenAPI should no longer invoke database initialization.
+- These are source changes only. No tests, builds, CI, migrations, runtime probes, browser automation, production DB/config changes, identity provisioning, merge or deployment were run or authorized. Validation is intentionally deferred at the user's direction.
+- This does not complete the full platform engineering audit or clear the engineering freeze. Direct-writer/destructive-effect inventory, tenant/database enforcement, evidence storage durability/idempotency, all remaining response-contract gaps, and external institutional/field/legal acceptance remain open gates.
