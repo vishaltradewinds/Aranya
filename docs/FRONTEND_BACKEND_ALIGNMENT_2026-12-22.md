@@ -411,3 +411,14 @@ Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — REC
 - No tests, typecheck, lint, build, OpenAPI guard execution, browser/runtime request, workflow, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run. PR #3 remains open/draft/unmerged; production HOLD.
 
 Status: CAPABILITY_RESPONSE_SCHEMA_SOURCE_IMPLEMENTED — FRONTEND_OPENAPI_GUARD_EXTENDED_NOT_EXECUTED — TRANSPORT_DEADLINE_AND_UNIVERSAL_RUNTIME_DECODING_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 24 Dec 2026 — Shared API transport deadline (source only)
+
+- Added a default 20-second request deadline to the shared API transport, with a caller override constrained to 1–120 seconds.
+- Caller-provided abort signals are composed with the internal deadline controller; timers and listeners are cleaned up on completion, failure or cancellation.
+- JSON response-body consumption is inside the deadline window, so a stalled body cannot silently outlive the request budget. The raw `apiFetch` helper bounds the fetch through response headers; callers that consume streamed/binary bodies remain responsible for their body lifecycle and should supply their own signal where needed.
+- No retry, redirect-following, credential inclusion, or permissive fallback was introduced. Existing no-store, redirect-error and credential-omission controls remain.
+- Source implementation only. No tests, typecheck, lint, build, browser/runtime request, OpenAPI guard, workflow, database query, migration or deployment was run.
+
+Status: SHARED_JSON_API_REQUEST_DEADLINE_SOURCE_IMPLEMENTED — RAW_RESPONSE_BODY_LIFECYCLE_REQUIRES_CALLER_CONTROL — RESPONSE_CONTRACT_INVENTORY_SOURCE_REVIEW_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
