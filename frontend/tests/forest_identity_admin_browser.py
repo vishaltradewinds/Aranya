@@ -25,6 +25,19 @@ def main():
                 mutation_enabled=state["bad"],execution_authorized=False,synthetic=True,production_authorized=False)
             route.fulfill(status=401 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},
                           content_type="application/json",body=json.dumps(body))
+        def expose_isolated_fixture_capability(route):
+            response=route.fetch()
+            body=response.json()
+            # The production capability contract deliberately marks this isolated
+            # fixture unavailable. Override only that read-only feature in this
+            # intercepted browser contract; never alter the normal backend.
+            body["features"]["forest_identity_administration"]={
+                "available":True,
+                "mode":"simulation",
+                "reason":"Synthetic intercepted fixture only; not mounted in the normal application.",
+            }
+            route.fulfill(response=response,json=body)
+        page.route("**/api/v1/platform/capabilities",expose_isolated_fixture_capability)
         page.route("**/fixture/forest/administration/**",respond)
         page_errors=[]
         page.on("pageerror",lambda error: page_errors.append(type(error).__name__))
