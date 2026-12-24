@@ -32,8 +32,8 @@ export type AranyaCapabilities = {
   authorization_notice: string
 }
 export class ApiError extends Error {
-  constructor(readonly status: number, message = "Request denied or unavailable") {
-    super(message)
+  constructor(readonly status: number, message?: string) {
+    super(message ?? `Request denied or unavailable (HTTP ${status})`)
     this.name = "ApiError"
   }
 }
