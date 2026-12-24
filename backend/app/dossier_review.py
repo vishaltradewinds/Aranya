@@ -9,7 +9,7 @@ from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .design_snapshot import export_snapshot
-from .deployment_dossier import DossierPageResponse, EngineeringDossierExportResponse, DossierReceiptResponse, _receipt
+from .deployment_dossier import DossierPageResponse, EngineeringDossierExportResponse, _receipt
 
 AUTH = '''SELECT 1 FROM forest_dossier_review_grants r
 JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -40,11 +40,6 @@ class ReviewIn(BaseModel):
     digest: str = Field(pattern=r'^[0-9a-f]{64}$')
     decision: Literal['READY_FOR_SYNTHETIC_ASSESSMENT','RETURN_FOR_CORRECTION']
     reason: str = Field(min_length=1,max_length=1000)
-
-
-def integrity(row):
-    if hashlib.sha256(row['payload'].encode()).hexdigest()!=row['digest']:
-        raise HTTPException(409,'Dossier integrity check failed')
 
 
 def make_dossier_review_router(engine, *, simulation: bool):
