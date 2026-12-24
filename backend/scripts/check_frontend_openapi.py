@@ -135,14 +135,43 @@ def _openapi_document() -> dict:
 
 def _typescript_fields(source: str, type_name: str) -> set[str]:
     match = re.search(
-        rf"export type\s+{re.escape(type_name)}\s*=\s*\{{(.*?)^\}}",
+        rf"export type\s+{re.escape(type_name)}\s*=\s*\{{",
         source,
-        re.MULTILINE | re.DOTALL,
     )
     if not match:
         raise RuntimeError(f"Missing frontend request contract: {type_name}")
-    return set(re.findall(r"^\s{2}([A-Za-z_][A-Za-z0-9_]*)\??:", match.group(1), re.MULTILINE))
 
+    # Walk the type literal rather than requiring its closing brace to occupy
+    # a line by itself. This supports compact and multiline contracts while
+    # excluding properties of nested object types.
+    fields: set[str] = set()
+    depth = 1
+    quote: str | None = None
+    escaped = False
+    index = match.end()
+    while index < len(source) and depth:
+        char = source[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in {"'", '"', chr(96)}:
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif depth == 1 and (index == match.end() or source[index - 1] in ";\n,"):
+            field = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\??\s*:", source[index:])
+            if field:
+                fields.add(field.group(1))
+        index += 1
+    if depth:
+        raise RuntimeError(f"Unterminated frontend contract: {type_name}")
+    return fields
 
 def _schema_ref_name(schema: dict) -> str | None:
     reference = schema.get("$ref")
