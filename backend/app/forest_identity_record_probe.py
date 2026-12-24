@@ -132,21 +132,23 @@ def run(*,retain_fixture=False):
                 ("REQUEST",A,0,"synthetic-fi-hq-seed-a",digest)],"Consent provenance mismatch")
             for sql in ("UPDATE "+CONSENT+" SET actor_epoch=actor_epoch","DELETE FROM "+CONSENT,"TRUNCATE "+CONSENT):
                 expect_sqlstate(c,sql,"23514")
-            # Drop candidate table inside a nested transaction. The recording
-            # cannot fall back to an unaudited request; outer fixture survives.
-            sp=c.begin_nested()
+            # Simulate an unavailable restricted recorder without DDL. Dropping
+            # the consent table invalidates PostgreSQL's cached composite row type
+            # inside the still-open lab transaction, obscuring the real fail-closed
+            # behavior with a cache-lookup error. A missing function is the precise
+            # boundary failure and preserves the canonical immutable table/type.
+            from sqlalchemy.exc import DBAPIError
+            from . import forest_identity_restricted_record_lab as restricted_lab
+            original_request_function=restricted_lab.FUNCTIONS["REQUEST"]
             try:
-                c.exec_driver_sql("DROP TABLE "+CONSENT)
-                extra="synthetic-fi-auth-extra"
-                delegation(extra+"-a",A,FIELD,"REQUEST")
-                extra_r=replace(r,request_id=extra,initiator_authority_id=extra+"-a",created_at=now(c))
-                from sqlalchemy.exc import DBAPIError
-                try:create_request(c,extra_r,extra_r.digest(),sign(A),trust)
+                restricted_lab.FUNCTIONS["REQUEST"]="public.aranya_fixture_missing_record_request"
+                try:create_request(c,r,digest,sign(A),trust)
                 except DBAPIError:pass
-                else:raise RuntimeError("Recording succeeded without provenance storage")
+                else:raise RuntimeError("Recording succeeded without restricted recorder")
                 require(count("requests")==3,"Unaudited request survived")
-            finally:sp.rollback()
-            require(consent_count()==2,"Candidate provenance not restored")
+            finally:
+                restricted_lab.FUNCTIONS["REQUEST"]=original_request_function
+            require(consent_count()==2,"Canonical provenance changed during recorder denial")
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recording activated target")
             # Explicit proof belongs to the independent provider fixture, not
             # either administrator. Execution may not synthesize this evidence.
