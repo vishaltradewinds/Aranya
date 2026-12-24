@@ -115,6 +115,8 @@ def _openapi_document() -> dict:
         "ARANYA_SIMULATION": "true",
         "ARANYA_ALLOW_CREATE_ALL": "false",
         "DATABASE_URL": "sqlite://",
+        # Import-time authentication configuration only; no token is issued.
+        "ARANYA_JWT_SECRET": "aranya-openapi-contract-check-only-not-for-authentication",
     })
     sys.path.insert(0, str(ROOT / "backend"))
     import app.db as db  # noqa: E402
