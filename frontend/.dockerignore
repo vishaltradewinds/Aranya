@@ -7,6 +7,10 @@
 !package-lock.json
 !app/
 !app/**
+!lib/
+!lib/**
+!components/
+!components/**
 !public/
 !public/**
 !tsconfig.json
