@@ -218,6 +218,7 @@ export type AdvisoryContract = {
   ai: { reply?: string; available?: boolean }
   journey: { key: string; state: string; next_action: string; questions: string[] }
 }
+export type MutationScopeContract = { operation: "transition" | "review" | "handover"; object_id: string }
 export type CommercialIdentitySessionContract = {
   user_id: string
   organization_id: string
@@ -1023,11 +1024,17 @@ export type AIInterpretationContract = {
   reply: string
   error?: string | null
 }
+export type AdvisoryJourneyContract = {
+  key: string
+  state: "INTENT_IDENTIFIED"
+  next_action: string
+  questions: string[]
+}
 export type AIUnderstandContract = {
   intent: AIIntentResultContract
   ai: AIInterpretationContract
   advisory_only: true
-  journey: { key: string; state: "INTENT_IDENTIFIED"; next_action: string; questions: string[] }
+  journey: AdvisoryJourneyContract
 }
 export type NetworkContract = {
   id: string
