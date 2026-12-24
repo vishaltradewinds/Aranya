@@ -17,7 +17,10 @@ FRONTEND_CONTRACTS = ROOT / "frontend/lib/aranya-contracts.ts"
 
 # These builders intentionally point to an unmounted credential lab. Their UI
 # remains capability-gated and must not be mistaken for supported API routes.
-EXPECTED_FRONTEND_BUILDER_COUNT = 52
+EXPECTED_FRONTEND_BUILDER_COUNT = 51
+
+# These builders are path prefixes used to compose concrete routes, not endpoints.
+NON_ENDPOINT_BUILDER_NAMES = {"unit", "wildfireUnit"}
 
 INTENTIONALLY_UNMOUNTED = {
     "/api/v1/identity/credential/challenge",
@@ -663,6 +666,8 @@ def main() -> int:
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
+        if builder in NON_ENDPOINT_BUILDER_NAMES:
+            continue
         for pattern in patterns:
             checked += 1
             if _normalize_path(pattern) in {_normalize_path(path) for path in INTENTIONALLY_UNMOUNTED}:
