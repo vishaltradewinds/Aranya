@@ -35,6 +35,12 @@ class AIHealthResponse(BaseModel):
     mode: Literal["local-first"]
 
 
+class MutationScopeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["transition", "review", "handover"]
+    object_id: str
+
+
 class CommercialSessionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: str
@@ -43,7 +49,7 @@ class CommercialSessionResponse(BaseModel):
     access_profile: Literal["EPOCH_READ_ONLY", "EPOCH_SCOPED_WRITE"] | None = None
     mutation_enabled: bool | None = None
     session_expires: int | float | None = None
-    mutation_scope: dict[str, str] | None = None
+    mutation_scope: MutationScopeResponse | None = None
 
 
 class IntentResultResponse(BaseModel):
