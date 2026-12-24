@@ -690,6 +690,26 @@ def _check_ai_and_network_response_contracts(document: dict, source: str) -> int
     return len(bindings) + len(nested) + 1
 
 
+
+def _check_evidence_object_response_contracts(document: dict, source: str) -> int:
+    route = "/api/v1/evidence-objects"
+    paths = {_normalize_path(path): methods for path, methods in document.get("paths", {}).items()}
+    schemas = document.get("components", {}).get("schemas", {})
+    for path, method, status in (
+        (route, "post", "201"),
+        (route + "/{object_id}", "get", "200"),
+    ):
+        operation = paths.get(_normalize_path(path), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing evidence object response operation: {method.upper()} {path}")
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != "EvidenceObjectResponse":
+            raise RuntimeError(f"Evidence object response schema changed for {path}")
+    if _typescript_fields(source, "EvidenceObjectContract") != set(schemas.get("EvidenceObjectResponse", {}).get("properties", {})):
+        raise RuntimeError("EvidenceObjectContract fields differ from OpenAPI EvidenceObjectResponse")
+    return 2
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -716,6 +736,7 @@ def main() -> int:
     dossier_specialist_contract_count = _check_dossier_and_specialist_response_contracts(document, source)
     scientific_planning_contract_count = _check_scientific_planning_response_contracts(document, source)
     ai_network_contract_count = _check_ai_and_network_response_contracts(document, source)
+    evidence_object_contract_count = _check_evidence_object_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -737,7 +758,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count} response/nested schemas field-checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked."
     )
     return 0
 
