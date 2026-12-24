@@ -18,6 +18,20 @@ AND r.active=true AND g.active=true AND f.active=true AND u.active=true'''
 _ELIGIBLE = "o.organization_id=:org AND o.unit_id=:unit AND o.simulated=true AND o.kind IN ('SMOKE','FLAME','HEAT') AND o.submitted_by<>:actor"
 
 
+class ReviewQueueItemResponse(BaseModel):
+    id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    note: str
+    payload_sha256: str
+
+
+class ReviewQueueResponse(BaseModel):
+    simulated: Literal[True]
+    items: list[ReviewQueueItemResponse]
+    has_more: bool
+
+
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
@@ -44,7 +58,7 @@ def make_review_router(engine, *, simulation: bool):
         if not c.execute(text(_AUTHORITY + lock), p).first():
             raise HTTPException(404, 'Review context not found')
 
-    @router.get('/units/{unit_id}/review-queue')
+    @router.get('/units/{unit_id}/review-queue', response_model=ReviewQueueResponse)
     def queue(unit_id: str = Path(min_length=1, max_length=40),
               principal: Principal = Depends(current_forest_principal)):
         p = params(principal, unit_id)
