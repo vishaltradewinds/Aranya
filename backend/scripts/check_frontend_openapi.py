@@ -817,6 +817,37 @@ def _check_device_gateway_receipt_contracts(document: dict, source: str) -> int:
 
 
 
+
+def _check_root_health_and_legacy_evidence(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    paths = document.get("paths", {})
+    bindings = (
+        ("/health/live", "get", "HealthStatusResponse", "HealthStatusContract"),
+        ("/health/ready", "get", "HealthStatusResponse", "HealthStatusContract"),
+        ("/health", "get", "ServiceHealthResponse", "ServiceHealthContract"),
+        ("/api/v1/audit/{entity_id}", "get", "AuditRecordResponse", "AuditRecordContract"),
+        ("/api/v1/lots/{lot_id}/evidence", "post", "LotEvidenceCreateResponse", "LotEvidenceCreateContract"),
+        ("/api/v1/lots/{lot_id}/evidence", "get", "LotEvidenceItemResponse", "LotEvidenceItemContract"),
+        ("/api/v1/evidence/{evidence_id}/verify", "post", "LotEvidenceVerifyResponse", "LotEvidenceVerifyContract"),
+    )
+    for route, method, backend_model, frontend_model in bindings:
+        operation = paths.get(route, {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing health/audit/evidence operation: {method.upper()} {route}")
+        response = operation.get("responses", {}).get("200" if method == "get" or route == "/health/ready" else "201", {})
+        if method == "get" and route == "/api/v1/audit/{entity_id}":
+            expected = {"type": "array", "items": {"$ref": f"#/components/schemas/{backend_model}"}}
+            if response.get("content", {}).get("application/json", {}).get("schema") != expected:
+                raise RuntimeError(f"Response schema changed for {route}")
+        else:
+            schema = response.get("content", {}).get("application/json", {}).get("schema", {})
+            if _schema_ref_name(schema) != backend_model:
+                raise RuntimeError(f"Response schema changed for {route}")
+        if _typescript_fields(source, frontend_model) != set(schemas.get(backend_model, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_model} fields differ from OpenAPI {backend_model}")
+    return len(bindings)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -848,6 +879,7 @@ def main() -> int:
     evidence_metadata_guard_count = _check_evidence_metadata_read_guard(source)
     asu_satellite_contract_count = _check_asu_and_satellite_response_contracts(document, source)
     device_gateway_contract_count = _check_device_gateway_receipt_contracts(document, source)
+    root_legacy_contract_count = _check_root_health_and_legacy_evidence(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
