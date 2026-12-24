@@ -848,6 +848,22 @@ def _check_root_health_and_legacy_evidence(document: dict, source: str) -> int:
     return len(bindings)
 
 
+
+def _check_signed_telemetry_receipt(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    route = "/api/v1/virtual-lab/units/{unit_id}/telemetry"
+    operation = document.get("paths", {}).get(route, {}).get("post")
+    if not isinstance(operation, dict):
+        raise RuntimeError(f"Missing signed telemetry operation: POST {route}")
+    for status in ("200", "201"):
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != "SignedTelemetryReceiptResponse":
+            raise RuntimeError(f"Signed telemetry {status} response schema changed")
+    if _typescript_fields(source, "SignedTelemetryReceiptContract") != set(schemas.get("SignedTelemetryReceiptResponse", {}).get("properties", {})):
+        raise RuntimeError("SignedTelemetryReceiptContract fields differ from OpenAPI")
+    return 1
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -880,6 +896,7 @@ def main() -> int:
     asu_satellite_contract_count = _check_asu_and_satellite_response_contracts(document, source)
     device_gateway_contract_count = _check_device_gateway_receipt_contracts(document, source)
     root_legacy_contract_count = _check_root_health_and_legacy_evidence(document, source)
+    signed_telemetry_contract_count = _check_signed_telemetry_receipt(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
