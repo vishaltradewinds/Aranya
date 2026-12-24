@@ -182,7 +182,7 @@ def make_dossier_router(engine, *, simulation: bool):
             rows = c.execute(text('SELECT '+_FIELDS+' FROM forest_deployment_dossiers WHERE '+_SCOPE+' ORDER BY created_at DESC,id LIMIT 101'),p).mappings().all()
             return {'items':[_receipt(r) for r in rows[:100]],'has_more':len(rows)>100,'simulated':True}
 
-    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse)
+    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse, response_model_exclude_none=True)
     def engineering_export(response: Response, unit_id: str, dossier_id: str=Path(min_length=1,max_length=36),
                            principal: Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
