@@ -1,17 +1,11 @@
 """Rollback-only synthetic transition acceptance on canonical migrated tables."""
 import json
 import sqlalchemy as sa
-from sqlalchemy.exc import DBAPIError
-import time
-import jwt
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from .managed_identity_token import trust_snapshot, verify_session, AUDIENCES
-from .forest_identity_session_lab import install, resolve, check_privileges, ROLE as SESSION_ROLE
-from .db import Base, engine, RUNTIME
+from .db import Base
 from .auth import Role
 from .forest_identity_lifecycle import Request, Action
-from .forest_identity_executor_lab import execute, ORG, PREFIX
-from .db_security_probe import identity, require
+from .forest_identity_executor_lab import ORG, PREFIX
+from .db_security_probe import require
 
 
 def stage_fixture(c):
