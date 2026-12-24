@@ -616,8 +616,24 @@ def run(page, tokens):
         expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
         assert_no_token_storage(page,tokens)
         disconnected(page)
-    except Exception:
-        # Deliberately omit raw browser exceptions, which may expose token inputs.
+    except Exception as exc:
+        # Emit only non-sensitive navigation metadata; never browser exception text,
+        # request headers, tokens, cookies, storage values or page body contents.
+        if step == 'initial navigation':
+            try:
+                diagnostic = {
+                    'url': page.url,
+                    'title': page.title(),
+                    'ready_state': page.evaluate('document.readyState'),
+                    'headings': page.locator('h1,h2').all_text_contents()[:12],
+                    'navigation_error_type': type(exc).__name__,
+                }
+                print('FOREST_BROWSER_NAVIGATION_DIAGNOSTIC '+json.dumps(diagnostic,sort_keys=True),flush=True)
+            except Exception as diagnostic_error:
+                print('FOREST_BROWSER_NAVIGATION_DIAGNOSTIC '+json.dumps({
+                    'navigation_error_type':type(exc).__name__,
+                    'diagnostic_error_type':type(diagnostic_error).__name__,
+                },sort_keys=True),flush=True)
         raise RuntimeError('Browser acceptance failed at: '+step) from None
 
 
