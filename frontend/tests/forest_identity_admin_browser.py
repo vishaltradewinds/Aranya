@@ -26,8 +26,22 @@ def main():
             route.fulfill(status=401 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},
                           content_type="application/json",body=json.dumps(body))
         page.route("**/fixture/forest/administration/**",respond)
-        page.goto(WEB)
-        expect(page.get_by_role("heading",name="Stakeholder identity administration")).to_be_visible()
+        page_errors=[]
+        page.on("pageerror",lambda error: page_errors.append(type(error).__name__))
+        response=page.goto(WEB)
+        try:
+            expect(page.get_by_role("heading",name="Stakeholder identity administration")).to_be_visible()
+        except Exception:
+            diagnostic={
+                "navigation_status":response.status if response else None,
+                "url":page.url,
+                "title":page.title(),
+                "headings":page.locator("h1,h2").all_text_contents()[:12],
+                "body_excerpt":page.locator("body").inner_text()[:500],
+                "page_error_types":page_errors[:8],
+            }
+            print("FOREST_IDENTITY_ADMIN_NAVIGATION_DIAGNOSTIC "+json.dumps(diagnostic,sort_keys=True),flush=True)
+            raise
         def connect():
             page.get_by_label("Administration lab access token").fill("synthetic-browser-credential")
             page.get_by_role("button",name="Connect identity administration",exact=True).click()
