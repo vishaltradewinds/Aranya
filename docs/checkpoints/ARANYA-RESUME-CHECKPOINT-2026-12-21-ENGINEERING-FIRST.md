@@ -666,3 +666,11 @@ Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — REC
 - Extended the OpenAPI guard to cover lifecycle, measurement, independent dossier-review queue/export and decision receipt schemas, including nested lifecycle and measurement frame contracts.
 - Frontend dossier review receipt contract is now explicit. Field and review dossier queues share one consistent response shape rather than relying on optional/missing fields.
 - The remaining pass is a final source-only inventory of frontend-consumed routes and response contracts, followed by an implementation freeze. No validation has been run; do not interpret response-model registration as runtime verification.
+
+## 24 Dec 2026 — Frontend-consumed Forest route coverage
+
+- Added response models for the synthetic incident lifecycle projection and signed measurement page, with nested event/frame response schemas and explicit non-operational boundaries.
+- Reconciled the independent dossier-review queue with the field dossier receipt shape. The review queue now includes the canonical creation timestamp and the same digest-checked draft/synthetic receipt projection, avoiding frontend reliance on absent optional fields.
+- Added an explicit independent dossier decision receipt model and typed frontend contract; dossier-review queue, engineering export and decision receipt are included in the OpenAPI drift guard.
+- The Forest UI's currently consumed read surfaces now have explicit backend response models for context, observations/review queues, lifecycle, device health, equipment, measurements, gateway, spatial workspace/assessment/task history, dossier queues/exports, and planning/scientific previews. This is a source-level coverage inventory, not a claim that every internal or unconsumed backend route has been typed.
+- Validation remains deferred. No OpenAPI guard execution, test/build/typecheck/lint, browser/runtime request, DB query, or CI was run.
