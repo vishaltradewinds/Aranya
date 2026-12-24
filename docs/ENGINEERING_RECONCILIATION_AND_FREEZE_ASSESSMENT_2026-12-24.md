@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `a9884ae9b5bc9c7cb2265cabaa371dc83d6ed405`
+Reviewed code head: `2d852a6393ed381d6f0c4fe431590804a62f48a9`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -187,3 +187,13 @@ Freeze can be requested only after all of the following are documented:
 - No tests, typechecks, builds, OpenAPI guard execution, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred by instruction; engineering freeze and production release remain on HOLD.
 
 - Follow-up source review caught and corrected an incomplete insertion in the OpenAPI drift guard: the five wildfire lifecycle response bindings are now explicitly enumerated and field-checked alongside the seven device/gateway bindings. The guard output count also includes the ASU/satellite and device/gateway contract groups. This correction is source-reviewed only; the guard remains unexecuted.
+
+
+## Source-only engineering continuation — root, legacy, telemetry and settlement contracts
+
+- Added strict response models for live/ready/service health, lot audit history, legacy lot-evidence create/list, and legacy evidence documentary-verification routes. These models reflect the current root route projections; health readiness still reports only its existing readiness check and is not a complete deployment acceptance signal.
+- Added corresponding frontend TypeScript contracts and drift-guard field checks for these seven response shapes.
+- Added a strict signed virtual-telemetry receipt model for the fixture-only intake route, including its duplicate replay HTTP 200 response and first-acceptance HTTP 201 response. The receipt explicitly remains simulated and distinguishes observation-only from telemetry-only records.
+- Settlement creation and acceptance remain deliberately blocked. Their OpenAPI responses now explicitly describe the current 409/404 error bodies; no settlement record, payment, or financial authority was introduced. Matching frontend error contract and drift guard were added.
+- Source route scan across the primary mounted domain routers found that remaining untyped JSON route surfaces are now concentrated in explicitly binary evidence downloads and non-JSON/static infrastructure responses; those are excluded from JSON response models pending explicit content-type, range, integrity, and cancellation contract work. Conditional routers and every app module are not yet fully reconciled, so this is not a claim of a complete repository-wide route inventory.
+- No tests, typechecks, builds, OpenAPI guard execution, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred; engineering freeze and production release remain on HOLD.
