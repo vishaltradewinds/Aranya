@@ -3,29 +3,6 @@ from hashlib import sha256
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
-class SpatialAssessmentResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    set_id: str
-    run: str
-    grid: Literal["ARANYA-SYNTHETIC-LOCAL-GRID/1"]
-    current_set_position: dict[str, int]
-    position_at_event_verified: Literal[False]
-    evidence: list[dict[str, Any]]
-    receipt_count: int
-    measurement_count: int
-    suspect_or_invalid_count: int
-    pending_independent_reviews: int
-    assessment_state: Literal["REVIEW_REQUIRED", "SYNTHETIC_SIGNALS_REVIEWED", "MEASUREMENTS_ONLY", "NO_CANDIDATE_EVIDENCE"]
-    algorithm: Literal["DETERMINISTIC_EVIDENCE_ASSEMBLY/1"]
-    scientific_inputs: dict[str, Any]
-    advisory: dict[str, Any]
-    specialist_triage: dict[str, Any]
-    confidence: None
-    simulated: Literal[True]
-    operational_incident: Literal[False]
-    physical_activation_authorized: Literal[False]
-    satellite_comparison: dict[str, Any] | None = None
-
 import json
 from cryptography.exceptions import InvalidSignature
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
