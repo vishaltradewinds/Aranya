@@ -86,12 +86,22 @@ export type OutcomeClaimContract = {
   created_at: string
 }
 
+export type RecoveryHandoverContract = {
+  id: string
+  task_id: string
+  from_party: string
+  to_party: string
+  quantity: number | null
+  unit: string | null
+  state: string
+  packet_digest: string
+}
 export type RecoveryContract = {
   task_id: string
   state: string
   evidence: EvidenceContract[]
   outcome: RecoveryOutcomeContract | null
-  handover: HandoverProposalContract | null
+  handover: RecoveryHandoverContract | null
   physical_outcome_verified: false
   payable: false
 }
