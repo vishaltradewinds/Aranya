@@ -139,7 +139,22 @@ def _typescript_fields(source: str, type_name: str) -> set[str]:
         source,
     )
     if not match:
-        raise RuntimeError(f"Missing frontend request contract: {type_name}")
+        # Resolve a simple generic type alias (for example,
+        # JourneyPageContract = DiscoveryPage<JourneyListItemContract>) to
+        # the generic object's declared top-level fields. The item type is
+        # checked independently by its own contract binding.
+        alias = re.search(
+            rf"export type\\s+{re.escape(type_name)}\\s*=\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*<[^;\\n]+>",
+            source,
+        )
+        if alias:
+            generic_name = alias.group(1)
+            match = re.search(
+                rf"export type\\s+{re.escape(generic_name)}\\s*<[^>]+>\\s*=\\s*\\{{",
+                source,
+            )
+        if not match:
+            raise RuntimeError(f"Missing frontend request contract: {type_name}")
 
     # Walk the type literal rather than requiring its closing brace to occupy
     # a line by itself. This supports compact and multiline contracts while
