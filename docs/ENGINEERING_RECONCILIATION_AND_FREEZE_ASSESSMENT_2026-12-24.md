@@ -154,3 +154,5 @@ Freeze can be requested only after all of the following are documented:
 - Extended the source contract guard to check the evidence lifecycle ordering and reject the prior synthetic `RECEIVED`/ `evidence://` success path.
 - Residual engineering requirement: an operator-controlled reconciler is still needed for stale `STORAGE_PENDING` rows and unreferenced S3 objects; upload idempotency/replay protection and retention/deletion policy are not yet implemented. No background worker or schedule was introduced.
 - No tests/builds/CI/migrations/runtime probes were run. This is source-only and awaits later validation.
+
+- Expanded the read-only Python execution-surface inventory utility from `backend/app` alone to the repository's `backend` and `infra` Python trees, including scripts, tests, tools and migration modules. Expanded database write-signal recognition to include ORM add/merge/delete/flush/bulk operations and schema create/drop calls. The tool remains AST-only and does not import or execute scanned modules. It has deliberately not been run; inventory completeness and parse coverage are unverified until the later validation phase.
