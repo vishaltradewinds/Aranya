@@ -123,11 +123,8 @@ def _openapi_document() -> dict:
         "ARANYA_JWT_SECRET": "aranya-openapi-contract-check-only-not-for-authentication",
     })
     sys.path.insert(0, str(ROOT / "backend"))
-    import app.db as db  # noqa: E402
-
-    # main.py retains a legacy import-time init_db call. Replace only that
-    # function reference before importing main; no schema bootstrap is allowed.
-    db.init_db = lambda: None
+    # Importing the application constructs routes and OpenAPI metadata only.
+    # Database initialization belongs exclusively to the ASGI lifespan.
     import app.main as main  # noqa: E402
 
     document = main.app.openapi()
