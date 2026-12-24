@@ -41,7 +41,7 @@ def connected(page, token, mode, unit=UNIT):
     page.locator('main form select').select_option(mode)
     page.get_by_role('button',name='Connect',exact=True).click()
     expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_be_visible()
-    expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+    expect(page.get_by_role('button',name='↻ Refresh',exact=True)).to_be_enabled()
 
 
 def disconnected(page):
