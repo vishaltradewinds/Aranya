@@ -626,6 +626,24 @@ def run(page, tokens):
                     'title': page.title(),
                     'ready_state': page.evaluate('document.readyState'),
                     'headings': page.locator('h1,h2').all_text_contents()[:12],
+                    'paragraphs': page.locator('p').all_text_contents()[:8],
+                    'capability_probe': page.evaluate("""async () => {
+                      try {
+                        const response = await fetch('http://127.0.0.1:8000/api/v1/platform/capabilities', {cache:'no-store'});
+                        const value = await response.json();
+                        return {
+                          status: response.status,
+                          contract: value?.contract,
+                          environment: value?.runtime?.environment,
+                          application_domain: value?.runtime?.application_domain,
+                          feature_count: Object.keys(value?.features || {}).length,
+                          forest_context_available: value?.features?.forest_context?.available,
+                          forest_context_mode: value?.features?.forest_context?.mode
+                        };
+                      } catch (error) {
+                        return {error_type: error?.name || 'unknown'};
+                      }
+                    }"""),
                     'navigation_error_type': type(exc).__name__,
                     'capability_contract': page.evaluate("""async () => {
                       try {
