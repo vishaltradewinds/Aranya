@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed source head: `8df9225bf6105534e75a732dc430b4044910ed74`
+Reviewed code head: `8df9225bf6105534e75a732dc430b4044910ed74`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
