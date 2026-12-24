@@ -675,6 +675,16 @@ def run(page, tokens):
                           domain_keys: value?.domains ? Object.keys(value.domains).sort() : [],
                           feature_keys: features ? Object.keys(features).sort() : [],
                           feature_count: featureValues.length,
+                          forest_context: features?.forest_context ? {
+                            available: features.forest_context.available,
+                            mode: features.forest_context.mode,
+                            reason: features.forest_context.reason,
+                          } : null,
+                          forest_observations: features?.forest_observations ? {
+                            available: features.forest_observations.available,
+                            mode: features.forest_observations.mode,
+                            reason: features.forest_observations.reason,
+                          } : null,
                           invalid,
                         };
                       } catch (error) {
