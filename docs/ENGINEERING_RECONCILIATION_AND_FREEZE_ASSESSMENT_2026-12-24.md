@@ -156,3 +156,5 @@ Freeze can be requested only after all of the following are documented:
 - No tests/builds/CI/migrations/runtime probes were run. This is source-only and awaits later validation.
 
 - Expanded the read-only Python execution-surface inventory utility from `backend/app` alone to the repository's `backend` and `infra` Python trees, including scripts, tests, tools and migration modules. Expanded database write-signal recognition to include ORM add/merge/delete/flush/bulk operations and schema create/drop calls. The tool remains AST-only and does not import or execute scanned modules. It has deliberately not been run; inventory completeness and parse coverage are unverified until the later validation phase.
+
+- Evidence-object metadata reads now return HTTP 409 while storage is pending and HTTP 410 for any non-`STORED` state. The S3 URI is not disclosed as an available object until the durable object-store write and metadata finalization both complete. Added a source-level guard for this read-state rule. This does not add the pending-object reconciliation worker or idempotency.
