@@ -364,3 +364,12 @@ Status: PHASE_10_REVIEW_ASSIGNMENT_RESPONSE_AND_UI_ALIGNMENT_SOURCE_IMPLEMENTED 
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — RECEIPT_AND_HANDOVER_RESPONSE_SURFACES_PENDING — FOREST_RESPONSE_RECONCILIATION_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+## Continuation — 24 Dec 2026 (source implementation only)
+
+- Economy evidence capture, outcome claim, documentary review inspection/receipt, handover proposal, incoming handover page, packet inspection, acceptance and documentary receipts were already represented by explicit backend response models and frontend contracts in the current branch. Their OpenAPI guard entries were present; binary evidence-download routes intentionally remain binary responses rather than JSON contracts.
+- Corrected a duplicate HandoverAcceptanceContract declaration in frontend/lib/aranya-contracts.ts; tightened evidence storage status to the backend's DB_STORED literal.
+- Added explicit nested FastAPI response models to the synthetic Forest device-health, equipment, gateway and spatial workspace read endpoints. Models preserve synthetic-only flags, null physical-health fields, bounded nested records, and the local-grid disclaimer.
+- Extended backend/scripts/check_frontend_openapi.py to require those four Forest response-model references and compare root and nested frontend fields against generated OpenAPI schemas.
+- These changes are source-implemented only. No tests, typecheck, lint, build, OpenAPI guard execution, browser/runtime checks, database probes, or CI were run in this continuation. The new response models and guard remain unverified until the separately authorized validation phase.
+- PR #3 remains open/draft/unmerged; production HOLD. No merge, deployment, production data/configuration change, identity provisioning, or field activation was performed.
