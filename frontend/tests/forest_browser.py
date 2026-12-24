@@ -178,8 +178,13 @@ def run(page, tokens):
         step = 'wrong jurisdiction denied'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
         page.get_by_label('Lab access token').fill(tokens['field'])
-        page.get_by_role('button',name='Connect',exact=True).click()
-        expect(page.get_by_text('Request denied or unavailable (HTTP 404)',exact=True)).to_be_visible()
+        with page.expect_response(lambda response:
+            response.request.method == 'GET' and
+            response.url.endswith('/api/v1/forest/units/unassigned-beat/context')
+        ) as denied_context:
+            page.get_by_role('button',name='Connect',exact=True).click()
+        assert denied_context.value.status == 404, 'Wrong-jurisdiction context must be denied with HTTP 404'
+        expect(page.get_by_text('Request denied or unavailable',exact=True)).to_be_visible()
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         step = 'field workspace connection'
         connected(page,tokens['field'],'field')
