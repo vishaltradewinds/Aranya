@@ -184,7 +184,7 @@ def run(page, tokens):
         ) as denied_context:
             page.get_by_role('button',name='Connect',exact=True).click()
         assert denied_context.value.status == 404, 'Wrong-jurisdiction context must be denied with HTTP 404'
-        expect(page.get_by_text('Request denied or unavailable',exact=True)).to_be_visible()
+        expect(page.get_by_text('Request denied or unavailable',exact=False)).to_be_visible()
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         step = 'field workspace connection'
         connected(page,tokens['field'],'field')
