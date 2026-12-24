@@ -64,7 +64,7 @@ def make_dossier_review_router(engine, *, simulation: bool):
             rows=c.execute(text('SELECT d.id,d.payload,d.digest,d.created_at,d.review_requested_at'+JOIN+'WHERE '+SCOPE+' AND r.dossier_id IS NULL ORDER BY d.review_requested_at,d.id LIMIT 101'),p).mappings().all()
             return {'items':[_receipt(row) for row in rows[:100]],'has_more':len(rows)>100,'simulated':True}
 
-    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse)
+    @router.get('/{dossier_id}/engineering-export', response_model=EngineeringDossierExportResponse, response_model_exclude_none=True)
     def engineering_export(unit_id:str,dossier_id:str,response:Response,principal:Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
         with engine.begin() as c:
