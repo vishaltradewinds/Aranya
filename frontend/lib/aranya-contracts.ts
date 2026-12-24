@@ -306,13 +306,13 @@ export type ReviewedCandidatePage = {
 export type DossierReceiptContract = {
   id: string
   digest: string
-  payload: unknown
-  created_at?: string
-  review_requested_at?: string | null
-  phase?: "DRAFT"
-  review_requested?: boolean
-  simulated?: true
-  physical_activation_authorized?: false
+  payload: Record<string, unknown>
+  created_at: string
+  review_requested_at: string | null
+  phase: "DRAFT"
+  review_requested: boolean
+  simulated: true
+  physical_activation_authorized: false
 }
 export type DossierReviewRequest = {
   digest: string
@@ -736,7 +736,7 @@ export type SpatialAssessmentContract = {
   simulated: true
   operational_incident: false
   physical_activation_authorized: false
-  satellite_comparison?: Record<string, unknown>
+  satellite_comparison?: Record<string, unknown> | null
 }
 export type AdvisoryTaskEventContract = {
   event_no: number
@@ -760,11 +760,25 @@ export type AdvisoryTaskHistoryContract = {
   physical_activation_authorized: false
 }
 
+export type EngineeringDossierExportContract = {
+  contract: string
+  dossier_id: string
+  dossier_sha256: string
+  unit_id: string
+  engineering: Record<string, unknown>
+  qualification?: Record<string, unknown> | null
+  diagnostics?: Record<string, unknown> | null
+  lifecycle?: Record<string, unknown> | null
+  commissioning?: Record<string, unknown> | null
+  simulated: true
+  procurement_authorized_inr: 0
+  physical_activation_authorized: false
+}
+
 export type DossierQueueContract = {
   items: DossierReceiptContract[]
   has_more: boolean
   simulated: true
-  physical_activation_authorized?: false
 }
 export type WildfireReviewQueueContract = {
   unit_id: string
