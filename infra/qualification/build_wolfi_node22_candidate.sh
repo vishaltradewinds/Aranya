@@ -71,9 +71,20 @@ git -C "$keys_dir" remote add origin https://github.com/nodejs/release-keys.git
 git -C "$keys_dir" fetch --depth=1 origin "$keys_commit"
 git -C "$keys_dir" checkout --detach FETCH_HEAD
 test "$(git -C "$keys_dir" rev-parse HEAD)" = "$keys_commit"
-curl --fail --location --retry 3 --retry-all-errors \
-  "https://api.github.com/repos/nodejs/release-keys/commits/$keys_commit" \
-  -o qualification/web-wolfi-release-keys-commit.json
+# Reuse the checkout's repository-scoped HTTPS credential for the public
+# GitHub API request. This avoids unauthenticated API rate-limit failures;
+# the header is never printed or persisted in qualification evidence.
+api_auth_header="$(git config --get http.https://github.com/.extraheader || true)"
+if [ -n "$api_auth_header" ]; then
+  curl --fail --location --retry 3 --retry-all-errors --header "$api_auth_header" \
+    "https://api.github.com/repos/nodejs/release-keys/commits/$keys_commit" \
+    -o qualification/web-wolfi-release-keys-commit.json
+else
+  curl --fail --location --retry 3 --retry-all-errors \
+    "https://api.github.com/repos/nodejs/release-keys/commits/$keys_commit" \
+    -o qualification/web-wolfi-release-keys-commit.json
+fi
+unset api_auth_header
 python3 - <<'PY'
 import json
 from pathlib import Path
