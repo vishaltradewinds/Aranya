@@ -797,7 +797,23 @@ def _check_device_gateway_receipt_contracts(document: dict, source: str) -> int:
             raise RuntimeError(f"Response schema changed for {route}")
         if _typescript_fields(source, frontend_model) != set(schemas.get(backend_model, {}).get("properties", {})):
             raise RuntimeError(f"{frontend_model} fields differ from OpenAPI {backend_model}")
-    return len(bindings)
+    wildfire_bindings = (
+        ("/api/v1/wildfire/units/{unit_id}/observations/{observation_id}/open-synthetic-incident", "post", "201", "SyntheticIncidentReceiptResponse", "SyntheticIncidentReceiptContract"),
+        ("/api/v1/wildfire/units/{unit_id}/incidents/{observation_id}/assign-synthetic-response", "post", "201", "SyntheticResponseAssignmentReceiptResponse", "SyntheticResponseAssignmentReceiptContract"),
+        ("/api/v1/wildfire/units/{unit_id}/incidents/{observation_id}/record-synthetic-execution", "post", "201", "SyntheticExecutionReceiptResponse", "SyntheticExecutionReceiptContract"),
+        ("/api/v1/wildfire/units/{unit_id}/incidents/{observation_id}/close-synthetic-incident", "post", "201", "SyntheticClosureReceiptResponse", "SyntheticClosureReceiptContract"),
+        ("/api/v1/wildfire/units/{unit_id}/incidents/{observation_id}/assess-synthetic-recovery", "post", "201", "SyntheticRecoveryAssessmentReceiptResponse", "SyntheticRecoveryAssessmentReceiptContract"),
+    )
+    for route, method, status, backend_model, frontend_model in wildfire_bindings:
+        operation = paths.get(_normalize_path(route), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing synthetic wildfire receipt operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != backend_model:
+            raise RuntimeError(f"Response schema changed for {route}")
+        if _typescript_fields(source, frontend_model) != set(schemas.get(backend_model, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_model} fields differ from OpenAPI {backend_model}")
+    return len(bindings) + len(wildfire_bindings)
 
 
 
@@ -853,7 +869,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count + evidence_metadata_guard_count} evidence storage lifecycle/read guard(s) checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count + asu_satellite_contract_count + device_gateway_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count + evidence_metadata_guard_count} evidence storage lifecycle/read guard(s) checked."
     )
     return 0
 
