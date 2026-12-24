@@ -179,7 +179,8 @@ def run(*,retain_fixture=False):
                 ("authorities",fi("authorities").c.id==db,"active",False,True),
                 ("authorities",fi("authorities").c.id==db,"delegation_evidence_sha256","e"*64,"a"*64),
                 ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-a","revoked",True,False),
-                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-b","provider_evidence_sha256","e"*64,"c"*64),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-b","provider_evidence_sha256","e"*64,
+                 sha256(("synthetic-provider:"+B).encode("ascii")).hexdigest()),
                 ("proofs",fi("proofs").c.request_id==rid,"revoked",True,False)):
                 c.execute(fi(table).update().where(where).values({column:wrong}))
                 execution_deny(run_confirmed)
