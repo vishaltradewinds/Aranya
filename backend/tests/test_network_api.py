@@ -6,10 +6,12 @@ from app.auth import Principal, Role, issue_token
 
 import pytest
 from datetime import datetime, timezone
-from app.db import SessionLocal, OrganizationRecord, UserRecord
+from app.db import Base, engine, SessionLocal, OrganizationRecord, UserRecord
 
 @pytest.fixture(scope="module", autouse=True)
 def current_identity_fixture():
+    assert engine.dialect.name == "sqlite", "Network fixture must never bootstrap a managed database"
+    Base.metadata.create_all(engine)
     now=datetime.now(timezone.utc)
     with SessionLocal() as db:
         for user,org,role in [("fpo-001","org-fpo","FPO")]:
