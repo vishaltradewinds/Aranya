@@ -1089,3 +1089,25 @@ export type SatelliteFixtureReceiptContract = {
   physical_activation_authorized: false
   feedback_sent: false
 }
+
+
+/** Synthetic device and gateway lifecycle receipts; no physical activation authority. */
+export type DeviceProvisionReceiptContract = {
+  key: string; operator: string; device: "camera-01" | "gas-01" | "weather-01"; pub: string
+  active: boolean; digest: string; registered_by: string; registered_at: string
+  approved_by: string | null; approved_at: string | null; revoked_by: string | null; revoked_at: string | null
+  simulated: true; physical_activation_authorized: false
+}
+export type GatewayKeyReceiptContract = {
+  key_id: string; organization_id: string; unit_id: string; set_id: string; operator_id: string
+  gateway_id: string; public_key_hex: string; binding_sha256: string; registered_by: string; registered_at: string
+  approved_by: string | null; approved_at: string | null; revoked_by: string | null; revoked_at: string | null
+  test_approved: boolean; simulated: true; physical_activation_authorized: false
+}
+export type GatewayDiagnosticReceiptContract = {
+  key_id: string; run: string; sequence: number; payload_sha256: string; capture_sha256: string; received_at: string
+  organization_id: string; unit_id: string; set_id: string; actor_id: string; gateway_id: string
+  status: "DIAGNOSTIC_FIXTURE_ONLY"; simulated: true; credential_registry_checked: true
+  current_authorization_verified: true; physical_units_tested: 0; observation_id: null
+  operational_ingestion_authorized: false; scientific_use_authorized: false; physical_activation_authorized: false
+}
