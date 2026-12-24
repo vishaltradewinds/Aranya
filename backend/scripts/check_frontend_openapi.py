@@ -357,7 +357,7 @@ def _check_recovery_response_contract(document: dict, source: str) -> int:
     operation = {
         _normalize_path(route): methods
         for route, methods in document.get("paths", {}).items()
-    }.get(path, {}).get("get")
+    }.get(_normalize_path(path), {}).get("get")
     if not isinstance(operation, dict):
         raise RuntimeError(f"Missing recovery response operation: GET {path}")
     schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
