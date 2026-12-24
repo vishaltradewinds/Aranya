@@ -273,6 +273,8 @@ def accept_settlement(settlement_id:str,principal:Principal=require_active_permi
 
 
 @router.get("/handovers/{handover_id}/receipt",response_model=HandoverReceiptResponse)
-def get_handover_receipt(handover_id:str,principal:Principal=require_active_permission("transaction:accept")):
+def get_handover_receipt(handover_id:str,response:Response,principal:Principal=require_active_permission("transaction:accept")):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     with SessionLocal() as db:
         return receipt_response(handover_receipt(db,handover_id,principal))
