@@ -569,7 +569,7 @@ def run(page, tokens):
         page.route(route_pattern,fail_observation)
         try:
             queue.get_by_role('button',name='Retry exact draft').click()
-            expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+            expect(page.get_by_role('button',name='↻ Refresh',exact=True)).to_be_enabled()
             expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
         finally:
             page.unroute(route_pattern,fail_observation)
