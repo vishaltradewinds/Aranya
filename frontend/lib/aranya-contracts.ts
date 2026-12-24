@@ -1288,3 +1288,7 @@ export type SignedTelemetryReceiptContract = {
   simulated: true
   status: "OBSERVATION_ONLY" | "TELEMETRY_ONLY"
 }
+
+
+/** Explicitly blocked settlement operations; no payment or settlement is created. */
+export type SettlementOperationErrorContract = { detail: string }
