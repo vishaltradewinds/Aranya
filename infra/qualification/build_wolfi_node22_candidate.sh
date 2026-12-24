@@ -185,7 +185,7 @@ for i in $(seq 1 30); do
   if probe_output=$(docker exec "$cid" "$runtime" -e '
     fetch("http://127.0.0.1:3000/forest").then(async response=>{
       const html=await response.text();
-      const match=html.match(/<h1[^>]*>(.*?)<\\/h1>/i);
+      const match=html.match(/<h1[^>]*>(.*?)<\/h1>/i);
       const heading=match?match[1].replace(/<[^>]*>/g,"").slice(0,120):null;
       const result={status:response.status,content_type:response.headers.get("content-type"),has_forest_heading:html.includes("Forest Operations Centre"),heading};
       console.log(JSON.stringify(result));
@@ -198,7 +198,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 if [ "$ready" != 1 ]; then
-  printf '%s\\n' "$probe_output" > qualification/web-wolfi-readiness-probe.txt
+  printf '%s\n' "$probe_output" > qualification/web-wolfi-readiness-probe.txt
   docker logs "$cid" > qualification/web-wolfi-container.log 2>&1 || true
   docker inspect --format '{{json .State}}' "$cid" > qualification/web-wolfi-container-state.json || true
   echo "WOLFI_NODE22_READINESS_PROBE" >&2
