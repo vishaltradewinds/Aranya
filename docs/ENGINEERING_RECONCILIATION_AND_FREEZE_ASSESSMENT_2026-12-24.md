@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed source head: `f645c7c0bbd421e6ad2546a13c2148a69db25d64`
+Reviewed source head: `8df9225bf6105534e75a732dc430b4044910ed74`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -164,3 +164,14 @@ Freeze can be requested only after all of the following are documented:
 - Continued the source-only frontend/backend contract pass with typed ASU-set inventory and satellite-fixture receipt responses, matching TypeScript contracts, and OpenAPI field-set guards. The synthetic/non-authoritative response flags are explicit.
 - Updated the execution-surface inventory utility to scan both `backend/` and `infra/` Python sources and recognise more ORM mutation and schema-operation calls. It remains unexecuted pending the user's test-later instruction; no inventory count or parse-success claim is made.
 - Remaining API contract gaps still include device-provisioning and gateway key/diagnostic lifecycle receipts, plus a complete pass over all mounted and conditionally mounted routers. Do not infer that the response-contract work is complete.
+
+
+## Source-only engineering continuation — device and gateway receipt contracts
+
+- Added strict Pydantic response models to the three synthetic device provisioning lifecycle routes (registration, independent approve-test, revoke-test). The model fields are derived from the route's joined key/provision-record projection and preserve the existing simulated=true and physical_activation_authorized=false boundaries.
+- Added strict Pydantic response models to the gateway credential lifecycle routes (registration, independent approve-test, revoke-test) and signed diagnostic receipt ingestion. Gateway key fields are grounded in the gateway table definition; receipt fields are grounded in the exact diagnostic insert/read projection. Timestamp fields remain strings because the migration stores these timestamps as String(40).
+- Added corresponding frontend TypeScript wire contracts and extended the source OpenAPI drift guard to compare all seven endpoint response schemas and their top-level field sets. The contract declarations are source-only and have not been executed or typechecked.
+- No frontend feature or UI was added: these lifecycle actions remain qualification-only backend surfaces. The workspace read model remains distinct from mutation receipts.
+- This closes the previously listed device-provisioning and gateway-diagnostics response-model gap at source level only. It does not establish tenant/database enforcement, independent authority readiness, operational gateway health, physical device acceptance, or production authorization.
+- Remaining response-contract work still includes the synthetic wildfire incident/response/closure/recovery routes and the full audit of mounted/conditional router surfaces; economy settlement and legacy audit/lot-evidence routes also require explicit contracts or documented backend-only exceptions. Universal runtime decoding and binary evidence-stream lifecycle contracts remain open.
+- PR #3 remains open/draft/unmerged on branch cto/spatial-postgis-qualification, base cto/forest-conservation-reconciliation. No tests, typechecks, builds, OpenAPI guard, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, or field operation was performed. Validation remains deferred.
