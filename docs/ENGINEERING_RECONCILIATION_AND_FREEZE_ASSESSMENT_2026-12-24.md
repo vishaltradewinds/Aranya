@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `9d4dd7d6eed69c64142b7aed0175cccc11b28d8d`
+Reviewed code head: `f5388f226f123142db5c680e3568c2c4d2b9232c`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -229,3 +229,11 @@ Freeze can be requested only after all of the following are documented:
 - The crosswalk records evidence from actual model columns, foreign keys, and selected authorization query helpers. It highlights weakly scoped legacy evidence/audit records, nullable-organization shared networks, network-link dual-endpoint checks, and forest statutory-jurisdiction separation as unresolved policy requirements.
 - This crosswalk is intentionally not represented as complete: Alembic-only tables, views, materialized views, operational forest/GIS tables, and trigger/function effects still require catalog-to-migration reconciliation. It does not authorize a generic RLS migration.
 - Source-only work remains unvalidated. No tests, builds, typechecks, scanner/OpenAPI guard execution, CI, migrations, runtime/database probes, deployment, identity provisioning, procurement, or field activation were performed. Production remains HOLD.
+
+
+## Source-only engineering continuation — manual evidence-object reconciliation
+
+- Added an operator-invoked, dry-run-first reconciliation utility for the narrow S3-success/PostgreSQL-finalization-failure case. It considers only `STORAGE_PENDING` rows, requires exact canonical bucket/key binding, checks object ID and SHA-256 metadata plus Content-Length, and promotes a row only under a row lock after re-reading its pending state.
+- The utility never deletes or overwrites objects, creates metadata, promotes mismatches, or changes `STORAGE_FAILED` rows. Default invocation is read-only; `--apply` is an explicit operator action. No worker, scheduler, startup hook, or deployment task was added.
+- Added `docs/EVIDENCE_OBJECT_RECONCILIATION_RUNBOOK.md` with operator sequence, limitations and validation prerequisites. This closes the absence of a controlled reconciliation mechanism at source level, but not upload idempotency, stale-pending failure policy, orphan-object handling, retention/legal hold/erasure, or cross-system transaction semantics.
+- The utility was not executed. No tests, builds, typechecks, CI, migrations, runtime/database probes, object-store calls, browser automation, deployment, identity provisioning, procurement, or field activation were performed. Production remains HOLD.
