@@ -50,16 +50,16 @@ def store_object(key:str,data:bytes,content_type:str|None,digest:str,object_id:s
 
 @router.post("",status_code=201,response_model=EvidenceObjectResponse)
 async def upload_evidence(entity_id:str,evidence_type:str,file:UploadFile=File(...),principal:Principal=require_active_permission("evidence:create")):
-    if not S3_BUCKET or not S3_ACCESS_KEY or not S3_SECRET_KEY:
-        raise HTTPException(503,"Durable evidence storage is not configured")
-    data=await file.read(MAX_BYTES+1)
-    if len(data)>MAX_BYTES: raise HTTPException(413,"Evidence object exceeds 10MB limit")
-    digest=hashlib.sha256(data).hexdigest()
-    object_id=f"AREO-{uuid4().hex[:12].upper()}"
-    now=datetime.now(timezone.utc)
-    key=f"{entity_id}/{object_id}"
     with SessionLocal() as db:
         scoped_lot(db,entity_id,principal,write=True)
+        if not S3_BUCKET or not S3_ACCESS_KEY or not S3_SECRET_KEY:
+            raise HTTPException(503,"Durable evidence storage is not configured")
+        data=await file.read(MAX_BYTES+1)
+        if len(data)>MAX_BYTES: raise HTTPException(413,"Evidence object exceeds 10MB limit")
+        digest=hashlib.sha256(data).hexdigest()
+        object_id=f"AREO-{uuid4().hex[:12].upper()}"
+        now=datetime.now(timezone.utc)
+        key=f"{entity_id}/{object_id}"
         obj=EvidenceObjectRecord(
             id=object_id,
             entity_id=entity_id,
