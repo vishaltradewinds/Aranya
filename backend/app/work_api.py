@@ -380,7 +380,16 @@ async def capture_task_evidence(task_id:str,evidence_type:str,file:UploadFile=Fi
         return {"id":eid,"task_id":task_id,"content_hash":digest,"size_bytes":len(payload),
                 "evidence_type":evidence_type,"storage_status":"DB_STORED"}
 
-@router.get("/tasks/{task_id}/evidence/{evidence_id}")
+@router.get("/tasks/{task_id}/evidence/{evidence_id}", responses={200: {
+        "description": "Scoped binary evidence download; not a JSON response.",
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        "headers": {
+            "Content-Disposition": {"schema": {"type": "string"}},
+            "X-Content-Type-Options": {"schema": {"type": "string"}},
+            "Cache-Control": {"schema": {"type": "string"}},
+            "Content-Length": {"schema": {"type": "integer"}},
+        },
+    }})
 def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_active_permission("work:read")):
     with SessionLocal() as db:
         try:
