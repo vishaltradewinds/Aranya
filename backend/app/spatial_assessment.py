@@ -24,6 +24,17 @@ from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_
 LIMIT = 100
 
 
+class SatelliteFixtureReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fixture_sha256: str
+    alert_count: int
+    received_at: str
+    simulated: Literal[True]
+    official_source_verified: Literal[False]
+    physical_activation_authorized: Literal[False]
+    feedback_sent: Literal[False]
+
+
 class SpatialAssessmentResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     set_id: str
@@ -143,7 +154,7 @@ def assemble_advisory_evidence(c,p,lock):
 def make_spatial_assessment_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment',tags=['synthetic-spatial-assessment'])
 
-    @router.post('/satellite-fixtures',status_code=201)
+    @router.post('/satellite-fixtures',status_code=201,response_model=SatelliteFixtureReceiptResponse)
     def ingest(body: FixtureIn, response: Response, unit_id: str=Path(min_length=1,max_length=40),
                set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), principal: Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
