@@ -864,6 +864,25 @@ def _check_signed_telemetry_receipt(document: dict, source: str) -> int:
     return 1
 
 
+
+def _check_blocked_settlement_contracts(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    bindings = (
+        ("/api/v1/transactions/tasks/{task_id}/settlements", "post", "409"),
+        ("/api/v1/transactions/settlements/{settlement_id}/accept", "post", "404"),
+    )
+    for route, method, status in bindings:
+        operation = document.get("paths", {}).get(route, {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing blocked settlement operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if _schema_ref_name(schema) != "SettlementOperationErrorResponse":
+            raise RuntimeError(f"Blocked settlement response schema changed for {route}")
+    if _typescript_fields(source, "SettlementOperationErrorContract") != set(schemas.get("SettlementOperationErrorResponse", {}).get("properties", {})):
+        raise RuntimeError("SettlementOperationErrorContract fields differ from OpenAPI")
+    return len(bindings)
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -897,6 +916,7 @@ def main() -> int:
     device_gateway_contract_count = _check_device_gateway_receipt_contracts(document, source)
     root_legacy_contract_count = _check_root_health_and_legacy_evidence(document, source)
     signed_telemetry_contract_count = _check_signed_telemetry_receipt(document, source)
+    blocked_settlement_contract_count = _check_blocked_settlement_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
