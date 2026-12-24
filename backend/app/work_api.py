@@ -485,7 +485,9 @@ def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
 
 
 @router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt",response_model=DocumentaryReceiptResponse)
-def get_documentary_receipt(task_id:str,outcome_id:str,
+def get_documentary_receipt(task_id:str,outcome_id:str,response:Response,
                             principal:Principal=require_active_permission("evidence:review")):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     with SessionLocal() as db:
         return receipt_response(review_receipt(db,task_id,outcome_id,principal))
