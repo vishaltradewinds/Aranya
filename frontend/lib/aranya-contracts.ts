@@ -1071,3 +1071,21 @@ export type EvidenceObjectContract = {
   captured_at?: string | null
   storage_status: string
 }
+
+
+/** Read-only synthetic ASU inventory and satellite-fixture receipt contracts. */
+export type ASUSetListContract = {
+  items: { id: string; label: string }[]
+  has_more: boolean
+  simulated: boolean
+  physical_activation_authorized: boolean
+}
+export type SatelliteFixtureReceiptContract = {
+  fixture_sha256: string
+  alert_count: number
+  received_at: string
+  simulated: true
+  official_source_verified: false
+  physical_activation_authorized: false
+  feedback_sent: false
+}
