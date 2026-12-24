@@ -739,6 +739,23 @@ def _check_evidence_storage_lifecycle(source: str) -> int:
     return 1
 
 
+def _check_evidence_metadata_read_guard(source: str) -> int:
+    start = source.find("def get_evidence_object(")
+    if start < 0:
+        raise RuntimeError("Evidence metadata read route not found")
+    route = source[start:]
+    required = (
+        'o.storage_status=="STORAGE_PENDING"',
+        'raise HTTPException(409,"Evidence object storage is still pending")',
+        'o.storage_status!="STORED"',
+        'raise HTTPException(410,"Evidence object is not available")',
+    )
+    positions = [route.find(token) for token in required]
+    if any(position < 0 for position in positions) or not (positions[0] < positions[1] < positions[2] < positions[3]):
+        raise RuntimeError("Evidence metadata read must hide pending and failed storage states")
+    return 1
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -767,6 +784,7 @@ def main() -> int:
     ai_network_contract_count = _check_ai_and_network_response_contracts(document, source)
     evidence_object_contract_count = _check_evidence_object_response_contracts(document, source)
     evidence_storage_lifecycle_count = _check_evidence_storage_lifecycle(source)
+    evidence_metadata_guard_count = _check_evidence_metadata_read_guard(source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -788,7 +806,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count} evidence storage lifecycle guard(s) checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count + evidence_object_contract_count} response/nested schemas field-checked; {evidence_storage_lifecycle_count + evidence_metadata_guard_count} evidence storage lifecycle/read guard(s) checked."
     )
     return 0
 
