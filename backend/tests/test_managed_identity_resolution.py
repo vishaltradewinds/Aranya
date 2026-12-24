@@ -31,11 +31,11 @@ def db():
             "INSERT INTO commercial_identity_requests VALUES ('r','INVITE','user','org','binding','PRODUCER','digest')",
             "INSERT INTO commercial_identity_execution_receipts VALUES ('r','user','digest',NULL,0)",
             "INSERT INTO commercial_identity_enrollment_proofs VALUES ('r','binding',false,datetime('now','-1 day'),datetime('now','+1 day'))",
-            "INSERT INTO forest_identity_epochs VALUES ('field',2,'forest-r','"+ "a".repeat(64) +"')",
-            "INSERT INTO forest_identity_bindings VALUES ('field','"+ "a".repeat(64) +"','forest-enroll','ENROLL')",
-            "INSERT INTO forest_identity_receipts VALUES ('forest-r','field','REACTIVATE','"+ "b".repeat(64) +"','"+ "c".repeat(64) +"',1,2,0)",
-            "INSERT INTO forest_identity_requests VALUES ('forest-r','forest','field','REACTIVATE','FOREST_FIELD','"+ "b".repeat(64) +"','"+ "a".repeat(64) +"')",
-            "INSERT INTO forest_identity_proofs VALUES ('forest-r','field','"+ "a".repeat(64) +"','REACTIVATE',false,0,4102444800)",
+            "INSERT INTO forest_identity_epochs VALUES ('field',2,'forest-r','"+ "a"*64 +"')",
+            "INSERT INTO forest_identity_bindings VALUES ('field','"+ "a"*64 +"','forest-enroll','ENROLL')",
+            "INSERT INTO forest_identity_receipts VALUES ('forest-r','field','REACTIVATE','"+ "b"*64 +"','"+ "c"*64 +"',1,2,0)",
+            "INSERT INTO forest_identity_requests VALUES ('forest-r','forest','field','REACTIVATE','FOREST_FIELD','"+ "b"*64 +"','"+ "a"*64 +"')",
+            "INSERT INTO forest_identity_proofs VALUES ('forest-r','field','"+ "a"*64 +"','REACTIVATE',false,0,4102444800)",
         ): c.exec_driver_sql(sql)
         yield c
     engine.dispose()
