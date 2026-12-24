@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 SIGNALS = {
-    "database": {"create_engine", "engine_from_config", "connect", "execute", "commit", "SessionLocal", "init_db"},
+    "database": {"create_engine", "engine_from_config", "connect", "execute", "exec_driver_sql", "commit", "rollback", "begin", "begin_nested", "SessionLocal", "init_db", "add", "add_all", "merge", "delete", "flush", "bulk_save_objects", "bulk_insert_mappings", "bulk_update_mappings", "create_all", "drop_all"},
     "subprocess": {"run", "Popen", "call", "check_call", "check_output", "create_subprocess_exec", "create_subprocess_shell"},
     "network": {"urlopen", "urlretrieve", "request", "get", "post", "put", "delete", "connect", "publish", "subscribe"},
     "filesystem": {"open", "write_text", "write_bytes", "unlink", "mkdir", "rmdir", "replace", "rename"},
@@ -114,12 +114,19 @@ def main() -> int:
     parser.add_argument("--output", choices=("json", "summary"), default="json")
     args = parser.parse_args()
     root = args.root.resolve()
-    app = root / "backend" / "app"
-    if not app.is_dir():
-        parser.error(f"expected backend/app under --root: {root}")
-    paths = sorted(app.rglob("*.py"))
+    scan_roots = [root / "backend", root / "infra"]
+    scan_roots = [path for path in scan_roots if path.is_dir()]
+    if not scan_roots:
+        parser.error(f"expected backend/ or infra/ under --root: {root}")
+    paths = sorted({
+        path
+        for scan_root in scan_roots
+        for path in scan_root.rglob("*.py")
+        if not any(part in {".git", ".venv", "venv", "__pycache__", "node_modules"} for part in path.parts)
+    })
     records = [scan(path, root) for path in paths]
     if args.output == "summary":
+        print(f"scan_roots={','.join(path.relative_to(root).as_posix() for path in scan_roots)}")
         print(f"python_files={len(records)}")
         print(f"parse_errors={sum('parse_error' in item for item in records)}")
         print(f"entrypoint_guards={sum(bool(item.get('entrypoint_guard')) for item in records)}")
@@ -127,7 +134,7 @@ def main() -> int:
             count = sum(any(group in call.get("signals", []) for call in item.get("side_effect_signals", [])) for item in records)
             print(f"{group}_files={count}")
     else:
-        print(json.dumps({"root": str(root), "files": records}, indent=2, sort_keys=True))
+        print(json.dumps({"root": str(root), "scan_roots": [path.relative_to(root).as_posix() for path in scan_roots], "files": records}, indent=2, sort_keys=True))
     return 0
 
 
