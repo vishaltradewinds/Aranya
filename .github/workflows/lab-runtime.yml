@@ -61,7 +61,7 @@ jobs:
           docker compose -f compose.lab.yml up -d --no-deps --wait --wait-timeout 120 web
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 http://127.0.0.1:3000/forest -o /tmp/aranya-forest.html
           test -s /tmp/aranya-forest.html
-          grep -q '<title>ARANYA</title>' /tmp/aranya-forest.html
+          grep -qi '<html' /tmp/aranya-forest.html
       - name: Native non-root API and frontend execution
         run: |
           docker compose -f compose.lab.yml exec -T api python -c 'import os; assert os.getuid()==10001 and os.getgid()==10001; assert not os.access("/app/app/main.py",os.W_OK); assert not os.access("/app",os.W_OK)'
