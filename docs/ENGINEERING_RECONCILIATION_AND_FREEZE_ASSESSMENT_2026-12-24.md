@@ -149,3 +149,8 @@ Freeze can be requested only after all of the following are documented:
 - This does not complete the full platform engineering audit or clear the engineering freeze. Direct-writer/destructive-effect inventory, tenant/database enforcement, evidence storage durability/idempotency, all remaining response-contract gaps, and external institutional/field/legal acceptance remain open gates.
 
 - Added a typed metadata response model for evidence-object upload and metadata-read endpoints, plus a matching TypeScript contract and OpenAPI guard. The contract intentionally covers metadata only; it does not claim that an object with `RECEIVED` status has durable object-store backing.
+
+- Corrected the evidence-object upload lifecycle: durable object-store configuration is now mandatory; a metadata row is committed as `STORAGE_PENDING` before the S3 write; only a successful object write allows transition to `STORED`; storage failure is recorded as `STORAGE_FAILED` and returns HTTP 503. If the object write succeeds but final metadata commit fails, the endpoint returns 503 and leaves a visible pending record for reconciliation rather than claiming acceptance. The S3 object metadata includes the SHA-256 and evidence-object ID.
+- Extended the source contract guard to check the evidence lifecycle ordering and reject the prior synthetic `RECEIVED`/ `evidence://` success path.
+- Residual engineering requirement: an operator-controlled reconciler is still needed for stale `STORAGE_PENDING` rows and unreferenced S3 objects; upload idempotency/replay protection and retention/deletion policy are not yet implemented. No background worker or schedule was introduced.
+- No tests/builds/CI/migrations/runtime probes were run. This is source-only and awaits later validation.
