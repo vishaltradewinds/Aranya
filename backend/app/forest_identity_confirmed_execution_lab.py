@@ -66,7 +66,9 @@ def execute_confirmed(c,request_id,confirmed_digest,initiator_token,approver_tok
                 "delegation_digest":v["delegation_sha256"]==delegation["delegation_evidence_sha256"],
                 "proof_digest":v["proof_sha256"]==proof["provider_evidence_sha256"],
             }
-            require(all(checks.values()),"Recorded consent provenance mismatch: "+",".join(k for k,vv in checks.items() if not vv))
+            failed_checks=[k for k,vv in checks.items() if not vv]
+            if failed_checks:
+                raise ValueError("Recorded consent provenance mismatch: "+",".join(failed_checks))
         require(evidence[1]["recorded_at"]<=evidence[0]["recorded_at"])
         require(min(first.session_expires,second.session_expires)>now(c))
         result=execute(c,request_id)
