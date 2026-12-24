@@ -120,16 +120,16 @@ def run(*,retain_fixture=False):
             c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=False))
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=True))
-            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=True))
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
-            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=False))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=False))
             token_b=sign(B)
             require(approve_request(c,rid,digest,db,token_b,trust)["request_digest"]==digest,"Independent approval failed")
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             require(count("requests")==3 and count("approvals")==3 and count("receipts")==2,"Unexpected recording ledger")
             rows=c.execute(sa.text("SELECT stage,actor_id,actor_epoch,actor_receipt_id,request_digest FROM "+CONSENT+" ORDER BY stage")).all()
-            require([tuple(x) for x in rows]==[("APPROVE",B,0,"synthetic-fi-hq-enroll-b",digest),
-                ("REQUEST",A,0,"synthetic-fi-hq-enroll-a",digest)],"Consent provenance mismatch")
+            require([tuple(x) for x in rows]==[("APPROVE",B,0,"synthetic-fi-hq-seed-b",digest),
+                ("REQUEST",A,0,"synthetic-fi-hq-seed-a",digest)],"Consent provenance mismatch")
             for sql in ("UPDATE "+CONSENT+" SET actor_epoch=actor_epoch","DELETE FROM "+CONSENT,"TRUNCATE "+CONSENT):
                 expect_sqlstate(c,sql,"23514")
             # Drop candidate table inside a nested transaction. The recording
@@ -174,8 +174,8 @@ def run(*,retain_fixture=False):
             for table,where,column,wrong,original in (
                 ("authorities",fi("authorities").c.id==db,"active",False,True),
                 ("authorities",fi("authorities").c.id==db,"delegation_evidence_sha256","e"*64,"a"*64),
-                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-a","revoked",True,False),
-                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b","provider_evidence_sha256","e"*64,"c"*64),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-a","revoked",True,False),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-b","provider_evidence_sha256","e"*64,"c"*64),
                 ("proofs",fi("proofs").c.request_id==rid,"revoked",True,False)):
                 c.execute(fi(table).update().where(where).values({column:wrong}))
                 execution_deny(run_confirmed)
@@ -207,7 +207,7 @@ def run(*,retain_fixture=False):
                 require(approve_request(c,rrid,rr.digest(),rdb,tb,trust)["request_digest"]==rr.digest(),"Recovery approval failed")
                 require(execute_confirmed(c,rrid,rr.digest(),ta,tb,trust)["next_epoch"]==1,"Confirmed recovery revoke failed")
                 # Evidence may be revoked after valid historical recording.
-                c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+                c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=True))
                 c.execute(fi("authorities").update().where(fi("authorities").c.id==rdb).values(active=False))
                 require(count("receipts")==4 and consent_count()==4,"Unexpected populated provenance")
                 require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recovery target still active")
