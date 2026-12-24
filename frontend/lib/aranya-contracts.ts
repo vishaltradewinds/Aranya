@@ -1149,3 +1149,88 @@ export type GatewayDiagnosticReceiptContract = {
   scientific_use_authorized: false
   physical_activation_authorized: false
 }
+
+
+/** Synthetic wildfire lifecycle receipts. These are exercise records, not dispatch or field evidence. */
+export type SyntheticIncidentReceiptContract = {
+  observation_id: string
+  unit_id: string
+  source_digest: string
+  opened_by: string
+  opened_at: string
+  reason: string
+  status: "OPEN_SYNTHETIC"
+  simulated: true
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+}
+export type SyntheticResponseAssignmentReceiptContract = {
+  observation_id: string
+  unit_id: string
+  source_digest: string
+  assigned_by: string
+  assigned_to: string
+  assignment_kind: "SYNTHETIC_FIELD_CHECK" | "SYNTHETIC_RESOURCE_REVIEW" | "SYNTHETIC_RECOVERY_REVIEW"
+  reason: string
+  assigned_at: string
+  status: "ASSIGNED_SYNTHETIC"
+  simulated: true
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+}
+export type SyntheticExecutionReceiptContract = {
+  observation_id: string
+  unit_id: string
+  source_digest: string
+  executed_by: string
+  outcome: "EXERCISE_COMPLETED" | "EXERCISE_UNABLE_TO_COMPLETE"
+  note: string
+  execution_digest: string
+  recorded_at: string
+  status: "EXECUTION_DECLARED_SYNTHETIC"
+  simulated: true
+  independently_verified: false
+  closure_authorized: false
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+}
+export type SyntheticClosureReceiptContract = {
+  observation_id: string
+  unit_id: string
+  source_digest: string
+  execution_digest: string
+  closed_by: string
+  reason: string
+  closed_at: string
+  status: "CLOSED_SYNTHETIC"
+  simulated: true
+  execution_digest_verified: true
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+  actual_fire_extinguished: false
+  recovery_verified: false
+}
+export type SyntheticRecoveryAssessmentReceiptContract = {
+  observation_id: string
+  unit_id: string
+  source_digest: string
+  execution_digest: string
+  closed_by: string
+  assessed_by: string
+  assessment_kind: "BASELINE_REQUIRED" | "MONITORING_PLAN_REQUIRED" | "SPECIALIST_REVIEW_REQUIRED"
+  note: string
+  assessment_digest: string
+  recorded_at: string
+  status: "RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC"
+  simulated: true
+  recovery_verified: false
+  ecological_outcome_verified: false
+  actual_fire_extinguished: false
+  operational_incident: false
+  response_authorized: false
+  physical_activation_authorized: false
+}
