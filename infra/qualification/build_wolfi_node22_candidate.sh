@@ -181,7 +181,7 @@ cmp qualification/web-wolfi-node-modules-build.sha256 qualification/web-wolfi-no
 cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-wolfi-node22-diagnostic)
 ready=0
 for i in $(seq 1 30); do
-  if docker exec "$cid" "$runtime" -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then
+  if docker exec "$cid" "$runtime" -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Forest Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then
     ready=1
     break
   fi
