@@ -648,3 +648,13 @@ Status: PHASE_10_REVIEW_ASSIGNMENT_RESPONSE_AND_UI_ALIGNMENT_SOURCE_IMPLEMENTED 
 - No tests, typecheck, lint, build, browser automation, workflow, API/runtime probe, database query, migration, Docker build, deployment, identity provisioning or production configuration change was run.
 
 Status: PHASE_11_EVIDENCE_AND_OUTCOME_RESPONSE_MODELS_SOURCE_IMPLEMENTED — RECEIPT_AND_HANDOVER_RESPONSE_SURFACES_PENDING — FOREST_RESPONSE_RECONCILIATION_PENDING — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+## 24 Dec 2026 — Continued source alignment
+
+- Added FastAPI response models for synthetic deployment dossier listing, creation, review receipt and engineering export. The dossier payload remains an opaque JSON object at the API boundary; the engineering export has explicit scope, digest, qualification/diagnostics/lifecycle/commissioning and HOLD fields.
+- Added explicit response models for spatial evidence assessment and actor-scoped advisory task history, including the no-incident/no-physical-activation boundary and task event receipt fields. Lease secrets remain excluded by the existing read-history projection.
+- Added explicit response models for site-design, preparedness and ecology preview endpoints. Preview outputs remain non-persistent and retain zero-procurement / no-activation controls.
+- Extended the OpenAPI drift guard to check dossier GET/POST/export/review receipts, spatial assessment and task history, and all three planning/scientific preview response schemas against the frontend contracts.
+- Tightened frontend dossier receipt/export and nullable satellite comparison types to reflect the backend response envelopes.
+- Source review identified and removed an accidental duplicate spatial assessment response-model declaration before continuing. The response models and OpenAPI guard have not been executed or runtime-validated.
+- Remaining engineering scope is to reconcile any other frontend-consumed Forest endpoints without explicit response models, inspect the complete response contract map for drift, and then freeze implementation. Validation remains deferred. PR #3 open/draft/unmerged; production HOLD.
