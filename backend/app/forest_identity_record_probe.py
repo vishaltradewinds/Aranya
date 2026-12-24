@@ -180,14 +180,19 @@ def run(*,retain_fixture=False):
                 c.execute(fi(table).update().where(where).values({column:wrong}))
                 execution_deny(run_confirmed)
                 c.execute(fi(table).update().where(where).values({column:original}))
-            sp=c.begin_nested()
+            # Simulate missing provenance at the confirmed-executor boundary
+            # without dropping the immutable canonical table. This keeps the
+            # outer PostgreSQL transaction and subsequent proof intact.
+            from . import forest_identity_confirmed_execution_lab as confirmed_lab
+            original_consent_table=confirmed_lab.TABLE
             try:
-                c.exec_driver_sql("DROP TABLE "+CONSENT)
+                confirmed_lab.TABLE=CONSENT+"_missing"
                 try:run_confirmed()
                 except DBAPIError:pass
                 else:raise RuntimeError("Execution bypassed missing provenance")
                 require(count("receipts")==2,"Unaudited receipt survived")
-            finally:sp.rollback()
+            finally:
+                confirmed_lab.TABLE=original_consent_table
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Rejected execution activated target")
             result=run_confirmed()
             require(result["next_epoch"]==0 and result["recorded_authorization_verified"] is True,"Confirmed enrollment failed")
