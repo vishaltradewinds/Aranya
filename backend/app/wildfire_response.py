@@ -37,10 +37,46 @@ _EXECUTOR="""SELECT 1 FROM forest_context_grants g
  AND g.active=true AND u.active=true AND f.active=true
  AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'"""
 
+class SyntheticResponseAssignmentReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    assigned_by: str
+    assigned_to: str
+    assignment_kind: Literal['SYNTHETIC_FIELD_CHECK','SYNTHETIC_RESOURCE_REVIEW','SYNTHETIC_RECOVERY_REVIEW']
+    reason: str
+    assigned_at: str
+    status: Literal['ASSIGNED_SYNTHETIC']
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
+class SyntheticExecutionReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    executed_by: str
+    outcome: Literal['EXERCISE_COMPLETED','EXERCISE_UNABLE_TO_COMPLETE']
+    note: str
+    execution_digest: str
+    recorded_at: str
+    status: Literal['EXECUTION_DECLARED_SYNTHETIC']
+    simulated: Literal[True]
+    independently_verified: Literal[False]
+    closure_authorized: Literal[False]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 def make_response_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-response-assignment'])
 
-    @router.post('/incidents/{observation_id}/assign-synthetic-response',status_code=201)
+    @router.post('/incidents/{observation_id}/assign-synthetic-response',status_code=201,response_model=SyntheticResponseAssignmentReceiptResponse)
     def assign(payload:AssignIn,response:Response,
                unit_id:str=Path(min_length=1,max_length=40),
                observation_id:str=Path(min_length=1,max_length=36),
@@ -82,7 +118,7 @@ def make_response_router(engine,*,simulation:bool):
         return {**row,'status':'ASSIGNED_SYNTHETIC','simulated':True,'operational_incident':False,
                 'response_authorized':False,'physical_activation_authorized':False}
 
-    @router.post('/incidents/{observation_id}/record-synthetic-execution',status_code=201)
+    @router.post('/incidents/{observation_id}/record-synthetic-execution',status_code=201,response_model=SyntheticExecutionReceiptResponse)
     def execute(payload:ExecutionIn,response:Response,
                 unit_id:str=Path(min_length=1,max_length=40),
                 observation_id:str=Path(min_length=1,max_length=36),
