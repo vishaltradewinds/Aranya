@@ -142,7 +142,9 @@ def run(*,retain_fixture=False):
             original_request_function=restricted_lab.FUNCTIONS["REQUEST"]
             try:
                 restricted_lab.FUNCTIONS["REQUEST"]="public.aranya_fixture_missing_record_request"
-                try:create_request(c,r,digest,sign(A),trust)
+                missing_recorder_request=replace(r,request_id="synthetic-fi-auth-missing-recorder")
+                missing_recorder_digest=missing_recorder_request.digest()
+                try:create_request(c,missing_recorder_request,missing_recorder_digest,sign(A),trust)
                 except DBAPIError:pass
                 else:raise RuntimeError("Recording succeeded without restricted recorder")
                 require(count("requests")==3,"Unaudited request survived")
