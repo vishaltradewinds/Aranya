@@ -624,7 +624,7 @@ def run(page, tokens):
     except Exception as exc:
         # Emit only non-sensitive navigation metadata; never browser exception text,
         # request headers, tokens, cookies, storage values or page body contents.
-        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection'):
+        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection', 'field measurement device button'):
             try:
                 diagnostic = {
                     'url': page.url,
@@ -652,6 +652,10 @@ def run(page, tokens):
                     'navigation_error_type': type(exc).__name__,
                     'login_form_visible': page.locator('[data-session-login="true"]').count() > 0,
                     'context_heading_count': page.get_by_role('heading',name='Synthetic beat',exact=True).count(),
+                    'weather_device_count': page.locator('[data-equipment-key="lab-weather-01"]').count(),
+                    'weather_device_text': page.locator('[data-equipment-key="lab-weather-01"]').all_text_contents()[:2],
+                    'weather_measurement_button_count': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count(),
+                    'weather_measurement_button_disabled': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).is_disabled() if page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count() else None,
                     'main_heading_text': page.locator('main h1,main h2').all_text_contents()[:12],
                     'capability_contract': page.evaluate("""async () => {
                       try {
