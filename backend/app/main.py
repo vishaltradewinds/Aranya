@@ -1,7 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from fastapi import APIRouter,FastAPI,HTTPException
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,ConfigDict
 from fastapi.middleware.cors import CORSMiddleware
 from enum import Enum
 from uuid import uuid4
@@ -97,6 +97,63 @@ if RUNTIME.forest_enabled and RUNTIME.environment in {'development', 'test'} and
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
     CLAIMED="CLAIMED"; DOCUMENTED="DOCUMENTED"; REMOTE_VERIFIED="REMOTE_VERIFIED"; FIELD_VERIFIED="FIELD_VERIFIED"; AUTHORITY_VERIFIED="AUTHORITY_VERIFIED"; OUTCOME_VERIFIED="OUTCOME_VERIFIED"
+
+class HealthStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+
+
+class ServiceHealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    service: str
+    version: str
+    persistence: str
+    regulatory_gate: bool
+    ai_mode: str
+
+
+class AuditRecordResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    action: str
+    entity_id: str
+    actor: str
+    data: dict
+    occurred_at: datetime
+
+
+class LotEvidenceCreateResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    entity_id: str
+    evidence_type: str
+    status: str
+    content_hash: str
+    captured_at: datetime
+
+
+class LotEvidenceItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    entity_id: str
+    evidence_type: str
+    status: str
+    source: str
+    reference: str
+    metadata: dict
+    content_hash: str
+    captured_at: datetime
+
+
+class LotEvidenceVerifyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    entity_id: str
+    status: str
+    content_hash: str
+
+
 class ProduceIn(BaseModel):
     producer_id:str=Field(min_length=1); product:str=Field(min_length=1); species:Optional[str]=None; quantity_kg:float=Field(gt=0); origin_state:str=Field(min_length=1); origin_district:str=Field(min_length=1); source_type:str=Field(min_length=1)
 class Lot(BaseModel):
@@ -119,11 +176,11 @@ class AIRequest(BaseModel):
     message: str = Field(min_length=1)
     context: dict = {}
 
-@app.get("/health/live")
+@app.get("/health/live",response_model=HealthStatusResponse)
 def health_live():
     return {"status":"ok"}
 
-@app.get("/health/ready")
+@app.get("/health/ready",response_model=HealthStatusResponse)
 def health_ready():
     try:
         require_release_authority(RUNTIME)
@@ -132,7 +189,7 @@ def health_ready():
         return JSONResponse(status_code=503, content={"status":"not_ready"})
     return {"status":"ready"}
 
-@app.get("/health")
+@app.get("/health",response_model=ServiceHealthResponse)
 def health(): return {"status":"ok","service":"aranya-api","version":"0.6.0","persistence":"sqlalchemy","regulatory_gate":True,"ai_mode":"local-first"}
 @economy_routes.post("/api/v1/lots",response_model=Lot,status_code=201)
 def create_lot(payload:ProduceIn, principal:Principal=require_active_permission("lot:create")):
@@ -149,13 +206,13 @@ def create_lot(payload:ProduceIn, principal:Principal=require_active_permission(
 def get_lot(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
         return to_lot(scoped_lot(db,lot_id,principal))
-@economy_routes.get("/api/v1/audit/{entity_id}")
+@economy_routes.get("/api/v1/audit/{entity_id}",response_model=list[AuditRecordResponse])
 def get_audit(entity_id:str, principal:Principal=require_active_permission("audit:read:self")):
     with SessionLocal() as db:
         scoped_lot(db,entity_id,principal)
         return [{"id":e.id,"action":e.action,"entity_id":e.entity_id,"actor":e.actor,"data":e.data,"occurred_at":e.occurred_at} for e in db.query(AuditRecord).filter(AuditRecord.entity_id==entity_id).order_by(AuditRecord.occurred_at).all()]
 
-@economy_routes.post("/api/v1/lots/{lot_id}/evidence", status_code=201)
+@economy_routes.post("/api/v1/lots/{lot_id}/evidence", status_code=201,response_model=LotEvidenceCreateResponse)
 def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_active_permission("evidence:create")):
     with SessionLocal() as db:
         lot=scoped_lot(db,lot_id,principal,write=True)
@@ -172,13 +229,13 @@ def add_evidence(lot_id:str,payload:EvidenceIn, principal:Principal=require_acti
         db.commit()
         return {"id":evidence_id,"entity_id":lot_id,"evidence_type":record.evidence_type,"status":record.status,"content_hash":record.content_hash,"captured_at":record.captured_at}
 
-@economy_routes.get("/api/v1/lots/{lot_id}/evidence")
+@economy_routes.get("/api/v1/lots/{lot_id}/evidence",response_model=list[LotEvidenceItemResponse])
 def list_evidence(lot_id:str, principal:Principal=require_active_permission("lot:read")):
     with SessionLocal() as db:
         lot=scoped_lot(db,lot_id,principal)
         return [{"id":e.id,"entity_id":e.entity_id,"evidence_type":e.evidence_type,"status":e.status,"source":e.source,"reference":e.reference,"metadata":e.metadata_json,"content_hash":e.content_hash,"captured_at":e.captured_at} for e in db.query(EvidenceRecord).filter(EvidenceRecord.entity_id==lot_id).order_by(EvidenceRecord.captured_at).all()]
 
-@economy_routes.post("/api/v1/evidence/{evidence_id}/verify")
+@economy_routes.post("/api/v1/evidence/{evidence_id}/verify",response_model=LotEvidenceVerifyResponse)
 def verify_evidence(evidence_id:str,payload:EvidenceVerifyIn, principal:Principal=require_active_permission("evidence:review")):
     with SessionLocal() as db:
         previous=db.get(EvidenceRecord,evidence_id)
