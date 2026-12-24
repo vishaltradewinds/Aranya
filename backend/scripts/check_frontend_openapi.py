@@ -835,7 +835,7 @@ def _check_root_health_and_legacy_evidence(document: dict, source: str) -> int:
         if not isinstance(operation, dict):
             raise RuntimeError(f"Missing health/audit/evidence operation: {method.upper()} {route}")
         response = operation.get("responses", {}).get("200" if method == "get" or route == "/health/ready" else "201", {})
-        if method == "get" and route == "/api/v1/audit/{entity_id}":
+        if method == "get" and backend_model in {"AuditRecordResponse", "LotEvidenceItemResponse"}:
             schema = response.get("content", {}).get("application/json", {}).get("schema", {})
             if schema.get("type") != "array" or _schema_ref_name(schema.get("items", {})) != backend_model:
                 raise RuntimeError(f"Response schema changed for {route}")
