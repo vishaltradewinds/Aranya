@@ -50,6 +50,51 @@ class DiagnosticIn(BaseModel):
     payload_hex:str=Field(min_length=2,max_length=2*MAX_PAYLOAD,pattern=r'^[0-9a-f]+$')
     signature_hex:str=Field(pattern=r'^[0-9a-f]{128}$')
 
+class GatewayKeyReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    key_id: str
+    organization_id: str
+    unit_id: str
+    set_id: str
+    operator_id: str
+    gateway_id: str
+    public_key_hex: str
+    binding_sha256: str
+    registered_by: str
+    registered_at: str
+    approved_by: str | None
+    approved_at: str | None
+    revoked_by: str | None
+    revoked_at: str | None
+    test_approved: bool
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
+
+
+class GatewayDiagnosticReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    key_id: str
+    run: str
+    sequence: int
+    payload_sha256: str
+    capture_sha256: str
+    received_at: str
+    organization_id: str
+    unit_id: str
+    set_id: str
+    actor_id: str
+    gateway_id: str
+    status: Literal['DIAGNOSTIC_FIXTURE_ONLY']
+    simulated: Literal[True]
+    credential_registry_checked: Literal[True]
+    current_authorization_verified: Literal[True]
+    physical_units_tested: Literal[0]
+    observation_id: None
+    operational_ingestion_authorized: Literal[False]
+    scientific_use_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 def binding_digest(row):
     return sha256(canonical({k:row[k] for k in BINDING}).encode('ascii')).hexdigest()
 
@@ -88,7 +133,7 @@ def make_gateway_router(engine,*,simulation:bool):
         return {**dict(row),'test_approved':row['approved_by'] is not None and row['revoked_by'] is None,
             'simulated':True,'physical_activation_authorized':False}
 
-    @router.post('',status_code=201)
+    @router.post('',status_code=201,response_model=GatewayKeyReceiptResponse)
     def register(unit_id:Unit,set_id:SetId,payload:RegisterIn,principal:Principal=Depends(current_forest_principal)):
         try:
             with engine.begin() as c:
@@ -103,7 +148,7 @@ def make_gateway_router(engine,*,simulation:bool):
         except IntegrityError:
             raise HTTPException(409,'Gateway key identity or public key already registered') from None
 
-    @router.post('/{key_id}/approve-test')
+    @router.post('/{key_id}/approve-test',response_model=GatewayKeyReceiptResponse)
     def approve(unit_id:Unit,set_id:SetId,key_id:KeyId,payload:DecisionIn,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=scope(c,principal,unit_id,set_id,'APPROVE');p['key']=key_id
@@ -116,7 +161,7 @@ def make_gateway_router(engine,*,simulation:bool):
                 {**p,'now':now()})
             return key_receipt(load(c,p,write=True))
 
-    @router.post('/{key_id}/revoke-test')
+    @router.post('/{key_id}/revoke-test',response_model=GatewayKeyReceiptResponse)
     def revoke(unit_id:Unit,set_id:SetId,key_id:KeyId,payload:DecisionIn,principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
             p=scope(c,principal,unit_id,set_id,'REVOKE');p['key']=key_id
@@ -127,7 +172,7 @@ def make_gateway_router(engine,*,simulation:bool):
                 {**p,'now':now()})
             return key_receipt(load(c,p,write=True))
 
-    @router.post('/{key_id}/diagnostics',status_code=201)
+    @router.post('/{key_id}/diagnostics',status_code=201,response_model=GatewayDiagnosticReceiptResponse)
     def ingest(unit_id:Unit,set_id:SetId,key_id:KeyId,payload:DiagnosticIn,response:Response,
                principal:Principal=Depends(current_forest_principal)):
         with engine.begin() as c:
