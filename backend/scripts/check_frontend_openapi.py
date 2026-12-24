@@ -491,6 +491,8 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
         ("/api/v1/forest/units/{unit_id}/dossiers/{dossier_id}/engineering-export", "get"): ("EngineeringDossierExportContract", "EngineeringDossierExportResponse"),
         ("/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment", "get"): ("SpatialAssessmentContract", "SpatialAssessmentResponse"),
         ("/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment/task-history", "get"): ("AdvisoryTaskHistoryContract", "AdvisoryTaskHistoryResponse"),
+        ("/api/v1/forest/units/{unit_id}/dossier-review", "get"): ("DossierQueueContract", "DossierPageResponse"),
+        ("/api/v1/forest/units/{unit_id}/dossier-review/{dossier_id}/engineering-export", "get"): ("EngineeringDossierExportContract", "EngineeringDossierExportResponse"),
     }
     for (route, method), (frontend_type, backend_schema) in routes.items():
         operation = paths.get(_normalize_path(route), {}).get(method)
@@ -514,6 +516,15 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
         if _schema_ref_name(schema) != "DossierReceiptResponse":
             raise RuntimeError(f"Dossier mutation receipt schema changed for {route}")
 
+    review_operation = paths.get(_normalize_path("/api/v1/forest/units/{unit_id}/dossier-review/{dossier_id}"), {}).get("post")
+    if not isinstance(review_operation, dict):
+        raise RuntimeError("Missing independent dossier review receipt operation")
+    review_schema = review_operation.get("responses", {}).get("201", {}).get("content", {}).get("application/json", {}).get("schema", {})
+    if _schema_ref_name(review_schema) != "DossierReviewReceiptResponse":
+        raise RuntimeError("Independent dossier review receipt schema changed")
+    if _typescript_fields(source, "DossierReviewReceiptContract") != set(schemas.get("DossierReviewReceiptResponse", {}).get("properties", {})):
+        raise RuntimeError("DossierReviewReceiptContract fields differ from OpenAPI")
+
     nested = {
         ("DossierPageResponse", "items", "DossierReceiptResponse", "DossierReceiptContract"),
         ("AdvisoryTaskHistoryResponse", "events", "AdvisoryTaskEventResponse", "AdvisoryTaskEventContract"),
@@ -525,7 +536,7 @@ def _check_dossier_and_specialist_response_contracts(document: dict, source: str
             raise RuntimeError(f"Unexpected {parent}.{field} response schema")
         if _typescript_fields(source, frontend_item) != set(schemas.get(backend_item, {}).get("properties", {})):
             raise RuntimeError(f"{frontend_item} fields differ from OpenAPI {backend_item}")
-    return len(routes) + len(dossier_mutations) + len(nested)
+    return len(routes) + len(dossier_mutations) + 1 + len(nested)
 
 
 
