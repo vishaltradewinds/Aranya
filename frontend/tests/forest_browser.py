@@ -627,6 +627,42 @@ def run(page, tokens):
                     'ready_state': page.evaluate('document.readyState'),
                     'headings': page.locator('h1,h2').all_text_contents()[:12],
                     'navigation_error_type': type(exc).__name__,
+                    'capability_contract': page.evaluate("""async () => {
+                      try {
+                        const response = await fetch('http://127.0.0.1:8000/api/v1/platform/capabilities', {
+                          method: 'GET', cache: 'no-store', credentials: 'omit'
+                        });
+                        const value = await response.json();
+                        const features = value && value.features;
+                        const featureValues = features && typeof features === 'object' ? Object.values(features) : [];
+                        const invalid = [];
+                        if (value?.contract !== 'ARANYA-CAPABILITIES/1') invalid.push('contract');
+                        if (!['development','test','staging','production'].includes(value?.runtime?.environment)) invalid.push('runtime.environment');
+                        if (!['forest','economy','combined_lab'].includes(value?.runtime?.application_domain)) invalid.push('runtime.application_domain');
+                        if (typeof value?.runtime?.simulation !== 'boolean') invalid.push('runtime.simulation');
+                        if (value?.runtime?.release_state !== 'HOLD') invalid.push('runtime.release_state');
+                        if (typeof value?.domains?.forest !== 'boolean' || typeof value?.domains?.economy !== 'boolean') invalid.push('domains');
+                        if (typeof value?.authorization_notice !== 'string' || !value.authorization_notice) invalid.push('authorization_notice');
+                        if (!features || featureValues.length !== 8) invalid.push('features.count');
+                        if (featureValues.some(feature => !feature || typeof feature.available !== 'boolean' ||
+                            !['managed','simulation','advisory','unavailable'].includes(feature.mode) ||
+                            typeof feature.reason !== 'string' || !feature.reason)) invalid.push('features.shape');
+                        return {
+                          http_status: response.status,
+                          contract: value?.contract ?? null,
+                          runtime_environment: value?.runtime?.environment ?? null,
+                          application_domain: value?.runtime?.application_domain ?? null,
+                          simulation_type: typeof value?.runtime?.simulation,
+                          release_state: value?.runtime?.release_state ?? null,
+                          domain_keys: value?.domains ? Object.keys(value.domains).sort() : [],
+                          feature_keys: features ? Object.keys(features).sort() : [],
+                          feature_count: featureValues.length,
+                          invalid,
+                        };
+                      } catch (error) {
+                        return { fetch_error_type: error?.name ?? 'Error' };
+                      }
+                    }"""),
                 }
                 print('FOREST_BROWSER_NAVIGATION_DIAGNOSTIC '+json.dumps(diagnostic,sort_keys=True),flush=True)
             except Exception as diagnostic_error:
