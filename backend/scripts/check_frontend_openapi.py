@@ -668,10 +668,11 @@ def _check_ai_and_network_response_contracts(document: dict, source: str) -> int
         ("AIUnderstandResponse", "ai", "AIInterpretationResponse", "AIInterpretationContract"),
         ("AIUnderstandResponse", "journey", "AdvisoryJourneyResponse", "AdvisoryJourneyContract"),
         ("NetworkMatchResponse", "network", "NetworkResponse", "NetworkContract"),
+        ("MutationScopeResponse", "__self__", "MutationScopeResponse", "MutationScopeContract"),
     }
     for parent, field, backend_child, frontend_child in nested:
-        prop = schemas.get(parent, {}).get("properties", {}).get(field, {})
-        actual = _schema_ref_name(prop)
+        prop = schemas.get(backend_child, {}) if field == "__self__" else schemas.get(parent, {}).get("properties", {}).get(field, {})
+        actual = backend_child if field == "__self__" else _schema_ref_name(prop)
         if actual is None:
             actual = next((_schema_ref_name(option) for option in prop.get("anyOf", []) if _schema_ref_name(option)), None)
         if actual != backend_child:
