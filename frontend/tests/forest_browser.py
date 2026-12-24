@@ -624,7 +624,7 @@ def run(page, tokens):
     except Exception as exc:
         # Emit only non-sensitive navigation metadata; never browser exception text,
         # request headers, tokens, cookies, storage values or page body contents.
-        if step in ('initial navigation', 'field workspace connection'):
+        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection'):
             try:
                 diagnostic = {
                     'url': page.url,
