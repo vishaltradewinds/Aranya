@@ -174,7 +174,7 @@ def run(page, tokens):
     step = 'initial navigation'
     try:
         page.goto(WEB,wait_until='networkidle')
-        expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
+        expect(page.get_by_role('heading',name='Forest Operations Centre')).to_be_visible()
         step = 'wrong jurisdiction denied'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
         page.get_by_label('Lab access token').fill(tokens['field'])
