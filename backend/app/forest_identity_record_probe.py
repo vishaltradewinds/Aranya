@@ -23,7 +23,15 @@ from .managed_identity_token import trust_snapshot,AUDIENCES
 ROOTS=("synthetic-fi-root-a","synthetic-fi-root-b")
 
 def stage_administrators(c):
-    stage_fixture(c);install_consent(c)
+    """Seed only fixed synthetic HQ identities; lifecycle tests start after this trust anchor.
+
+    The two fixture administrators receive canonical, internally linked epoch-0
+    request/approval/receipt/binding/proof records. These are disposable test
+    fixtures, not lifecycle executions or evidence of real appointments.
+    Subsequent target transitions must use the authenticated recorder and
+    immutable REQUEST/APPROVE consent path.
+    """
+    stage_fixture(c)
     at=now(c)
     for root in ROOTS:
         c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
@@ -34,21 +42,34 @@ def stage_administrators(c):
             target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
             valid_from=at-60,valid_until=at+600,active=True)
     for suffix,user in (("a",A),("b",B)):
-        c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
-        rid="synthetic-fi-hq-enroll-"+suffix
-        da,db=rid+"-a",rid+"-b"
-        delegation(da,ROOTS[0],HQ,"REQUEST");delegation(db,ROOTS[1],HQ,"APPROVE")
-        bind=sha256(user.encode()).hexdigest()
-        r=Request(rid,ORG,user,HQ,ROOTS[0],da,Action.ENROLL,None,bind,at-20,at+300)
+        rid="synthetic-fi-hq-seed-"+suffix
+        request_authority=rid+"-root-a"
+        approval_authority=rid+"-root-b"
+        delegation(request_authority,ROOTS[0],HQ,"REQUEST")
+        delegation(approval_authority,ROOTS[1],HQ,"APPROVE")
+        binding=sha256(user.encode("ascii")).hexdigest()
+        request=Request(rid,ORG,user,HQ,ROOTS[0],request_authority,Action.ENROLL,
+                        None,binding,at-20,at+300)
+        digest=request.digest()
         add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
-            initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
-            request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
+            initiator_authority_id=request_authority,action="ENROLL",target_role=HQ.value,
+            authority_function="REQUEST",expected_epoch=None,binding_sha256=binding,
+            request_digest=digest,created_at=request.created_at,expires_at=request.expires_at)
         add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
-            initiator_authority_id=da,approver_id=ROOTS[1],authority_id=db,action="ENROLL",
-            target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
-        add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
+            initiator_authority_id=request_authority,approver_id=ROOTS[1],authority_id=approval_authority,
+            action="ENROLL",target_role=HQ.value,authority_function="APPROVE",
+            request_digest=digest,approved_at=at-10)
+        add("proofs",request_id=rid,user_id=user,binding_sha256=binding,
+            provider_evidence_sha256=sha256(("synthetic-provider:"+user).encode("ascii")).hexdigest(),
             action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
-        require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+        add("receipts",request_id=rid,target_id=user,action="ENROLL",request_digest=digest,
+            result_digest=sha256(("synthetic-fixture-seed:"+user).encode("ascii")).hexdigest(),
+            before_epoch=None,after_epoch=0,executed_at=at-5)
+        add("bindings",user_id=user,binding_sha256=binding,request_id=rid,
+            action="ENROLL",bound_at=at-5)
+        add("epochs",user_id=user,epoch=0,last_request_id=rid,binding_sha256=binding)
+        c.execute(sa.text("UPDATE users SET active=true WHERE id=:u AND organization_id=:o"),
+                  {"u":user,"o":ORG})
     return at,add,delegation
 
 def run(*,retain_fixture=False):
