@@ -173,7 +173,7 @@ def preparedness_browser(page,tokens):
 def run(page, tokens):
     step = 'initial navigation'
     try:
-        page.goto(WEB,wait_until='networkidle')
+        page.goto(WEB,wait_until='domcontentloaded')
         expect(page.get_by_role('heading',name='Forest Operations Centre')).to_be_visible()
         step = 'wrong jurisdiction denied'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
