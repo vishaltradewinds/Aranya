@@ -369,8 +369,8 @@ def _check_recovery_response_contract(document: dict, source: str) -> int:
         raise RuntimeError("RecoveryContract fields differ from OpenAPI RecoveryResponse")
     nested = {
         ("RecoveryResponse", "evidence", "RecoveryEvidenceResponse", "EvidenceContract"),
-        ("RecoveryResponse", "outcome", "RecoveryOutcomeResponse", "OutcomeClaimContract"),
-        ("RecoveryResponse", "handover", "RecoveryHandoverResponse", "HandoverProposalContract"),
+        ("RecoveryResponse", "outcome", "RecoveryOutcomeResponse", "RecoveryOutcomeContract"),
+        ("RecoveryResponse", "handover", "RecoveryHandoverResponse", "RecoveryHandoverContract"),
     }
     for parent, field, backend_item, frontend_item in nested:
         property_schema = schemas.get(parent, {}).get("properties", {}).get(field, {})
