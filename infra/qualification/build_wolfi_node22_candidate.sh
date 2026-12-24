@@ -187,7 +187,14 @@ for i in $(seq 1 30); do
   fi
   sleep 1
 done
-test "$ready" = 1
+if [ "$ready" != 1 ]; then
+  docker logs "$cid" > qualification/web-wolfi-container.log 2>&1 || true
+  docker inspect --format '{{json .State}}' "$cid" > qualification/web-wolfi-container-state.json || true
+  echo "WOLFI_NODE22_FRONTEND_READINESS_FAILED" >&2
+  tail -n 100 qualification/web-wolfi-container.log >&2 || true
+  cat qualification/web-wolfi-container-state.json >&2 || true
+  exit 1
+fi
 docker rm -f "$cid" >/dev/null
 cid=''
 
