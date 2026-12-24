@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `4f35bd4ddc4246a2626c856ceae2f33e9cd88921`
+Reviewed code head: `a9884ae9b5bc9c7cb2265cabaa371dc83d6ed405`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -185,3 +185,5 @@ Freeze can be requested only after all of the following are documented:
 - These endpoints remain mounted only in the Forest development/test simulation profile. Typed responses do not change their authorization model or make them production-operational.
 - This source batch closes the five previously identified synthetic wildfire lifecycle receipt-model gaps. The remaining response-contract review still includes full mounted/conditional router reconciliation, economy settlement and legacy audit/lot-evidence APIs, and explicit treatment of binary evidence streams. Frontend runtime decoding remains incomplete.
 - No tests, typechecks, builds, OpenAPI guard execution, CI, migration, runtime/database probe, browser automation, deployment, identity provisioning, procurement, or field operation was performed. Validation remains deferred by instruction; engineering freeze and production release remain on HOLD.
+
+- Follow-up source review caught and corrected an incomplete insertion in the OpenAPI drift guard: the five wildfire lifecycle response bindings are now explicitly enumerated and field-checked alongside the seven device/gateway bindings. The guard output count also includes the ASU/satellite and device/gateway contract groups. This correction is source-reviewed only; the guard remains unexecuted.
