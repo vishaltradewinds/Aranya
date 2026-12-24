@@ -1056,3 +1056,18 @@ export type NetworkLinkContract = {
   status: string
 }
 export type NetworkMatchContract = { score: number; network: NetworkContract }
+
+
+/** Metadata-only evidence object receipt; object bytes are not exposed by this API. */
+export type EvidenceObjectContract = {
+  id: string
+  entity_id: string
+  evidence_type: string
+  object_uri: string
+  content_hash: string
+  mime_type: string | null
+  size_bytes: number | null
+  captured_by?: string | null
+  captured_at?: string | null
+  storage_status: string
+}
