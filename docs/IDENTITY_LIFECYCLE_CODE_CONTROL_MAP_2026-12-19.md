@@ -250,3 +250,25 @@ Security remains a hard blocker: the artifact scan reported 54 HIGH findings in 
 PR #3 remains open, draft and unmerged on `cto/spatial-postgis-qualification`. No production database/configuration mutation, merge, deployment, real identity provisioning or field activation is authorized. Production remains HOLD.
 
 Checkpoint: `ARANYA-2026-12-24-BACKEND-AND-BROWSER-FORENSIC-CORRECTIONS`
+
+
+## 14. Exact-head native qualification failure and response-contract correction — 2026-12-24
+
+Fresh exact-head workflows for `c03718e11c70e64d1605576880e9793cc0080b14` completed with backend CI and frontend CI passing. The native lab progressed through database migration replay, identity/consent, browser-related setup, restricted runtime checks and backup/restore, then failed in the restricted dossier write/review acceptance.
+
+The guarded probe frame was `probe_actor_api` line 413. Its independent reviewer engineering-export comparison failed because:
+- the submitter export route in `backend/app/deployment_dossier.py` declares `response_model_exclude_none=True`;
+- the reviewer export route in `backend/app/dossier_review.py` used the same response model but did not exclude absent optional fields;
+- consequently, equivalent export payloads differed only in serialization of absent optional fields.
+
+Correction committed to the existing PR #3 branch:
+- `33a705d18a686b5ba954b625b75f16ec22035bf3` — `backend/app/dossier_review.py` now sets `response_model_exclude_none=True` on the reviewer engineering-export route.
+- The native assertion remains strict; no comparison was weakened and no authorization, RLS, role, or evidence boundary was changed.
+
+Exact-head security qualification remains failed:
+- Refreshed Distroless base scan rejects HIGH/CRITICAL findings.
+- Debian 13.8 API diagnostic includes affected HIGH findings, including glibc `CVE-2026-146838`, util-linux/lastlog2 findings and SQLite findings; no suppressions or severity downgrades.
+- Wolfi Node 22 and Node 24 exact package pins remain unavailable in the current package index; package-managed frontend and Wolfi API qualification did not pass.
+- These are release blockers, not accepted exceptions.
+
+Next: await fresh exact-head CI/native/security workflows triggered by commit `33a705d`; verify the dossier reviewer export parity and continue through the remaining native lab steps. Preserve all security thresholds and runtime pins. PR #3 remains open/draft/unmerged; production HOLD.
