@@ -146,6 +146,29 @@ def _schema_ref_name(schema: dict) -> str | None:
     return reference.rsplit("/", 1)[-1] if isinstance(reference, str) else None
 
 
+def _check_capability_response_contract(document: dict, source: str) -> int:
+    path = "/api/v1/platform/capabilities"
+    paths = {_normalize_path(route): methods for route, methods in document.get("paths", {}).items()}
+    operation = paths.get(path, {}).get("get")
+    if not isinstance(operation, dict):
+        raise RuntimeError(f"Missing capability response operation: GET {path}")
+    schema = operation.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+    if _schema_ref_name(schema) != "PlatformCapabilitiesResponse":
+        raise RuntimeError("Platform capability response schema changed")
+    schemas = document.get("components", {}).get("schemas", {})
+    bindings = {
+        "AranyaCapabilities": "PlatformCapabilitiesResponse",
+        "RuntimeCapability": "RuntimeCapabilityResponse",
+        "DomainCapabilities": "DomainCapabilityResponse",
+        "FeatureCapabilities": "FeatureSetCapabilityResponse",
+        "FeatureCapability": "FeatureCapabilityResponse",
+    }
+    for frontend_type, backend_type in bindings.items():
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_type, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_type}")
+    return len(bindings)
+
+
 def _check_request_schema_contracts(document: dict, source: str) -> int:
     bindings = {
         ("/api/v1/forest/units/{unit_id}/site-design", "post"): ("SiteDesignRequest", "SiteDesign"),
@@ -576,6 +599,7 @@ def main() -> int:
 
     document = _openapi_document()
     backend_paths = {_normalize_path(path) for path in document.get("paths", {})}
+    capability_contract_count = _check_capability_response_contract(document, source)
     schema_contract_count = _check_request_schema_contracts(document, source)
     response_contract_count = _check_response_schema_contracts(document, source)
     economy_response_contract_count = _check_economy_response_schema_contracts(document, source)
@@ -606,7 +630,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count} response/nested schemas field-checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count} response/nested schemas field-checked."
     )
     return 0
 
