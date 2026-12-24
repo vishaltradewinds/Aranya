@@ -1126,10 +1126,22 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            running=$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || printf false)
+            if [ "$running" != true ]; then break; fi
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            # Preserve bounded startup evidence without dumping environment or credentials.
+            docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$cid" > wolfi-qualification/readiness-container-state.txt
+            docker logs "$cid" > wolfi-qualification/readiness-container.log 2>&1 || true
+            docker exec "$cid" python -c 'import os,sys; print("python="+sys.version); print("uid="+str(os.getuid())+" gid="+str(os.getgid()))' > wolfi-qualification/readiness-runtime.txt 2>&1 || true
+            echo 'WOLFI_SYNTHETIC_READINESS_FAILED_DIAGNOSTICS_RETAINED' > wolfi-qualification/smoke.txt
+            exit 1
+          fi
           echo 'WOLFI_SYNTHETIC_READINESS_PASSED' | tee wolfi-qualification/smoke.txt
       - name: Scan exact alternative artifact and retain complete SBOM
         if: always()
