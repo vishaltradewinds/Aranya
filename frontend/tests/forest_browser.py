@@ -624,7 +624,7 @@ def run(page, tokens):
     except Exception as exc:
         # Emit only non-sensitive navigation metadata; never browser exception text,
         # request headers, tokens, cookies, storage values or page body contents.
-        if step == 'initial navigation':
+        if step in ('initial navigation', 'field workspace connection'):
             try:
                 diagnostic = {
                     'url': page.url,
@@ -650,6 +650,9 @@ def run(page, tokens):
                       }
                     }"""),
                     'navigation_error_type': type(exc).__name__,
+                    'login_form_visible': page.locator('[data-session-login="true"]').count() > 0,
+                    'context_heading_count': page.get_by_role('heading',name='Synthetic beat',exact=True).count(),
+                    'main_heading_text': page.locator('main h1,main h2').all_text_contents()[:12],
                     'capability_contract': page.evaluate("""async () => {
                       try {
                         const response = await fetch('http://127.0.0.1:8000/api/v1/platform/capabilities', {
