@@ -16,7 +16,7 @@ FRONTEND_API = ROOT / "frontend/lib/aranya-api.ts"
 
 # These builders intentionally point to an unmounted credential lab. Their UI
 # remains capability-gated and must not be mistaken for supported API routes.
-EXPECTED_FRONTEND_BUILDER_COUNT = 51
+EXPECTED_FRONTEND_BUILDER_COUNT = 52
 
 INTENTIONALLY_UNMOUNTED = {
     "/api/v1/identity/credential/challenge",
