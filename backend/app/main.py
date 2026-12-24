@@ -27,7 +27,7 @@ from .journey_api import router as journey_router
 from .work_api import router as work_router
 from .transaction_api import router as transaction_router
 from .evidence_objects_api import router as evidence_objects_router
-from .platform_capabilities import capability_document
+from .platform_capabilities import capability_document, PlatformCapabilitiesResponse
 @asynccontextmanager
 async def lifespan(_app):
     require_release_authority(RUNTIME)
@@ -222,7 +222,7 @@ def transition_lot(lot_id:str,payload:TransitionIn, principal:Principal=require_
 if RUNTIME.economy_enabled:
     app.include_router(economy_routes)
 
-@app.get("/api/v1/platform/capabilities")
+@app.get("/api/v1/platform/capabilities", response_model=PlatformCapabilitiesResponse)
 def platform_capabilities():
     """Public route-registration metadata; never grants access to protected resources."""
     return capability_document(app, RUNTIME)
