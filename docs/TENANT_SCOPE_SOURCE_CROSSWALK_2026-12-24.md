@@ -98,3 +98,69 @@ The current metadata builders declare the following forest identity tables. Thes
 - Source only. No live database catalog was queried and no RLS policy was installed.
 - No tests, builds, typechecks, CI, migrations, runtime probes, deployment, identity provisioning or field activation were performed.
 - Production authorization remains HOLD.
+
+
+## Alembic migration-created schema inventory — source-only, 24 December 2026
+
+The following is a static inventory of the checked-in `backend/alembic/versions` chain at reviewed source head `1cb189431690e101a982e76bb88ca4d60e4bc377`. It records table names declared by the frozen baseline and subsequent migration source. It is **not** proof that a particular database has applied these revisions or that the live catalog matches them.
+
+### Frozen baseline (0001)
+
+The frozen baseline explicitly declares: `lots`, `audit_events`, `organizations`, `users`, `lot_transitions`, `evidence`, `networks`, `network_links`, `journeys`, `work_tasks`, `work_outcomes`, `handovers`, `settlements`, and `evidence_objects`. The migration deliberately owns a frozen metadata snapshot rather than importing mutable ORM metadata. Existing databases at this revision require catalog reconciliation, not re-execution.
+
+### Forest operational and synthetic migration additions
+
+| Revision | Declared table additions |
+|---|---|
+| 0002 | `forest_units`, `forest_context_grants` |
+| 0003 | `forest_observation_grants`, `wildfire_observations` |
+| 0004 | `virtual_device_keys`, `virtual_signed_events` |
+| 0005 | `forest_review_grants`, `wildfire_review_decisions` |
+| 0006 | `forest_dossier_grants`, `forest_deployment_dossiers` |
+| 0007 | `forest_dossier_review_grants`, `forest_dossier_reviews` |
+| 0008 | `forest_asu_sets`, `forest_asu_set_grants` |
+| 0010 | `forest_device_admin_grants`, `virtual_device_provision_records` |
+| 0012 | `forest_spatial_grants`, `forest_synthetic_envelopes`, `forest_synthetic_set_points` |
+| 0014 | `forest_fsi_grants`, `forest_satellite_fixtures` |
+| 0015 | `forest_gateway_grants`, `forest_gateway_keys`, `forest_gateway_diagnostic_receipts` |
+| 0016 | `forest_gateway_read_grants` |
+| 0017 | `forest_advisory_runs` |
+| 0018 | `forest_advisory_task_events` |
+| 0019 | `forest_incident_grants` |
+| 0020 | `forest_response_grants` |
+| 0022 | `forest_closure_grants` |
+| 0023 | `forest_recovery_grants` |
+
+Revisions 0009, 0011, and 0013 alter or guard existing schema rather than declaring a new table in their source. Revisions 0021 likewise adds behavior/constraints without a new table declaration. Several forest tables carry explicit organization/unit/user grant keys; others inherit scope through a grant or parent relation. They require table-by-table query and trigger review before any tenant/RLS classification is considered final.
+
+### Commercial and identity migration additions
+
+| Revision | Declared table additions |
+|---|---|
+| 0024 | `commercial_lot_scope`, `commercial_lot_review_grants` |
+| 0025 | `commercial_journey_scope`, `commercial_handover_scope` |
+| 0026 | `commercial_task_evidence`, `commercial_task_review_grants`, `commercial_outcome_reviews` |
+| 0027 | `commercial_outcome_manifests` |
+| 0028 | `commercial_handover_packets`, `commercial_handover_acknowledgements` |
+| 0029 | `commercial_identity_epochs`, `commercial_identity_authorities`, `commercial_identity_requests`, `commercial_identity_approvals`, `commercial_identity_execution_receipts`, `commercial_identity_bindings`, `commercial_identity_enrollment_proofs` |
+| 0030 | `commercial_review_grant_authorities`, `commercial_review_grant_requests`, `commercial_review_grant_approvals`, `commercial_review_grant_receipts`, `commercial_review_grant_versions` |
+| 0031 | `commercial_review_grant_documentary_links` |
+| 0032 | `forest_identity_authorities`, `forest_identity_requests`, `forest_identity_approvals`, `forest_identity_receipts`, `forest_identity_bindings`, `forest_identity_proofs`, `forest_identity_epochs` |
+| 0033 | `forest_identity_consents` |
+
+The ORM crosswalk above already classifies the current commercial identity/review-grant and forest identity metadata families. This migration inventory exposes the remaining forest operational, simulation, spatial, gateway, advisory and incident-grant tables as a distinct reconciliation workload rather than silently treating them as absent or global.
+
+### Migration/ORM ownership boundary
+
+- `backend/alembic/env.py` sets `target_metadata = Base.metadata`, but the migration chain also contains frozen definitions, hand-authored table DDL, composite foreign keys, constraints, PostgreSQL functions and triggers. A comparison of `Base.metadata` alone cannot enumerate all physical database objects.
+- Revisions 0017 and 0018 create append-only advisory ledgers and PostgreSQL protection functions/triggers; revisions 0024–0028 also create protected commercial scope/evidence/handover records. Table scope and trigger effects must be catalogued separately.
+- This source inventory does not include live-created objects, extensions, views/materialized views, sequences beyond table-owned defaults, policies/grants/owners, or database drift. No live schema query was performed.
+- Next database-policy prerequisite remains a disposable-catalog reconciliation of every table and dependent object, with explicit owner/jurisdiction/system classification and all route/query paths. No generic RLS migration is authorized by this inventory.
+
+### Confirmed network-link endpoint scope
+
+The current `backend/app/network_api.py` source resolves both the path/source network and the requested target network through `scoped_network`, which filters each by the caller's current organization and active status. It rejects self-links and currently rejects evidence binding as not yet qualified. This closes the specific source-level question about whether both endpoints are checked; it does not resolve nullable-organization shared-network policy or establish database-enforced tenant isolation.
+
+### Inventory status
+
+Static source inventory only. The Alembic chain has not been executed, no database catalog has been queried, and no migration or RLS change was made. Validation remains deferred.
