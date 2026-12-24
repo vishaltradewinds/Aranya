@@ -45,20 +45,28 @@ def execute_confirmed(c,request_id,confirmed_digest,initiator_token,approver_tok
             d=fi("authorities");delegation=lock(c,d,d.c.id==delegation_id)
             kid=jwt.get_unverified_header(token)["kid"]
             public=trust.keys[kid].public_bytes(Encoding.Raw,PublicFormat.Raw)
-            require(v["request_id"]==request_id and v["request_digest"]==confirmed_digest
-                and v["organization_id"]==ORG and v["target_id"]==TARGET
-                and v["target_role"]==r.target_role.value and v["action"]==r.action.value
-                and v["actor_id"]==p.user_id and v["authority_id"]==delegation_id
-                and v["actor_epoch"]==p.identity_epoch==epoch["epoch"]
-                and v["actor_receipt_id"]==epoch["last_request_id"]
-                and v["approval_request_id"]==(request_id if stage=="APPROVE" else None)
-                and r.created_at<=v["recorded_at"]<=at<v["session_expires"]==p.session_expires
-                and (stage!="APPROVE" or v["recorded_at"]==a["approved_at"])
-                and v["issuer"]==trust.issuer and v["key_id"]==kid
-                and v["key_sha256"]==sha256(public).hexdigest()
-                and v["session_sha256"]==sha256(token.encode("ascii")).hexdigest()
-                and v["delegation_sha256"]==delegation["delegation_evidence_sha256"]
-                and v["proof_sha256"]==proof["provider_evidence_sha256"])
+            checks={
+                "request_id":v["request_id"]==request_id,
+                "request_digest":v["request_digest"]==confirmed_digest,
+                "organization_id":v["organization_id"]==ORG,
+                "target_id":v["target_id"]==TARGET,
+                "target_role":v["target_role"]==r.target_role.value,
+                "action":v["action"]==r.action.value,
+                "actor_id":v["actor_id"]==p.user_id,
+                "authority_id":v["authority_id"]==delegation_id,
+                "actor_epoch":v["actor_epoch"]==p.identity_epoch==epoch["epoch"],
+                "actor_receipt_id":v["actor_receipt_id"]==epoch["last_request_id"],
+                "approval_request_id":v["approval_request_id"]==(request_id if stage=="APPROVE" else None),
+                "session_time":r.created_at<=v["recorded_at"]<=at<v["session_expires"]==p.session_expires,
+                "approval_time":stage!="APPROVE" or v["recorded_at"]==a["approved_at"],
+                "issuer":v["issuer"]==trust.issuer,
+                "key_id":v["key_id"]==kid,
+                "key_digest":v["key_sha256"]==sha256(public).hexdigest(),
+                "session_digest":v["session_sha256"]==sha256(token.encode("ascii")).hexdigest(),
+                "delegation_digest":v["delegation_sha256"]==delegation["delegation_evidence_sha256"],
+                "proof_digest":v["proof_sha256"]==proof["provider_evidence_sha256"],
+            }
+            require(all(checks.values()),"Recorded consent provenance mismatch: "+",".join(k for k,vv in checks.items() if not vv))
         require(evidence[1]["recorded_at"]<=evidence[0]["recorded_at"])
         require(min(first.session_expires,second.session_expires)>now(c))
         result=execute(c,request_id)
