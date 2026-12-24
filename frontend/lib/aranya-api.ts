@@ -3,21 +3,24 @@ export type FeatureCapability = {
   mode: "managed" | "simulation" | "advisory" | "unavailable"
   reason: string
 }
+export type RuntimeCapability = { environment: string; application_domain: string; simulation: boolean; release_state: "HOLD" }
+export type DomainCapabilities = { forest: boolean; economy: boolean }
+export type FeatureCapabilities = {
+  forest_context: FeatureCapability
+  forest_observations: FeatureCapability
+  forest_advanced_workspaces: FeatureCapability
+  economy_workflows: FeatureCapability
+  forest_identity_administration: FeatureCapability
+  economy_identity_administration: FeatureCapability
+  credential_challenge_exchange: FeatureCapability
+  reviewer_grant_administration: FeatureCapability
+}
 export type AranyaCapabilities = {
   contract: "ARANYA-CAPABILITIES/1"
   api_version: string
-  runtime: { environment: string; application_domain: string; simulation: boolean; release_state: "HOLD" }
-  domains: { forest: boolean; economy: boolean }
-  features: {
-    forest_context: FeatureCapability
-    forest_observations: FeatureCapability
-    forest_advanced_workspaces: FeatureCapability
-    economy_workflows: FeatureCapability
-    forest_identity_administration: FeatureCapability
-    economy_identity_administration: FeatureCapability
-    credential_challenge_exchange: FeatureCapability
-    reviewer_grant_administration: FeatureCapability
-  }
+  runtime: RuntimeCapability
+  domains: DomainCapabilities
+  features: FeatureCapabilities
   authorization_notice: string
 }
 export class ApiError extends Error {
