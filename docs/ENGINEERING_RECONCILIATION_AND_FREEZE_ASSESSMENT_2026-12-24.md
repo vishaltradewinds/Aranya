@@ -3,7 +3,7 @@ Date: 24 December 2026
 Repository: `vishaltradewinds/Aranya`
 Working branch: `cto/spatial-postgis-qualification`
 PR: #3 — draft, open, unmerged
-Reviewed code head: `f5388f226f123142db5c680e3568c2c4d2b9232c`
+Reviewed code head: `0b68ac446f1511bb6d366393cbb7b8584cd423a5`
 PR base: `cto/forest-conservation-reconciliation` (preserved; not retargeted)
 
 ## Decision
@@ -237,3 +237,13 @@ Freeze can be requested only after all of the following are documented:
 - The utility never deletes or overwrites objects, creates metadata, promotes mismatches, or changes `STORAGE_FAILED` rows. Default invocation is read-only; `--apply` is an explicit operator action. No worker, scheduler, startup hook, or deployment task was added.
 - Added `docs/EVIDENCE_OBJECT_RECONCILIATION_RUNBOOK.md` with operator sequence, limitations and validation prerequisites. This closes the absence of a controlled reconciliation mechanism at source level, but not upload idempotency, stale-pending failure policy, orphan-object handling, retention/legal hold/erasure, or cross-system transaction semantics.
 - The utility was not executed. No tests, builds, typechecks, CI, migrations, runtime/database probes, object-store calls, browser automation, deployment, identity provisioning, procurement, or field activation were performed. Production remains HOLD.
+
+
+## Source-only engineering continuation — deployment packaging and safe local compose
+
+- Reviewed the selected Wolfi API image path, retained Debian comparison stage, frontend candidate Dockerfiles, lab-only multi-service Compose topology, default single-service Compose file, Python dependency declaration, and CI/security workflow definitions. No image was built and no workflow was run.
+- The default single-service Compose file previously published the API on all host interfaces despite being only a local convenience service. It now binds to `127.0.0.1:8000` and has an explicit `/health/ready` container healthcheck. The file is labeled local single-service development convenience, not production topology.
+- The dedicated `compose.lab.yml` remains explicitly test/simulation-only, uses PostgreSQL 16/PostGIS, waits for authenticated database readiness and migration completion before API startup, binds API/web ports to localhost, and exposes MQTT only under its opt-in profile. It must not be repurposed as a production topology.
+- Production deployment remains unqualified: there is no approved production orchestration/topology, no live secret/configuration evidence, no verified external database/object-store connectivity, no end-to-end readiness probe, and no signed release candidate evidence in this source-only pass. Container base/package lock files and workflows are source declarations, not evidence that a specific image was built, scanned, signed, retained, or promoted.
+- Hardened the manual evidence reconciliation utility so `--apply` refuses non-PostgreSQL dialects, preserving the required row-lock semantics. Default dry-run remains read-only.
+- No tests, builds, typechecks, scanner/OpenAPI guard execution, CI, migrations, runtime/database probes, object-store calls, browser automation, image build/scan/signing, deployment, identity provisioning, procurement, or field activation were performed. Engineering freeze and production release remain on HOLD.
