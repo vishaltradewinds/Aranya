@@ -94,7 +94,6 @@ if RUNTIME.forest_enabled and RUNTIME.environment in {'development', 'test'} and
     app.include_router(make_spatial_router(engine, simulation=True))
     from .spatial_assessment import make_spatial_assessment_router
     app.include_router(make_spatial_assessment_router(engine, simulation=True))
-init_db()
 registry=RuleRegistry(MP_BASELINE_RULES)
 class EvidenceStatus(str,Enum):
     CLAIMED="CLAIMED"; DOCUMENTED="DOCUMENTED"; REMOTE_VERIFIED="REMOTE_VERIFIED"; FIELD_VERIFIED="FIELD_VERIFIED"; AUTHORITY_VERIFIED="AUTHORITY_VERIFIED"; OUTCOME_VERIFIED="OUTCOME_VERIFIED"
