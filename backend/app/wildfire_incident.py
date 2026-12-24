@@ -1,5 +1,6 @@
 """Synthetic incident opening, separate from observation and review authority."""
 from datetime import datetime,timezone
+from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException,Path,Response
 from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import text
@@ -25,6 +26,21 @@ class OpenIn(BaseModel):
     source_digest:str=Field(pattern=r'^[0-9a-f]{64}$')
     reason:str=Field(min_length=1,max_length=1000)
 
+class SyntheticIncidentReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    opened_by: str
+    opened_at: str
+    reason: str
+    status: Literal['OPEN_SYNTHETIC']
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 def make_incident_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-incident-opening'])
 
@@ -44,7 +60,7 @@ def make_incident_router(engine,*,simulation:bool):
         if not c.execute(text(_AUTHORITY+lock),p).first():
             raise HTTPException(404,'Incident context not found')
 
-    @router.post('/observations/{observation_id}/open-synthetic-incident',status_code=201)
+    @router.post('/observations/{observation_id}/open-synthetic-incident',status_code=201,response_model=SyntheticIncidentReceiptResponse)
     def open_incident(payload:OpenIn,response:Response,
                       unit_id:str=Path(min_length=1,max_length=40),
                       observation_id:str=Path(min_length=1,max_length=36),
