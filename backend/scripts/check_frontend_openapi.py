@@ -638,6 +638,60 @@ def _check_scientific_planning_response_contracts(document: dict, source: str) -
     return len(routes)
 
 
+
+def _check_ai_and_network_response_contracts(document: dict, source: str) -> int:
+    schemas = document.get("components", {}).get("schemas", {})
+    paths = {_normalize_path(path): methods for path, methods in document.get("paths", {}).items()}
+    bindings = {
+        ("/api/v1/ai/health", "get", "200"): ("AIHealthContract", "AIHealthResponse"),
+        ("/api/v1/ai/session", "get", "200"): ("CommercialIdentitySessionContract", "CommercialSessionResponse"),
+        ("/api/v1/ai/understand", "post", "200"): ("AIUnderstandContract", "AIUnderstandResponse"),
+        ("/api/v1/networks", "post", "201"): ("NetworkContract", "NetworkResponse"),
+        ("/api/v1/networks", "get", "200"): ("NetworkContract[]", "NetworkResponse"),
+        ("/api/v1/networks/{network_id}", "get", "200"): ("NetworkContract", "NetworkResponse"),
+        ("/api/v1/networks/{network_id}/links", "post", "201"): ("NetworkLinkContract", "NetworkLinkResponse"),
+        ("/api/v1/networks/{network_id}/matches", "get", "200"): ("NetworkMatchContract[]", "NetworkMatchResponse"),
+    }
+    for (route, method, status), (frontend_type, backend_schema) in bindings.items():
+        operation = paths.get(_normalize_path(route), {}).get(method)
+        if not isinstance(operation, dict):
+            raise RuntimeError(f"Missing AI/network response operation: {method.upper()} {route}")
+        schema = operation.get("responses", {}).get(status, {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if frontend_type.endswith("[]"):
+            if _schema_ref_name(schema.get("items", {})) != backend_schema:
+                raise RuntimeError(f"Expected array response of {backend_schema} for {route}")
+            frontend_type = frontend_type[:-2]
+        elif _schema_ref_name(schema) != backend_schema:
+            raise RuntimeError(f"Response schema changed for {route}: expected {backend_schema}")
+        if _typescript_fields(source, frontend_type) != set(schemas.get(backend_schema, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_type} fields differ from OpenAPI {backend_schema}")
+
+    nested = {
+        ("AIUnderstandResponse", "intent", "IntentResultResponse", "AIIntentResultContract"),
+        ("AIUnderstandResponse", "ai", "AIInterpretationResponse", "AIInterpretationContract"),
+        ("AIUnderstandResponse", "journey", "AdvisoryJourneyResponse", "AdvisoryJourneyContract"),
+        ("NetworkMatchResponse", "network", "NetworkResponse", "NetworkContract"),
+    }
+    for parent, field, backend_child, frontend_child in nested:
+        prop = schemas.get(parent, {}).get("properties", {}).get(field, {})
+        actual = _schema_ref_name(prop)
+        if actual is None:
+            actual = next((_schema_ref_name(option) for option in prop.get("anyOf", []) if _schema_ref_name(option)), None)
+        if actual != backend_child:
+            raise RuntimeError(f"Unexpected {parent}.{field} response schema")
+        if _typescript_fields(source, frontend_child) != set(schemas.get(backend_child, {}).get("properties", {})):
+            raise RuntimeError(f"{frontend_child} fields differ from OpenAPI {backend_child}")
+
+    # Commercial session's optional mutation scope is a nested object contract.
+    mutation_scope = schemas.get("CommercialSessionResponse", {}).get("properties", {}).get("mutation_scope", {})
+    mutation_schema = _schema_ref_name(mutation_scope)
+    if mutation_schema is None:
+        mutation_schema = next((_schema_ref_name(option) for option in mutation_scope.get("anyOf", []) if _schema_ref_name(option)), None)
+    if mutation_schema != "MutationScopeResponse":
+        raise RuntimeError("Commercial session mutation_scope response schema changed")
+    return len(bindings) + len(nested) + 1
+
+
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
     contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
@@ -663,6 +717,7 @@ def main() -> int:
     forest_workspace_contract_count = _check_forest_workspace_response_contracts(document, source)
     dossier_specialist_contract_count = _check_dossier_and_specialist_response_contracts(document, source)
     scientific_planning_contract_count = _check_scientific_planning_response_contracts(document, source)
+    ai_network_contract_count = _check_ai_and_network_response_contracts(document, source)
     missing: list[str] = []
     checked = 0
     for builder, patterns in sorted(builders.items()):
@@ -684,7 +739,7 @@ def main() -> int:
         f"OpenAPI route contract passed: {len(builders)} frontend builders, "
         f"{checked} path variants, {len(backend_paths)} backend paths; "
         f"{len(INTENTIONALLY_UNMOUNTED)} credential-lab paths explicitly gated, "
-        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count} response/nested schemas field-checked."
+        f"{capability_contract_count} capability, {schema_contract_count} request and {response_contract_count + economy_response_contract_count + recovery_response_contract_count + review_assignment_contract_count + outcome_response_contract_count + handover_response_contract_count + receipt_response_contract_count + forest_workspace_contract_count + dossier_specialist_contract_count + scientific_planning_contract_count + ai_network_contract_count} response/nested schemas field-checked."
     )
     return 0
 
