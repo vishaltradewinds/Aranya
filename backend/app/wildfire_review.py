@@ -51,6 +51,17 @@ class ReviewedCandidateResponse(BaseModel):
     response_authorized: Literal[False]
 
 
+class ReviewReceiptResponse(BaseModel):
+    observation_id: str
+    reviewed_by: str
+    decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
+    reason: str
+    source_digest: str
+    reviewed_at: datetime
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+
+
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
@@ -117,7 +128,7 @@ def make_review_router(engine, *, simulation: bool):
         return dict(unit_id=unit_id,items=items,has_more=len(rows)>100,
                     simulated=True,operational_incident=False,response_authorized=False)
 
-    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201)
+    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201, response_model=ReviewReceiptResponse)
     def review(payload: ReviewIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                observation_id: str = Path(min_length=1, max_length=36),
