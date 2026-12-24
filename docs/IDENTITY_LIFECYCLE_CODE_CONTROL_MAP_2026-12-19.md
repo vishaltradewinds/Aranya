@@ -179,3 +179,20 @@ At this checkpoint, PR #3 remains open and draft, branch `cto/spatial-postgis-qu
 Production, merge, deployment, identity provisioning and field activation remain HOLD. The synthetic recorder is not a production authorization service; external dual-administrator authority evidence remains a separate blocker.
 
 Checkpoint: `ARANYA-2026-12-24-NATIVE-CI-FORENSIC-CORRECTION`
+
+
+
+## 11. Recorder fail-closed probe isolation and OpenAPI list contracts — 2026-12-24
+
+Follow-on native/backend CI on `edaf3bc016d5960618d2014ab01a35bd0e56d9fd` exposed two additional qualification defects:
+
+- The missing-provenance recorder test dropped and rolled back the canonical `forest_identity_consents` table inside the outer transaction. PostgreSQL then reported a stale composite type cache lookup when the restricted recorder was called again. The test now simulates a missing recorder function at the exact persistence boundary, asserts DBAPI denial and unchanged request history, and restores the function mapping in `finally`. It no longer performs DDL against the canonical consent table. Consent constraints and recorder privileges are unchanged.
+- The OpenAPI contract checker treated the GET evidence collection as a single response model. It now validates both audit and evidence collection endpoints as array schemas whose item refs match their respective Pydantic models.
+
+Corrective commits:
+- `5678b60d4fbdbb13c06d93eaf9b4b393e77fc3ba` — validate array response contracts for both audit and evidence list routes.
+- `699bb96d4cec8c827228fbe9fcd514f23f62812b` — isolate missing-recorder test without dropping canonical consent storage.
+
+No passing qualification is claimed for these changes until fresh workflows on the latest exact head complete. Production, merge, deployment, identity provisioning and field activation remain HOLD.
+
+Checkpoint: `ARANYA-2026-12-24-RECORDER-PROBE-ISOLATION`
