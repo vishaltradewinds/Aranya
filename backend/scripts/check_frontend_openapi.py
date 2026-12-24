@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_API = ROOT / "frontend/lib/aranya-api.ts"
+FRONTEND_CONTRACTS = ROOT / "frontend/lib/aranya-contracts.ts"
 
 # These builders intentionally point to an unmounted credential lab. Their UI
 # remains capability-gated and must not be mistaken for supported API routes.
@@ -592,6 +593,8 @@ def _check_scientific_planning_response_contracts(document: dict, source: str) -
 
 def main() -> int:
     source = FRONTEND_API.read_text(encoding="utf-8")
+    contracts = FRONTEND_CONTRACTS.read_text(encoding="utf-8")
+    source = source + "\n" + contracts
     builders = _builder_paths(source)
     if len(builders) != EXPECTED_FRONTEND_BUILDER_COUNT:
         raise SystemExit(
