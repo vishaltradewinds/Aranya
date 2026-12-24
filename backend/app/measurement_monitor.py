@@ -10,6 +10,45 @@ from .forest_rbac import role_permits
 from .device_provisioning import digest as provisioning_digest
 from .virtual_signed_intake import SET_DOMAIN, SetSignedPayload
 
+from typing import Literal, Any
+from pydantic import BaseModel, ConfigDict
+
+
+class MeasurementFrameResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sequence: int
+    observed_at: str
+    received_at: str | None
+    payload_sha256: str
+    measurements: list[dict[str, Any]]
+
+
+class GatewayDiagnosticFrameResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sequence: int
+    observed_at: str
+    received_at: str | None
+    payload_sha256: str
+    infrastructure_diagnostics: dict[str, Any]
+
+
+class MeasurementPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[MeasurementFrameResponse]
+    diagnostics: list[GatewayDiagnosticFrameResponse]
+    scanned: int
+    has_more: bool
+    next_after: int | None
+    set_id: str
+    key_id: str
+    device: Literal["camera-01", "gas-01", "weather-01"]
+    run: str
+    credential_active: bool
+    simulated: Literal[True]
+    physical_calibration_verified: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 
 def project(row, binding, p):
     raw = bytes.fromhex(row['payload_hex'])
@@ -38,7 +77,7 @@ def project(row, binding, p):
 def make_measurement_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/devices/{key_id}/measurements', tags=['virtual-measurements'])
 
-    @router.get('')
+    @router.get('', response_model=MeasurementPageResponse)
     def listing(response: Response, unit_id: str = Path(min_length=1,max_length=40),
                 set_id: str = Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'),
                 key_id: str = Path(pattern=r'^[a-z0-9-]{1,36}$'),
