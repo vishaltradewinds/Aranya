@@ -122,7 +122,7 @@ def ai_health():
     return {"service": "aranya-ai", "mode": "local-first"}
 
 
-@router.get("/session", response_model=CommercialSessionResponse)
+@router.get("/session", response_model=CommercialSessionResponse, response_model_exclude_none=True)
 def commercial_session(response: Response, principal: Principal = Depends(active_commercial_principal)):
     """Current identity check only; does not issue or refresh credentials."""
     body={"user_id":principal.user_id,"organization_id":principal.organization_id,
