@@ -5,6 +5,36 @@ from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
 from .asu_sets import _SCOPE
 
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
+class SpatialBoundsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    xmin: int
+    ymin: int
+    xmax: int
+    ymax: int
+
+
+class SpatialPointResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+    x: int
+    y: int
+
+
+class SpatialWorkspaceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_id: str
+    grid: Literal["ARANYA-SYNTHETIC-LOCAL-GRID/1"]
+    bounds: SpatialBoundsResponse
+    items: list[SpatialPointResponse]
+    has_more: bool
+    simulated: Literal[True]
+    geographic_location_verified: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 _GRID = 'ARANYA-SYNTHETIC-LOCAL-GRID/1'
 _UNIT = '''SELECT e.min_x AS xmin,e.min_y AS ymin,e.max_x AS xmax,e.max_y AS ymax FROM forest_synthetic_envelopes e
 JOIN forest_spatial_grants p ON (p.organization_id,p.unit_id)=(e.organization_id,e.unit_id)
@@ -27,7 +57,7 @@ def contains(b,point):
 def make_spatial_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/spatial-workspace',tags=['synthetic-spatial'])
 
-    @router.get('')
+    @router.get('', response_model=SpatialWorkspaceResponse)
     def listing(response: Response, unit_id: str=Path(min_length=1,max_length=40), principal: Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
         if not simulation or not role_permits(principal.role,'spatial:read'):
