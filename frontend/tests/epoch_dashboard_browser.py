@@ -54,6 +54,15 @@ def main():
                 "ready_state":safe_probe(lambda:page.evaluate("document.readyState")),
                 "headings":safe_probe(lambda:page.locator("h1,h2").all_text_contents()),
                 "input_count":safe_probe(lambda:page.locator("input").count()),
+                "commercial_token_label_count":safe_probe(lambda:page.get_by_label("Commercial access token").count()),
+                "input_metadata":safe_probe(lambda:[{
+                    "type":item.get_attribute("type"),
+                    "aria_label":item.get_attribute("aria-label"),
+                    "name":item.get_attribute("name"),
+                    "placeholder":item.get_attribute("placeholder"),
+                    "autocomplete":item.get_attribute("autocomplete"),
+                    "disabled":item.is_disabled(),
+                } for item in page.locator("input").all()]),
                 "page_error_types":page_errors[:10],
             }
             raise RuntimeError("Epoch dashboard initial form unavailable: "+json.dumps(diagnostic,sort_keys=True))
