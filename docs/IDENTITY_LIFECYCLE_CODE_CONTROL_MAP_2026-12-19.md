@@ -381,3 +381,58 @@ The frontend smoke-contract correction has not removed the independent image-sec
 All findings are from synthetic/disposable qualification. They do not establish production authorization, institutional identity, statutory authority, or field readiness. PR #3 remains open/draft/unmerged. Production remains HOLD. No merge, deployment, production DB/config mutation, real identity provisioning, statutory submission, procurement, field activation or TRL advancement is authorized.
 
 Checkpoint: `ARANYA-2026-12-25-ARTIFACT-SECURITY-RECONCILIATION`
+
+
+## 19. Epoch form readiness race, isolated smoke contracts, and exact security findings — 2026-12-25
+
+Latest code revision at documentation time: commit `6eab90bbb2e34ccba2544cf48bd865b704b8b3c6` on the existing PR #3 branch. This section supersedes no prior evidence; it records additional diagnostics and corrective changes.
+
+### Epoch dashboard browser test
+
+Native run `51762109098` (source head `7bf096a28bbb863e6f8f5e6c7cd2c523fd269ecf`) failed at `Native Chromium epoch session dashboard contract (intercepted API)`, 69/89 steps successful before downstream steps were skipped.
+
+The expanded, sanitized diagnostic established:
+- `/economy` returned HTTP 200; document ready state was `complete`; no browser page errors.
+- The single input existed and was enabled, with `aria-label=Commercial access token`, `type=password`, and `commercial_token_label_count=1`.
+- The first immediate locator count occurred before the asynchronous capability-gated form had mounted; the second diagnostic probe found the input. This is a test timing race, not a missing page/form or authorization defect.
+- Commit `02f17615688433a76aa85ee05dd1d9271934f6a7` changes the native browser test to wait up to 15 seconds for the token input to become visible before asserting its count. A fresh native run `51763009066` was in progress at the latest poll (36/89 steps, no failures reported); the epoch step has not yet been rerun to terminal completion.
+
+### Standalone frontend smoke contract
+
+Standalone runtime candidates are started with `--network none`; the `/forest` and `/economy` routes are backend-capability gated and therefore are not valid standalone frontend-server smoke endpoints. The paired API/browser acceptance continues to exercise the protected routes with the actual synthetic API.
+
+The standalone smoke checks were changed to request `/` and assert the public homepage marker `One living ecosystem.` in:
+- `.github/workflows/artifact-security.yml` (package-managed frontend candidate checks).
+- `infra/qualification/build_reduced_web.sh`.
+- `infra/qualification/build_upstream_distroless_candidate.sh`.
+- `infra/qualification/build_wolfi_node22_candidate.sh`.
+- `infra/qualification/web_openssl_candidate.sh`.
+
+The Wolfi Node 22 diagnostic on run `51762571802` confirmed HTTP 200 and the expected homepage marker, but the check still failed because the renamed result field `has_home_marker` was read using the stale predicate `result.has_forest_heading`. Commit `6eab90bbb2e34ccba2544cf48bd865b704b8b3c6` corrects the predicate to `result.has_home_marker`. Fresh validation is pending; do not claim the candidate smoke or image qualification has passed until the exact-head run completes.
+
+### Exact package-managed image scan evidence
+
+Package-managed candidate build/smoke completed successfully on the corrected route, but strict exact-image scan/SBOM failed. Retained scan evidence for the Debian 13.8 image:
+- 79 OS packages inventoried.
+- 55 HIGH-severity findings across 18 distinct CVE IDs.
+- Finding status breakdown: 51 `affected`, 3 `fixed`, and 1 `fix_deferred`.
+- 23 package names appear in the finding rows. Repeated util-linux family findings include CVE-2026-76642, CVE-2026-78408, CVE-2026-78409 and CVE-2026-78410; SQLite package findings include CVE-2026-119373, CVE-2026-119374, CVE-2026-119379, CVE-2026-119586, CVE-2026-154739 and CVE-2026-154740. The libc finding is CVE-2026-146838 on Debian 13.8 libc6/libc-bin. The scanner reported no fixed version for the affected rows.
+- These are image/package findings, not a clean scan. No vulnerability suppression, threshold relaxation, or package pin substitution was made.
+
+Refreshed Distroless Debian 13.8 frontend base qualification also remains failed on HIGH CVE-2026-146838 with no fixed version reported in the retained scan. The exact pinned Wolfi Node 22/24 matrix jobs continue to fail because the signed package index does not provide the requested `22.23.5-r0` / `24.24.0-r0` revisions; do not replace these pins with the older available revisions.
+
+### Latest conventional CI
+
+CI run `51763009052` on commit `02f17615688433a76aa85ee05dd1d9271934f6a7` completed successfully:
+- Backend job: 14/14 steps passed, including pytest.
+- Frontend job: 10/10 steps passed, including production build.
+
+This CI result does not supersede native browser qualification or strict artifact-security gates.
+
+### Governance and remaining gates
+
+PR #3 remains open, draft and unmerged. Production remains HOLD. Synthetic qualification does not prove institutional administrator authority, statutory authority, production authorization or field readiness. No merge, deployment, production DB/configuration mutation, real identity provisioning, procurement, statutory submission, field activation or TRL advancement is authorized.
+
+Required next steps: verify the epoch form wait on a fresh exact-head native run; verify the corrected Wolfi Node 22 homepage predicate; continue strict image remediation using maintained, authenticated base candidates; retain exact package pins and all HIGH/CRITICAL thresholds.
+
+Checkpoint: `ARANYA-2026-12-25-EPOCH-AND-ARTIFACT-RECONCILIATION`
