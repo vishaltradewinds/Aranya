@@ -11,10 +11,31 @@ def main():
         state={"deny":False,"bad":False,"empty":False,"bad_history":False}
         methods=[]
         def respond(route):
-            if route.request.method=="OPTIONS":
-                route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization","Access-Control-Allow-Methods":"GET,OPTIONS"})
+            req=route.request
+            headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"}
+            if req.method=="OPTIONS":
+                route.fulfill(status=204,headers=headers)
                 return
-            methods.append(route.request.method)
+            if req.url.endswith("/platform/capabilities"):
+                unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
+                features={name:dict(unavailable) for name in (
+                    "forest_context","forest_observations","forest_advanced_workspaces",
+                    "economy_workflows","forest_identity_administration",
+                    "economy_identity_administration","credential_challenge_exchange",
+                    "reviewer_grant_administration",
+                )}
+                features["economy_identity_administration"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the identity administration contract."}
+                features["reviewer_grant_administration"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the reviewer grant read contract."}
+                data={"contract":"ARANYA-CAPABILITIES/1","api_version":"0.6.0",
+                    "runtime":{"environment":"test","application_domain":"combined_lab",
+                        "simulation":True,"release_state":"HOLD"},
+                    "domains":{"forest":True,"economy":True},"features":features,
+                    "authorization_notice":"Synthetic fixture only; capabilities do not grant authorization."}
+                route.fulfill(status=200,headers=headers,content_type="application/json",body=json.dumps(data))
+                return
+            methods.append(req.method)
             if "/history/" in route.request.url:
                 history=dict(access_profile="REVIEW_GRANT_HISTORY_LAB",task_id="synthetic-task",documentary_receipts=2,
                     linked_receipts=1,unlinked_receipts=1,exact_structural_bindings=1,inconsistent_bindings=0,
@@ -27,9 +48,10 @@ def main():
                 receipt=dict(request_id="wrong" if state["bad"] else "grant-r1",request_digest="b"*64,before_version=0,before_digest="a"*64,after_version=1,after_digest="c"*64,executed_at="2026-12-06T00:01:00Z"))
             profile=dict(access_profile="REVIEW_GRANT_READ_LAB",production_authorized=False,mutation_enabled=False,session_expires=int(time.time())+120,requests=[] if state["empty"] else [row])
             route.fulfill(status=403 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(profile))
-        page.route("**/api/v1/reviewer-grants/**",respond)
-        page.goto(WEB)
+        page.route("**/api/v1/**",respond)
+        page.goto(WEB,wait_until="domcontentloaded")
         panel=page.get_by_role("region",name="Reviewer grant administration")
+        panel.wait_for(state="visible",timeout=15000)
         expect(panel).to_be_visible();checks+=1
         def connect():
             panel.get_by_label("Reviewer grant access token").fill("synthetic-grant-token")
