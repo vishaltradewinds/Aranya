@@ -294,3 +294,16 @@ Status: STARTUP_AND_FOREST_ROUTE_REVIEW_PARTIAL — ROUTE/TABLE_MATRIX_PARTIAL �
 - No tests, builds, scanner execution, OpenAPI guard, CI, migrations, database/API probes, S3/MQTT calls, deployment, identity provisioning, procurement or field activation were performed. PR remains draft/open/unmerged; production remains HOLD.
 
 Status: SYNTHETIC_FOREST_ROUTE_FAMILIES_MAPPED_PARTIALLY — SOURCE_REVIEW_ONLY — ROUTE/TABLE_MATRIX_PARTIAL — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 25 Dec 2026 — Database trust-boundary migration review (source-only)
+
+- Refreshed PR #3 at head `f0c929140c1dcf2565a785af25f130bd599bede1` and manually reviewed all 33 checked-in Alembic revisions (0001–0033), the Alembic environment, runtime DB configuration, lab Compose topology and existing database security notes.
+- The migration chain declares scoped composite foreign keys/checks and many append-only/constrained-transition trigger guards. Later reviewer/identity migrations revoke PUBLIC privileges on selected tables/functions. These are useful integrity controls, but they do not implement row-level tenant isolation.
+- No `ENABLE ROW LEVEL SECURITY`, `FORCE ROW LEVEL SECURITY`, `CREATE POLICY`, role creation/alteration, owner transfer, `BYPASSRLS` assignment, or named runtime-role GRANT contract was found in the reviewed migration chain. No `SECURITY DEFINER` function declaration was found. Earlier trigger guard functions do not all explicitly revoke PUBLIC execute; later identity/reviewer guards do.
+- Lab Compose passes the same `DATABASE_URL` credential to migration and API services. The source does not establish separate migration/runtime principals. Production database role attributes and actual applied policies remain unknown because no catalog was queried.
+- Consequence: the current evidence supports **application-level scope checks plus selected relational/trigger integrity**, not a claim of database-enforced tenant isolation or least-privilege runtime access. Do not add generic RLS until table/view/function ownership, cross-tenant/shared workflows, actor predicates, trigger dependencies and actual runtime role attributes are reconciled.
+- Full migration-to-object crosswalk, findings and next gates are recorded in `docs/DIRECT_WRITER_AND_SIDE_EFFECT_RECONCILIATION_2026-12-25.md`.
+- Source-only review only. No tests/builds/scanners/CI/migrations/catalog queries/API probes/deployment/identity provisioning/procurement/field activation. PR remains draft/open/unmerged; production remains HOLD.
+
+Status: MIGRATION_SOURCE_REVIEW_PARTIAL — NO_MIGRATION_DEFINED_RLS — ROLE_OWNERSHIP_CONTRACT_UNVERIFIED — VALIDATION_DEFERRED — PRODUCTION_HOLD
