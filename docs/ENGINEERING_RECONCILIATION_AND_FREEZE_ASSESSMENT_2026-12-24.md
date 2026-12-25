@@ -270,3 +270,15 @@ Freeze can be requested only after all of the following are documented:
 - PR #3 remains open/draft/unmerged on `cto/spatial-postgis-qualification`, base `cto/forest-conservation-reconciliation`; production remains HOLD.
 
 Status: DIRECT_WRITER_INVENTORY_PARTIAL — SOURCE_REVIEW_ONLY — ENGINEERING_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 25 Dec 2026 — Startup and Forest route reconciliation tranche
+
+- Re-read the current PR head and manually inspected `main.py`, `db.py`, `runtime_config.py`, `auth.py`, `forest_context.py`, `wildfire_observation.py`, and route surfaces for AI, network, journey, work, transaction and evidence objects.
+- Confirmed `init_db()` only invokes `Base.metadata.create_all(engine)` for eligible local/non-managed conditions; managed/integrated-lab configurations skip it. The application lifespan performs release-authority gating and conditionally invokes database readiness checks. No startup or readiness path was executed.
+- Documented conditional route registration for economy, forest and development/test simulation domains. Source-level route registration is not evidence of live deployed route availability.
+- Mapped Forest context reads to forest units, organizations, context grants and users. Mapped synthetic wildfire observation reads/writes to observation grants, context grants, forest units, organizations, users and wildfire observations. The observation writer uses a conflict-safe scoped client event key and returns an explicit synthetic observation-only receipt; it does not create a confirmed incident.
+- Extended the direct-writer document with a partial route-to-table matrix for lot/evidence, network, journey, work, handover/settlement and Forest observation paths. The complete helper/query/table and RLS crosswalk remains open.
+- No tests, builds, scanner execution, OpenAPI guard, CI, migrations, database/API probes, S3 calls, MQTT connections, deployment, identity provisioning, procurement or field activation were performed. PR remains draft/open/unmerged; production remains HOLD.
+
+Status: STARTUP_AND_FOREST_ROUTE_REVIEW_PARTIAL — ROUTE/TABLE_MATRIX_PARTIAL — SOURCE_REVIEW_ONLY — VALIDATION_DEFERRED — PRODUCTION_HOLD
