@@ -357,3 +357,27 @@ Artifact dependency run `51760151512` remains separate and failed its strict ima
 
 Governance unchanged: PR #3 open/draft/unmerged; production HOLD; no merge, deployment, production mutation, real identity provisioning, field activation, statutory submission or TRL advancement.
 Checkpoint: `ARANYA-2026-12-25-EPOCH-CAPABILITY-FIXTURE`
+
+
+## 18. Exact-head browser-fixture follow-up and artifact security results — 2026-12-25
+
+Qualification revision: PR #3 head `8dc96d47ab2e710d12e4f2e02c38c9d9520fe4a3` on the existing branch `cto/spatial-postgis-qualification`. PR #3 remains open, draft and unmerged; base remains `cto/forest-conservation-reconciliation`.
+
+### Exact-head workflow observations
+
+- ARANYA CI run `51762571789`: **success**.
+- Native isolated runtime run `51762571807`: still **in progress** at the latest inspection, 23/89 steps successful, zero failed steps; active step was reduced-backend actual restricted-login HTTP acceptance. This is not a complete native acceptance result.
+- Artifact dependency run `51762571802`: still **in progress** at latest inspection. The package-managed frontend job completed **failure** at strict exact-artifact scan/SBOM. Its Trivy scan detected Debian 13.8, 79 OS packages, and 55 findings across 18 distinct vulnerability IDs. The job emitted `production_authorized:false`; strict gate exited non-zero. Do not treat the earlier successful frontend candidate build or corrected smoke contract as image qualification.
+- The same artifact run's Wolfi Node 22 and Node 24 frontend candidate jobs failed at their exact pinned package builds. Preserve the exact requested pins `22.23.5-r0` and `24.24.0-r0`; do not substitute older signed-index versions.
+- Artifact-security job remained in progress while its container/application scan and reduced frontend/backend candidate gates had already failed. Its final reconciliation and evidence collection are pending.
+- Refreshed Distroless frontend run `51762571771`: **failure** at the strict refreshed-base scan. The inspected output detected Debian 13.8 with 14 OS packages and exited non-zero; the precise vulnerability finding list was not present in the retained log excerpt. Do not infer a clean result or claim a specific CVE from this excerpt.
+
+### Interpretation and required follow-up
+
+The frontend smoke-contract correction has not removed the independent image-security blockers. The package-managed candidate is now demonstrably blocked by its strict scan (55 findings / 18 IDs), and the refreshed Distroless candidate also fails its strict scan. No severity thresholds, vulnerability suppressions, package pins, or incomplete-evidence exceptions are authorized. Continue exact-head native and Wolfi API qualification to terminal state; retrieve final security evidence and identify maintained, authenticated base-image remediation candidates before another exact-image qualification. Do not claim acceptance until the full relevant workflow and cleanup steps pass.
+
+### Governance
+
+All findings are from synthetic/disposable qualification. They do not establish production authorization, institutional identity, statutory authority, or field readiness. PR #3 remains open/draft/unmerged. Production remains HOLD. No merge, deployment, production DB/config mutation, real identity provisioning, statutory submission, procurement, field activation or TRL advancement is authorized.
+
+Checkpoint: `ARANYA-2026-12-25-ARTIFACT-SECURITY-RECONCILIATION`
