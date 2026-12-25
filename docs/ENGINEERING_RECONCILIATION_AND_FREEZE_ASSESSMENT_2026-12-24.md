@@ -256,3 +256,17 @@ Freeze can be requested only after all of the following are documented:
 - The inventory highlights that `backend/alembic/env.py` points Alembic at `Base.metadata`, while the migration chain also owns frozen definitions, hand-authored DDL, composite foreign keys, PostgreSQL functions and triggers. ORM metadata alone is not a complete physical-schema inventory. No claim is made about a live database's applied revision or catalog parity.
 - Reconciled the previously open network-link endpoint question against `backend/app/network_api.py`: both source and target are resolved through `scoped_network` for the caller's current organization and active state; self-links are rejected; evidence binding remains explicitly unavailable. This is source-level application enforcement only. Nullable-organization shared-network semantics and database-enforced isolation remain unresolved.
 - No code/runtime behavior was changed in this batch; documentation only. No tests, builds, typechecks, scanner/OpenAPI guard execution, CI, migrations, database/catalog queries, runtime probes, browser automation, object-store calls, deployment, identity provisioning or field activation were performed. Engineering freeze and production release remain HOLD.
+
+
+## 25 Dec 2026 — Direct-writer and side-effect reconciliation tranche
+
+- Added `docs/DIRECT_WRITER_AND_SIDE_EFFECT_RECONCILIATION_2026-12-25.md`.
+- Refreshed the branch tree (371 Python files under backend/ and infra/) and manually inspected the application lifespan/route-registration boundary, database engine/session construction, lot/economy writes, S3 evidence upload/finalization, operator reconciliation CLI, network API, transaction API, MQTT lab adapter and local Ollama gateway.
+- Confirmed the evidence upload is a two-system workflow: pending DB commit, S3 put, then stored-state commit; the existing operator utility covers only exact-object recovery after S3 success/DB finalization failure. Idempotency, orphan handling, retention and stale-state policy remain open.
+- Confirmed MQTT transport is an explicit standalone CLI, not shown as an app-startup scheduler in the inspected module; it reads local config and can connect/publish/subscribe to a broker. AI gateway performs configured HTTP egress.
+- Confirmed runtime router registration is feature-flag/environment conditional in source; no deployed route matrix or production flags were verified.
+- The existing AST execution-surface scanner was inspected but not executed. Manual review is deliberately partial and does not claim an exhaustive writer inventory or sound call graph.
+- No tests, typechecks, builds, scanner execution, OpenAPI guard, CI, migrations, DB/API probes, S3 calls, MQTT connections, deployment, identity provisioning, procurement or field activation were performed.
+- PR #3 remains open/draft/unmerged on `cto/spatial-postgis-qualification`, base `cto/forest-conservation-reconciliation`; production remains HOLD.
+
+Status: DIRECT_WRITER_INVENTORY_PARTIAL — SOURCE_REVIEW_ONLY — ENGINEERING_OPEN — VALIDATION_DEFERRED — PRODUCTION_HOLD
