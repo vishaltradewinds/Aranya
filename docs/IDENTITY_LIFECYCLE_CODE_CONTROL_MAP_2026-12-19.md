@@ -293,3 +293,42 @@ Next qualification must run on the new exact head and inspect the emitted diagno
 PR #3 remains open, draft and unmerged on `cto/spatial-postgis-qualification`. No merge, deployment, production DB/config mutation, real identity provisioning or field activation is authorized. Production remains HOLD.
 
 Checkpoint: `ARANYA-2026-12-25-BROWSER-DIAGNOSTIC-HARDENING`
+
+
+
+## 16. Exact-head native and artifact qualification follow-up — 2026-12-25
+
+Source revision under qualification: PR #3 head `a27b00f3eb92bf8a1ae545d9f316e95c5e8adba0` (workflow checkout used merge ref `4f16bdb87e7eaed4c16aac278e4debc24ada20e3`). All work remains confined to the existing PR branch and disposable qualification environments.
+
+### Native isolated runtime run 51760151548
+
+Latest inspected state at 09:12 UTC: job `160013216892` remained **in progress**, with 63 of 89 steps successful, zero failed steps, and the active step `Native Chromium authenticated commercial workflow`. Do not mark this run complete or passed until GitHub reports a terminal conclusion and all remaining steps are inspected.
+
+The following exact steps had completed successfully by that poll:
+- Native browser departmental workflow; restricted ASU numeric telemetry; atomic observation lifecycle.
+- Native gateway lifecycle/diagnostic receipt isolation; restricted gateway receipt write mediation; Chromium forest identity administration read-only contract; governed forest recording contract; Chromium gateway management lifecycle; restricted gateway workspace read/revocation.
+- Commercial evidence and concurrent documentary review; actual restricted commercial owner and independent reviewer login/revocation; commercial handover packet and concurrent acknowledgement.
+- Actual restricted commercial writer logins and dedicated definer mediation; actor-bound commercial task HTTP write mediation; documentary review receipt and HTTP mediation; restricted handover receipt execution; handover acknowledgement HTTP mediation.
+- Networkless documentary integrity verifier; transactional attestation challenge consumption; signed measurement source event qualification; relying-party/source revocation authority; independently attested restricted source receipt execution; governed dual-authority source policy lifecycle.
+
+These are synthetic/disposable qualification results only. They do not establish actual institutional administrators, statutory authority, production authorization, or field acceptance.
+
+### Artifact dependency qualification run 51760151512
+
+Terminal failures remain visible and are not waived:
+- Wolfi Node 22 and Node 24 frontend candidate builds failed because the signed package index did not provide the exact pinned package revisions `22.23.5-r0` and `24.24.0-r0`. Do not substitute the older package versions.
+- The package-managed frontend diagnostic job failed. Its emitted candidate smoke command still tests for the obsolete `Virtual Operations Centre` text at `/forest`; the current browser contract uses `Forest Operations Centre`. This is a concrete stale-smoke-contract lead, but the job log did not provide a sufficiently isolated terminal assertion excerpt in this review to claim that this was the sole failing assertion. The Docker `InvalidDefaultArgInFrom` message is a build warning; the explicit BASE argument was supplied.
+- The artifact-security job failed its strict OS/application image scan and candidate gates. The retained scan evidence includes Debian 13.8 API filesystem HIGH findings (including util-linux/lastlog2 and SQLite-related packages, with no fixed version reported for the cited entries), Debian 12.15 web findings including CRITICAL `CVE-2023-45853` on zlib marked `will_not_fix`, and missing `web-openssl-audit.json` evidence after an earlier candidate step failed. Missing evidence is not a clean scan.
+- Evidence sanitization reported zero secrets/tokens emitted; the uploaded dependency qualification artifact SHA-256 manifest verified successfully.
+
+### Required follow-up
+
+1. Await terminal completion of native run `51760151548`; inspect the final authenticated commercial browser workflow and all cleanup/teardown steps. If it fails, retrieve the exact failing step log before changing code.
+2. Reconcile the package-managed frontend smoke against the current `Forest Operations Centre` route contract, but only after isolating the exact failing assertion and adding a focused regression check. Do not treat this stale text as an explanation for unrelated artifact scan failures.
+3. Preserve exact Wolfi package pins and strict HIGH/CRITICAL thresholds. Resolve base-image findings through a maintained exact-image rebuild and rescan; do not suppress findings or fabricate missing audit evidence.
+4. Recheck the PR head and rerun qualification on any subsequent corrective commit before claiming a pass.
+
+### Governance
+
+PR #3 remains open, draft and unmerged. Production remains HOLD. No merge, deployment, production database/configuration change, real identity provisioning, statutory submission, procurement, field activation or TRL advancement is authorized by these synthetic tests.
+Checkpoint: `ARANYA-2026-12-25-EXACT-HEAD-QUALIFICATION-FOLLOW-UP`
