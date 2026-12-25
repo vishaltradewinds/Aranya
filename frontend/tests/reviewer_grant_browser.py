@@ -54,7 +54,8 @@ def main():
             route.fulfill(status=403 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(profile))
         context.route("**/api/v1/platform/capabilities*",respond)
         context.route("**/api/v1/reviewer-grants/**",respond)
-        page.goto(WEB,wait_until="domcontentloaded")
+        with page.expect_response(lambda response: "/api/v1/platform/capabilities" in response.url, timeout=15000):
+            page.goto(WEB,wait_until="domcontentloaded")
         assert capability_seen["value"];checks+=1
         panel=page.get_by_role("region",name="Reviewer grant administration")
         panel.wait_for(state="visible",timeout=15000)
