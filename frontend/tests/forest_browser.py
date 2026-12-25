@@ -172,8 +172,12 @@ def preparedness_browser(page,tokens):
 
 def run(page, tokens):
     step = 'initial navigation'
+    browser_errors = []
+    page.on('pageerror', lambda error: browser_errors.append(type(error).__name__))
+    navigation_status = None
     try:
-        page.goto(WEB,wait_until='domcontentloaded')
+        navigation = page.goto(WEB,wait_until='domcontentloaded')
+        navigation_status = navigation.status if navigation is not None else None
         expect(page.get_by_role('heading',name='Forest Operations Centre')).to_be_visible()
         step = 'wrong jurisdiction denied'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
@@ -626,11 +630,18 @@ def run(page, tokens):
         # request headers, tokens, cookies, storage values or page body contents.
         if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection', 'field measurement device button', 'session observation queue lost network retry'):
             try:
+                def safe_probe(probe, fallback):
+                    try:
+                        return probe()
+                    except Exception as probe_error:
+                        return fallback
                 diagnostic = {
-                    'url': page.url,
-                    'title': page.title(),
-                    'ready_state': page.evaluate('document.readyState'),
-                    'headings': page.locator('h1,h2').all_text_contents()[:12],
+                    'url': safe_probe(lambda: page.url, ''),
+                    'title': safe_probe(lambda: page.title(), ''),
+                    'ready_state': safe_probe(lambda: page.evaluate('document.readyState'), 'unavailable'),
+                    'headings': safe_probe(lambda: page.locator('h1,h2').all_text_contents()[:12], []),
+                    'navigation_status': navigation_status,
+                    'page_error_types': browser_errors[:8],
                     'paragraphs': page.locator('p').all_text_contents()[:8],
                     'capability_probe': page.evaluate("""async () => {
                       try {
