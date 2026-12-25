@@ -46,8 +46,10 @@ def main():
             try:return fn()
             except Exception as error:return "unavailable:"+type(error).__name__
         token_input=page.get_by_label("Commercial access token")
-        if safe_probe(lambda:token_input.count())!=1:
+        form_ready=safe_probe(lambda:(token_input.wait_for(state="visible",timeout=15000),token_input.count())[1])
+        if form_ready!=1:
             diagnostic={
+                "form_ready":form_ready,
                 "navigation_status":navigation.status if navigation else None,
                 "url":safe_probe(lambda:page.url),
                 "title":safe_probe(lambda:page.title()),
