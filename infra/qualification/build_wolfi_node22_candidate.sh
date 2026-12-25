@@ -189,7 +189,7 @@ for i in $(seq 1 30); do
       const heading=match?match[1].replace(/<[^>]*>/g,"").slice(0,120):null;
       const result={status:response.status,content_type:response.headers.get("content-type"),has_home_marker:html.includes("One living ecosystem."),heading};
       console.log(JSON.stringify(result));
-      if(!response.ok||!result.has_forest_heading)process.exit(1);
+      if(!response.ok||!result.has_home_marker)process.exit(1);
     }).catch(error=>{console.log(JSON.stringify({fetch_error_type:error?.name??"Error"}));process.exit(1)});
   ' 2>&1); then
     ready=1
