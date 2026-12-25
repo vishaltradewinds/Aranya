@@ -332,3 +332,28 @@ Terminal failures remain visible and are not waived:
 
 PR #3 remains open, draft and unmerged. Production remains HOLD. No merge, deployment, production database/configuration change, real identity provisioning, statutory submission, procurement, field activation or TRL advancement is authorized by these synthetic tests.
 Checkpoint: `ARANYA-2026-12-25-EXACT-HEAD-QUALIFICATION-FOLLOW-UP`
+
+
+## 17. Epoch browser capability-fixture root cause and correction — 2026-12-25
+
+Native run `51760151548` completed with 73/90 successful steps and one failed step, `Native Chromium epoch session dashboard contract (intercepted API)`. Disposable lab teardown passed and removed its containers, network and database volume.
+
+The safe browser diagnostic proved the navigation itself was healthy: `/economy` returned HTTP 200, document readiness was complete, and there were no browser page errors. The rendered heading was `Backend capability unavailable`.
+
+Root cause was isolated to the synthetic browser fixture in `frontend/tests/epoch_dashboard_browser.py`:
+- Its route interceptor special-cased `/api/v1/ai/session`, but returned a generic `{"items":[],"next_cursor":null}` payload for every other API path.
+- The page's `BackendCapabilityGate` requests `/api/v1/platform/capabilities` before rendering the economy dashboard.
+- The generic list payload did not satisfy `ARANYA-CAPABILITIES/1`, so the frontend correctly failed closed and did not render the access-token input.
+- This is a fixture contract defect, not evidence that the production API capability calculation is wrong. No production gate or authorization logic was changed.
+
+Correction committed to the same PR branch:
+- `48b5b747c38dd1951b2e742ea4ae8d748127531f` — the epoch browser fixture now returns the complete capability response contract, with only the economy workflow capability enabled for this synthetic read-only browser test and all other features explicitly unavailable.
+- The test continues to intercept the API and enforce read-only session behavior, denial/revocation clearing, and GET-only request behavior.
+- No capability bypass, production permission, mutation grant, or runtime route change was introduced.
+
+Verification is pending: a fresh workflow on the corrected exact head must pass the epoch browser contract and the complete native lab before this correction can be marked test-passed. The preceding run's other successful synthetic checks remain historical evidence only; the skipped post-failure checks must be rerun.
+
+Artifact dependency run `51760151512` remains separate and failed its strict image-security/package qualification gates as recorded in section 16. No vulnerability threshold or runtime pin is changed.
+
+Governance unchanged: PR #3 open/draft/unmerged; production HOLD; no merge, deployment, production mutation, real identity provisioning, field activation, statutory submission or TRL advancement.
+Checkpoint: `ARANYA-2026-12-25-EPOCH-CAPABILITY-FIXTURE`
