@@ -23,9 +23,26 @@ def main():
             else:
                 data={"items":[],"next_cursor":None}
             route.fulfill(status=200,headers=headers,json=data)
+        page_errors=[]
+        page.on("pageerror",lambda error:page_errors.append(type(error).__name__))
         page.route("**/api/v1/**",respond)
-        page.goto("http://127.0.0.1:3000/economy")
-        page.get_by_label("Commercial access token").fill("synthetic-epoch-token")
+        navigation=page.goto("http://127.0.0.1:3000/economy",wait_until="domcontentloaded")
+        def safe_probe(fn):
+            try:return fn()
+            except Exception as error:return "unavailable:"+type(error).__name__
+        token_input=page.get_by_label("Commercial access token")
+        if safe_probe(lambda:token_input.count())!=1:
+            diagnostic={
+                "navigation_status":navigation.status if navigation else None,
+                "url":safe_probe(lambda:page.url),
+                "title":safe_probe(lambda:page.title()),
+                "ready_state":safe_probe(lambda:page.evaluate("document.readyState")),
+                "headings":safe_probe(lambda:page.locator("h1,h2").all_text_contents()),
+                "input_count":safe_probe(lambda:page.locator("input").count()),
+                "page_error_types":page_errors[:10],
+            }
+            raise RuntimeError("Epoch dashboard initial form unavailable: "+json.dumps(diagnostic,sort_keys=True))
+        token_input.fill("synthetic-epoch-token")
         page.get_by_role("button",name="Connect",exact=True).click()
         expect(page.get_by_text("READ-ONLY EPOCH SESSION")).to_be_visible();checks+=1
         page.get_by_label("Tell ARANYA what you need").fill("Synthetic intent")
