@@ -136,7 +136,8 @@ def main(*,governed_dashboard=False):
                 return {"available":False,"mode":"unavailable","reason":reason}
             features={name:unavailable("Not mounted in this isolated reviewer-grant fixture.") for name in (
                 "forest_context","forest_observations","forest_advanced_workspaces",
-                "credential_challenge_exchange","reviewer_grant_administration")}
+                "credential_challenge_exchange")}
+            features["reviewer_grant_administration"]=available("Synthetic reviewer-grant browser fixture; rendering only, not an authorization grant.")
             features["economy_workflows"]=available("Synthetic reviewer-grant browser fixture.")
             features["economy_identity_administration"]=available("Synthetic reviewer-grant browser fixture.")
             return {
