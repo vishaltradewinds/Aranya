@@ -282,3 +282,15 @@ Status: DIRECT_WRITER_INVENTORY_PARTIAL — SOURCE_REVIEW_ONLY — ENGINEERING_O
 - No tests, builds, scanner execution, OpenAPI guard, CI, migrations, database/API probes, S3 calls, MQTT connections, deployment, identity provisioning, procurement or field activation were performed. PR remains draft/open/unmerged; production remains HOLD.
 
 Status: STARTUP_AND_FOREST_ROUTE_REVIEW_PARTIAL — ROUTE/TABLE_MATRIX_PARTIAL — SOURCE_REVIEW_ONLY — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 25 Dec 2026 — Synthetic Forest route-family reconciliation tranche
+
+- Re-read the PR branch's `main.py`, `auth.py`, `runtime_config.py` and `forest_rbac.py`, then manually reviewed the Forest simulation router factories for signed telemetry, review, synthetic incident/response/closure/recovery/lifecycle, dossiers, site design, ASU sets, device provisioning, gateway diagnostics/workspaces, device health, measurement, equipment and spatial assessment.
+- Recorded conditional exposure: these Forest simulation router factories are registered only for Forest-enabled development/test runtimes with simulation enabled. Runtime source rejects managed combined-lab mode; production simulation is forbidden and production release authority remains held. No runtime config or deployed route table was inspected.
+- Mapped synthetic lifecycle writes and authority joins to the review/incident/response/closure/recovery grants, context grants, observations, review decisions and synthetic lifecycle records. Mapped signed telemetry to virtual device keys/provision records, signed event sequence receipts and observation linkage. Identified conflict keys and PostgreSQL row-lock boundaries from source; no live constraint/catalog check was performed.
+- Mapped dossier, review, virtual device/gateway, diagnostic and spatial route families to their source tables and documented the limits: documentary dossier ≠ statutory approval; virtual key lifecycle ≠ physical activation; synthetic spatial fixtures ≠ authoritative forest/cadastral boundaries; lifecycle receipts ≠ operational incident command.
+- Confirmed Forest RBAC is default-deny for unknown actions and has no permission for `device:activate` or `statutory:approve`. This is a code-level policy declaration, not evidence of DB-enforced RLS or a statutory delegation.
+- No tests, builds, scanner execution, OpenAPI guard, CI, migrations, database/API probes, S3/MQTT calls, deployment, identity provisioning, procurement or field activation were performed. PR remains draft/open/unmerged; production remains HOLD.
+
+Status: SYNTHETIC_FOREST_ROUTE_FAMILIES_MAPPED_PARTIALLY — SOURCE_REVIEW_ONLY — ROUTE/TABLE_MATRIX_PARTIAL — VALIDATION_DEFERRED — PRODUCTION_HOLD
