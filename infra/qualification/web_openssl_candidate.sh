@@ -70,7 +70,7 @@ docker run --rm --network none aranya-web-openssl-diagnostic -e 'const c=require
 livecid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges aranya-web-openssl-diagnostic)
 ready=0
 for i in $(seq 1 30); do
-    if docker exec "$livecid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then
+    if docker exec "$livecid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/").then(async r=>{if(!r.ok||!(await r.text()).includes("One living ecosystem."))process.exit(1)}).catch(()=>process.exit(1))'; then
         ready=1
         break
     fi
