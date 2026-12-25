@@ -318,3 +318,18 @@ This is a policy target matrix, not executable SQL or evidence of deployed enfor
 No tests/builds/CI/migrations/catalog queries/API probes/deployment/identity provisioning/procurement/field activation were performed. PR #3 remains draft/open/unmerged; production HOLD.
 
 Status: OBJECT_LEVEL_POLICY_TARGET_MATRIX_DRAFT — LIVE_CATALOG_PARITY_UNVERIFIED — TRUSTED_TENANT_CONTEXT_UNDECIDED — RLS_NOT_IMPLEMENTED — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 25 Dec 2026 — Trusted tenant-context architecture and threat model
+
+Added `docs/ARANYA_TRUSTED_TENANT_CONTEXT_ADR_2026-12-25.md` as a design-only architecture decision record.
+
+**Proposed target:** a separately governed identity/context broker verifies the upstream managed identity and resolves current canonical identity/epoch, then issues a short-lived, DB-audience context ticket. PostgreSQL verifies the ticket using a private verifier secret unavailable to the application runtime role and binds the verified subject/org/domain/epoch to one explicit transaction through a narrowly exposed verifier function and private context relation. RLS policy helpers must independently re-check current identity/epoch and exact row/action/unit/reviewer grants. Tenant context is not permission.
+
+**Repository-specific finding:** the inspected managed identity resolver explicitly performs pre-request account resolution. The Forest auth dependency resolves through SessionLocal, while the Forest context route subsequently opens its own engine.connect() connection. The current code therefore does not bind identity resolution and protected SQL to one transaction. The legacy commercial HS256 secret is application-held and is not a database trust anchor. The ADR requires a repository-wide transaction-boundary inventory/refactor; a single-route retrofit is insufficient.
+
+**Threats covered:** forged and replayed tickets, app compromise, stale membership/epoch/grants, pool reuse, rollback/savepoints, retries/cancellation, background/async work, direct SQL, SECURITY DEFINER ownership/search_path/ACL, object-owner/BYPASSRLS paths, cross-tenant reviewer exceptions, and false inference of statutory authority. The ADR rejects caller-settable GUCs, app-held shared HMAC keys and direct trust in unverified API claims. A per-tenant login-role model remains a possible high-assurance option, not the default.
+
+This is a proposed design only. Broker ownership and key custody are unapproved; no broker, ticket, private table, function, RLS policy, role, migration or runtime behavior was implemented. No tests/builds/CI/migrations/catalog queries/API probes/deployment/identity provisioning/procurement/field activation were performed. Disposable PostgreSQL 16 qualification remains deferred until explicitly authorized. Independent architecture, key-custody, migration and security review remain mandatory.
+
+Status: TRUSTED_CONTEXT_TARGET_PROPOSED — BROKER_AND_KEY_CUSTODY_UNAPPROVED — TRANSACTION_BINDING_NOT_IMPLEMENTED — RLS_NOT_IMPLEMENTED — LIVE_CATALOG_UNVERIFIED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
