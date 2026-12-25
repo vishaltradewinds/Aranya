@@ -17,7 +17,7 @@ def main():
             if req.method=="OPTIONS":
                 route.fulfill(status=204,headers=headers)
                 return
-            if req.url.endswith("/platform/capabilities"):
+            if req.url.split("?")[0].rstrip("/").endswith("/platform/capabilities"):
                 capability_seen["value"]=True
                 unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
                 features={name:dict(unavailable) for name in (
