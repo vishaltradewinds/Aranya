@@ -19,13 +19,17 @@ def main():
         state={"deny":False,"malformed":False}
         methods=[]
         capability_seen={"value":False}
+        page_errors=[]
+        api_requests=[]
+        page.on("pageerror",lambda error:page_errors.append(type(error).__name__))
+        page.on("request",lambda req:api_requests.append({"method":req.method,"path":req.url.split("/api/v1")[-1].split("?")[0]}) if "/api/v1/" in req.url else None)
         def respond(route):
             req=route.request
             headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"}
             if req.method=="OPTIONS":
                 route.fulfill(status=204,headers=headers)
                 return
-            if req.url.endswith("/platform/capabilities"):
+            if req.url.split("?")[0].rstrip("/").endswith("/platform/capabilities"):
                 capability_seen["value"]=True
                 unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
                 features={name:dict(unavailable) for name in (
@@ -47,11 +51,19 @@ def main():
             status=403 if state["deny"] else 200
             data=({"request_id":"wrong",**{k:v for k,v in RECEIPT.items() if k!="request_id"}} if state["malformed"] else RECEIPT) if req.url.endswith("/receipt") else {"requests":ROWS,"mutation_enabled":False}
             route.fulfill(status=status,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(data))
-        page.route("**/api/v1/platform/capabilities",respond)
-        page.route("**/api/v1/identity/**",respond)
-        page.goto(WEB,wait_until="domcontentloaded")
+        context.route("**/api/v1/platform/capabilities*",respond)
+        context.route("**/api/v1/identity/**",respond)
+        navigation=page.goto(WEB,wait_until="domcontentloaded")
+        try:
+            page.get_by_role("heading",name="Stakeholder administration").wait_for(state="visible",timeout=15000)
+        except Exception as exc:
+            diagnostic={"navigation_status":navigation.status if navigation else None,"final_url":page.url,
+                "title":page.title(),"ready_state":page.evaluate("document.readyState"),
+                "headings":page.locator("h1,h2").all_text_contents()[:10],
+                "capability_intercepted":capability_seen["value"],"page_error_types":page_errors[:10],
+                "api_request_paths":api_requests[-20:],"body_excerpt":page.locator("body").inner_text()[:600]}
+            raise AssertionError("Identity administration dashboard unavailable: "+json.dumps(diagnostic)) from exc
         assert capability_seen["value"];checks+=1
-        page.get_by_role("heading",name="Stakeholder administration").wait_for(state="visible",timeout=15000)
         expect(page.get_by_role("heading",name="Stakeholder administration")).to_be_visible();checks+=1
         expect(page.get_by_text("READ-ONLY QUALIFICATION CANDIDATE")).to_be_visible();checks+=1
         def connect():
