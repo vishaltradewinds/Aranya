@@ -17,7 +17,22 @@ def main():
             methods.append(req.method)
             if state["deny"]:
                 route.fulfill(status=403,headers=headers,json={"detail":"revoked"});return
-            if req.url.endswith("/ai/session"):
+            if req.url.endswith("/platform/capabilities"):
+                unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
+                features={name:dict(unavailable) for name in (
+                    "forest_context","forest_observations","forest_advanced_workspaces",
+                    "economy_workflows","forest_identity_administration",
+                    "economy_identity_administration","credential_challenge_exchange",
+                    "reviewer_grant_administration",
+                )}
+                features["economy_workflows"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the economy workflow contract."}
+                data={"contract":"ARANYA-CAPABILITIES/1","api_version":"0.6.0",
+                    "runtime":{"environment":"test","application_domain":"combined_lab",
+                        "simulation":True,"release_state":"HOLD"},
+                    "domains":{"forest":True,"economy":True},"features":features,
+                    "authorization_notice":"Synthetic fixture only; capabilities do not grant authorization."}
+            elif req.url.endswith("/ai/session"):
                 data={"user_id":"synthetic","organization_id":"synthetic-org","role":"PRODUCER",
                     "access_profile":"EPOCH_READ_ONLY","mutation_enabled":False,"session_expires":int(time.time())+120}
             else:
