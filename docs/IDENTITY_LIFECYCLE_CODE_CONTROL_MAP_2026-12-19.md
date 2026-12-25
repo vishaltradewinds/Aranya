@@ -272,3 +272,24 @@ Exact-head security qualification remains failed:
 - These are release blockers, not accepted exceptions.
 
 Next: await fresh exact-head CI/native/security workflows triggered by commit `33a705d`; verify the dossier reviewer export parity and continue through the remaining native lab steps. Preserve all security thresholds and runtime pins. PR #3 remains open/draft/unmerged; production HOLD.
+
+
+
+## 15. Browser navigation diagnostic hardening and latest exact-head results — 2026-12-25
+
+Fresh workflows on source head `070cc27593809203c895a713c5a3eb462613f900` completed:
+- Main CI: frontend and backend jobs both passed.
+- Native lab run `51586770305`: failed at browser acceptance step `initial navigation`. Earlier database migration replay, PostGIS, identity/consent, restricted dossier acceptance, backup/restore and synthetic lifecycle gates had progressed, but this run does not qualify the complete browser workflow.
+- Refreshed Distroless run `51586770341`: strict refreshed-base scan failed.
+- Artifact qualification run `51586770348`: API, package-managed web, Wolfi Node 22/24 and artifact-security jobs failed. The exact Wolfi Node 22 package pin `22.23.5-r0` is unavailable; the package index exposed `22.23.2-r1`, which is not substituted. Node 24 exact pin likewise remains unavailable.
+- The Debian 13.8 API diagnostic reported 54 HIGH findings across 17 distinct IDs, 53 with no reported fix. The Debian 12.15 web-container audit reported 24 findings: 1 CRITICAL (`CVE-2023-45853`, zlib1g, `will_not_fix`) and 23 HIGH. Missing candidate audit evidence was also reported; incomplete evidence is not treated as a pass.
+
+Browser forensic finding:
+- The native log records only the sanitized wrapper failure at `frontend/tests/forest_browser.py` line 621. The existing diagnostic branch did not reliably emit its safe metadata, so the root cause of initial navigation remains unproven; do not attribute it to a feature gate or frontend/backend transport without evidence.
+- Commit `d5e3ca41d41fcd98cf129317463f832eb568a582` hardens only the synthetic browser test diagnostics: captures the navigation HTTP status and browser page-error types, and isolates safe metadata probes so one failed probe cannot suppress the diagnostic record. No page content, credentials, cookies, tokens, headers or storage values are logged. No product behavior or authorization logic changed.
+
+Next qualification must run on the new exact head and inspect the emitted diagnostic before any behavioral correction. Preserve the strict security gate and exact runtime pins. Do not mark the native browser flow accepted until the full workflow passes.
+
+PR #3 remains open, draft and unmerged on `cto/spatial-postgis-qualification`. No merge, deployment, production DB/config mutation, real identity provisioning or field activation is authorized. Production remains HOLD.
+
+Checkpoint: `ARANYA-2026-12-25-BROWSER-DIAGNOSTIC-HARDENING`
