@@ -43,3 +43,49 @@ Status: **source-review tranche; incomplete; no runtime or database execution**.
 ## Current status
 
 **WRITER_INVENTORY_PARTIAL — MANUAL_SOURCE_REVIEW_ONLY — FULL_ROUTE/HELPER/TABLE_CROSSWALK_OPEN — RLS_DESIGN_BLOCKED_PENDING_COMPLETE_OWNERSHIP — TESTS_DEFERRED — PRODUCTION_HOLD**
+
+
+## Source-only continuation — startup, forest context and observation routes (25 Dec 2026)
+
+### Startup and schema ownership
+
+- `backend/app/db.py` constructs the SQLAlchemy engine and session factory at module import from `RUNTIME.database_url`. This establishes engine construction, not a successful database connection.
+- `init_db()` returns without schema creation when `RUNTIME.requires_migrations` is true. Otherwise it returns for non-SQLite URLs unless `RUNTIME.allow_create_all` is true; only then does it call `Base.metadata.create_all(engine)`. The source therefore confines implicit ORM bootstrap to local/development-style conditions; it does not establish the schema or migration revision of any running database.
+- The FastAPI lifespan calls `require_release_authority(RUNTIME)`, then `init_db()`, then conditionally calls `check_database(...)` when migrations are required. Separately, `/health/ready` calls `check_database` on request using runtime-derived flags. These are application startup/readiness paths; neither was executed in this tranche.
+- `Base.metadata` is assembled from ORM declarations plus registered commercial identity, review-grant, documentary-link and forest identity/consent metadata. The earlier Alembic reconciliation remains authoritative for the warning that metadata is not a complete physical-schema inventory: frozen migrations, hand-authored DDL, PostgreSQL functions/triggers and Alembic-only tables still require reconciliation.
+
+### Route registration and access boundary
+
+- `main.py` registers commercial/economy routers (AI, network, journey, work, transaction, evidence objects, and the inline lot/evidence/audit handlers) only when `RUNTIME.economy_enabled` is true.
+- Forest context and observation routers are registered when `RUNTIME.forest_enabled` is true. Additional signed-intake, wildfire lifecycle/review/incident/response/closure/recovery, dossier, ASU, device, gateway, measurement, equipment and spatial routers are registered only when Forest is enabled, environment is development/test, and simulation is enabled.
+- The observation router itself is registered for a Forest-enabled runtime even when simulation is false; its handlers reject requests when the router's simulation argument is false. Route registration is therefore not equivalent to successful handler eligibility. No deployed environment flags or live route table were checked.
+- The managed forest identity path is selected when runtime is staging/production or managed forest issuer/key configuration is present. It requires issuer and key material, validates a trust snapshot, and resolves the session through database-backed identity resolution. Exceptions fail closed. Outside that path, forest principals use the legacy token decoder. This source distinction does not qualify institutional identity authority or provisioning.
+
+### Forest context and synthetic observation crosswalk
+
+| Route / surface | Tables / side effects visible in source | Application authorization | Boundary / unresolved work |
+|---|---|---|---|
+| `GET /api/v1/forest/units/{unit_id}/context` | Read-only raw SQL joining `forest_units`, `organizations`, `forest_context_grants`, and `users`. | `current_forest_principal`; explicit forest-context permission; exact organization, user, role, active unit, active grant, active user and Forest Department organization predicates. | Source-level read scoping only. Verify migration constraints, indexes, RLS and all other readers before declaring DB-enforced isolation. |
+| `GET /api/v1/wildfire/units/{unit_id}/observations` | Read-only raw SQL from `wildfire_observations`; validates authority against `forest_observation_grants`, `forest_context_grants`, `forest_units`, `organizations`, and `users`. | Forest principal; simulation must be enabled; role must permit observation submission; exact org/unit/actor and active grants/records. Returns own simulated observations only, bounded to 100 plus a has-more indicator. | Synthetic history only; no confirmed incident. Inspect database constraints, retention, RLS and all other observation readers/writers. |
+| `POST /api/v1/wildfire/units/{unit_id}/observations` | Raw SQL insert into `wildfire_observations`; transaction-scoped authority read and insert; unique conflict target is organization/unit/submitter/client-event. | Forest principal; simulation enabled; role permit; reserved `signed:` event prefix rejected; active authority and context grant checked under row-share locks on PostgreSQL. | Idempotent retry returns the existing row only when the canonical payload digest matches; mismatched reuse returns conflict. The payload is explicitly simulated and response is `OBSERVATION_ONLY`. This is not incident creation, dispatch, sensor truth or field acceptance. |
+
+### Route-to-table writer matrix — current reviewed subset
+
+| Route family | Main tables / helpers visible in inspected source | Write and transaction boundary | Authorization / unresolved boundary |
+|---|---|---|---|
+| Lot create / evidence / verification / transition | `lots`, `commercial_lot_scope`, `evidence`, `lot_transitions`, `audit_events`; `assert_current_commercial_identity`, `scoped_lot` | ORM add/flush/commit; lot transitions append transition and audit rows in same DB transaction. | Permission dependency plus commercial identity/scope checks. Need full query/table and DB policy crosswalk; application helper is not RLS. |
+| Network | `networks`, `network_links`; `scoped_network` | Create/link use ORM commit. | Current org/active scope for both link endpoints; self-link rejected. Nullable-org shared network and database-enforced ownership unresolved. |
+| Journey | `journeys`, `commercial_journey_scope`; `scoped_journey` | Create inserts journey and scope before commit; advance mutates journey and commits. | Active commercial permission and owner/org scope. Need concurrency/version/replay and DB-policy review. |
+| Work tasks / outcomes / evidence / review | `work_tasks`, `work_outcomes`, `evidence_objects`, `commercial_task_evidence`, `commercial_outcome_manifests`, `commercial_outcome_reviews`; `scoped_journey`, `scoped_task`, `scoped_network` | ORM writes and commits; task evidence capture writes metadata and payload linkage in DB. | Permission and task/journey scope checks. File/object persistence and exact read authorization require full handler-level review; reviewer grants and authority linkage need DB-level reconciliation. |
+| Handover / settlement | `handovers`, `commercial_handover_scope`, `commercial_handover_packets`, `commercial_handover_acknowledgements`, `settlements`; `scoped_task`, `active_party`, `recipient_handover` | Handover creation and acceptance mutate ORM records and commit; packet/ack records are persisted. Settlement endpoints currently return explicit non-operation responses in inspected source. | Distinct sender/recipient and recipient checks are present in application logic. No payment/settlement execution authority is established. Need lock/replay and complete foreign-key/policy mapping. |
+| Forest context / observation | Tables listed above | Context is SELECT-only. Observation insert is a single SQL transaction with conflict-safe key. | Separate forest identity/RBAC path; synthetic-only observation semantics. Need full trigger/function and RLS review. |
+
+### Decisions and remaining work
+
+1. Keep the commercial and Forest authorization planes distinct. Do not use commercial organization ownership as a substitute for Forest jurisdiction/context grants.
+2. Do not interpret the synthetic observation endpoint as a wildfire incident, emergency dispatch, or operational telemetry feed. Incident and response routers remain separately gated and require their own source and authority review.
+3. Treat `create_all` as a local bootstrap convenience only. Managed schema ownership remains Alembic/migration-controlled; do not infer deployed schema state from ORM metadata.
+4. The matrix above is a reviewed subset, not a complete route inventory. Continue with every handler in `main.py` and each registered router factory, then reconcile indirect helper queries, migrations, triggers/functions, CLI/worker paths and all Alembic-only tables.
+5. Do not design or enable blanket RLS until table ownership/jurisdiction, shared access, reviewer workflows, foreign-key relationships, trigger/function security and database role attributes are mapped.
+
+**Updated status:** STARTUP_AND_FOREST_ROUTE_REVIEW_PARTIAL — ROUTE/TABLE MATRIX_PARTIAL — MANUAL_SOURCE_REVIEW_ONLY — RLS_DESIGN_BLOCKED_PENDING_COMPLETE_OWNERSHIP — TESTS_DEFERRED — PRODUCTION_HOLD
