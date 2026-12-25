@@ -10,6 +10,7 @@ def main():
         page=context.new_page()
         state={"deny":False,"bad":False,"empty":False,"bad_history":False}
         methods=[]
+        capability_seen={"value":False}
         def respond(route):
             req=route.request
             headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"}
@@ -17,6 +18,7 @@ def main():
                 route.fulfill(status=204,headers=headers)
                 return
             if req.url.endswith("/platform/capabilities"):
+                capability_seen["value"]=True
                 unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
                 features={name:dict(unavailable) for name in (
                     "forest_context","forest_observations","forest_advanced_workspaces",
@@ -48,8 +50,10 @@ def main():
                 receipt=dict(request_id="wrong" if state["bad"] else "grant-r1",request_digest="b"*64,before_version=0,before_digest="a"*64,after_version=1,after_digest="c"*64,executed_at="2026-12-06T00:01:00Z"))
             profile=dict(access_profile="REVIEW_GRANT_READ_LAB",production_authorized=False,mutation_enabled=False,session_expires=int(time.time())+120,requests=[] if state["empty"] else [row])
             route.fulfill(status=403 if state["deny"] else 200,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(profile))
-        page.route("**/api/v1/**",respond)
+        page.route("**/api/v1/platform/capabilities",respond)
+        page.route("**/api/v1/reviewer-grants/**",respond)
         page.goto(WEB,wait_until="domcontentloaded")
+        assert capability_seen["value"];checks+=1
         panel=page.get_by_role("region",name="Reviewer grant administration")
         panel.wait_for(state="visible",timeout=15000)
         expect(panel).to_be_visible();checks+=1
