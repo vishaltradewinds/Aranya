@@ -307,3 +307,14 @@ Status: SYNTHETIC_FOREST_ROUTE_FAMILIES_MAPPED_PARTIALLY — SOURCE_REVIEW_ONLY 
 - Source-only review only. No tests/builds/scanners/CI/migrations/catalog queries/API probes/deployment/identity provisioning/procurement/field activation. PR remains draft/open/unmerged; production remains HOLD.
 
 Status: MIGRATION_SOURCE_REVIEW_PARTIAL — NO_MIGRATION_DEFINED_RLS — ROLE_OWNERSHIP_CONTRACT_UNVERIFIED — VALIDATION_DEFERRED — PRODUCTION_HOLD
+
+
+## 25 Dec 2026 — Object-level database security target specification
+
+Added `docs/ARANYA_DATABASE_OBJECT_LEVEL_SECURITY_SPEC_2026-12-25.md` as a design-only deliverable. It classifies the 73 named tables from the existing ORM/migration inventory into tenant-root, direct-tenant, parent-derived, explicit cross-tenant grant, polymorphic/shared and restricted identity/audit categories; gives a per-table candidate policy basis and unresolved source/catalog work; and defines target migration/runtime/broker/DBA/auditor principals plus special handling for views, partitions, sequences, functions, triggers, extensions, schemas and object storage.
+
+This is a policy target matrix, not executable SQL or evidence of deployed enforcement. In particular, it does not decide the trusted tenant-context mechanism, does not add RLS, and does not resolve the live catalog. Known direct-writer gaps remain: device key/provision transitions, dossier immutability, synthetic spatial containment/immutability and gateway read-grant semantics. Complete caller inventory and catalog reconciliation remain open.
+
+No tests/builds/CI/migrations/catalog queries/API probes/deployment/identity provisioning/procurement/field activation were performed. PR #3 remains draft/open/unmerged; production HOLD.
+
+Status: OBJECT_LEVEL_POLICY_TARGET_MATRIX_DRAFT — LIVE_CATALOG_PARITY_UNVERIFIED — TRUSTED_TENANT_CONTEXT_UNDECIDED — RLS_NOT_IMPLEMENTED — VALIDATION_DEFERRED — PRODUCTION_HOLD
