@@ -18,6 +18,7 @@ def main():
         page=context.new_page()
         state={"deny":False,"malformed":False}
         methods=[]
+        capability_seen={"value":False}
         def respond(route):
             req=route.request
             headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"}
@@ -25,6 +26,7 @@ def main():
                 route.fulfill(status=204,headers=headers)
                 return
             if req.url.endswith("/platform/capabilities"):
+                capability_seen["value"]=True
                 unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
                 features={name:dict(unavailable) for name in (
                     "forest_context","forest_observations","forest_advanced_workspaces",
@@ -45,8 +47,10 @@ def main():
             status=403 if state["deny"] else 200
             data=({"request_id":"wrong",**{k:v for k,v in RECEIPT.items() if k!="request_id"}} if state["malformed"] else RECEIPT) if req.url.endswith("/receipt") else {"requests":ROWS,"mutation_enabled":False}
             route.fulfill(status=status,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(data))
-        page.route("**/api/v1/**",respond)
+        page.route("**/api/v1/platform/capabilities",respond)
+        page.route("**/api/v1/identity/**",respond)
         page.goto(WEB,wait_until="domcontentloaded")
+        assert capability_seen["value"];checks+=1
         page.get_by_role("heading",name="Stakeholder administration").wait_for(state="visible",timeout=15000)
         expect(page.get_by_role("heading",name="Stakeholder administration")).to_be_visible();checks+=1
         expect(page.get_by_text("READ-ONLY QUALIFICATION CANDIDATE")).to_be_visible();checks+=1
