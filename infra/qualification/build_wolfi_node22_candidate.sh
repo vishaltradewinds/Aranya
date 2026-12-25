@@ -183,11 +183,11 @@ ready=0
 probe_output=''
 for i in $(seq 1 30); do
   if probe_output=$(docker exec "$cid" "$runtime" -e '
-    fetch("http://127.0.0.1:3000/forest").then(async response=>{
+    fetch("http://127.0.0.1:3000/").then(async response=>{
       const html=await response.text();
       const match=html.match(/<h1[^>]*>(.*?)<\/h1>/i);
       const heading=match?match[1].replace(/<[^>]*>/g,"").slice(0,120):null;
-      const result={status:response.status,content_type:response.headers.get("content-type"),has_forest_heading:html.includes("Forest Operations Centre"),heading};
+      const result={status:response.status,content_type:response.headers.get("content-type"),has_home_marker:html.includes("One living ecosystem."),heading};
       console.log(JSON.stringify(result));
       if(!response.ok||!result.has_forest_heading)process.exit(1);
     }).catch(error=>{console.log(JSON.stringify({fetch_error_type:error?.name??"Error"}));process.exit(1)});
