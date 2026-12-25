@@ -20,15 +20,34 @@ def main():
         methods=[]
         def respond(route):
             req=route.request
+            headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,OPTIONS"}
             if req.method=="OPTIONS":
-                route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization","Access-Control-Allow-Methods":"GET,OPTIONS"})
+                route.fulfill(status=204,headers=headers)
+                return
+            if req.url.endswith("/platform/capabilities"):
+                unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
+                features={name:dict(unavailable) for name in (
+                    "forest_context","forest_observations","forest_advanced_workspaces",
+                    "economy_workflows","forest_identity_administration",
+                    "economy_identity_administration","credential_challenge_exchange",
+                    "reviewer_grant_administration",
+                )}
+                features["economy_identity_administration"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the identity administration contract."}
+                data={"contract":"ARANYA-CAPABILITIES/1","api_version":"0.6.0",
+                    "runtime":{"environment":"test","application_domain":"combined_lab",
+                        "simulation":True,"release_state":"HOLD"},
+                    "domains":{"forest":True,"economy":True},"features":features,
+                    "authorization_notice":"Synthetic fixture only; capabilities do not grant authorization."}
+                route.fulfill(status=200,headers=headers,content_type="application/json",body=json.dumps(data))
                 return
             methods.append(req.method)
             status=403 if state["deny"] else 200
             data=({"request_id":"wrong",**{k:v for k,v in RECEIPT.items() if k!="request_id"}} if state["malformed"] else RECEIPT) if req.url.endswith("/receipt") else {"requests":ROWS,"mutation_enabled":False}
             route.fulfill(status=status,headers={"Access-Control-Allow-Origin":"*"},content_type="application/json",body=json.dumps(data))
-        page.route("**/api/v1/identity/**",respond)
-        page.goto(WEB)
+        page.route("**/api/v1/**",respond)
+        page.goto(WEB,wait_until="domcontentloaded")
+        page.get_by_role("heading",name="Stakeholder administration").wait_for(state="visible",timeout=15000)
         expect(page.get_by_role("heading",name="Stakeholder administration")).to_be_visible();checks+=1
         expect(page.get_by_text("READ-ONLY QUALIFICATION CANDIDATE")).to_be_visible();checks+=1
         def connect():
