@@ -26,6 +26,8 @@ def main():
                     "economy_identity_administration","credential_challenge_exchange",
                     "reviewer_grant_administration",
                 )}
+                features["economy_workflows"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the economy workspace contract."}
                 features["economy_identity_administration"]={"available":True,"mode":"simulation",
                     "reason":"Synthetic browser fixture exposes the identity administration contract."}
                 features["reviewer_grant_administration"]={"available":True,"mode":"simulation",
