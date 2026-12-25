@@ -40,7 +40,7 @@ cid=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileg
 trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
 ready=0
 for i in $(seq 1 30); do
-  if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+  if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/").then(async r=>{if(!r.ok||!(await r.text()).includes("One living ecosystem."))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
   sleep 1
 done
 test "$ready" = 1
