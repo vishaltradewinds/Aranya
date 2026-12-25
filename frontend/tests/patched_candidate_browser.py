@@ -60,8 +60,9 @@ def run(page, tokens):
         expect(page).to_have_url(WEB.removesuffix('/forest') + '/')
         stage = 'neutral entry heading after return navigation'
         expect(page.get_by_role('heading',name='One living ecosystem.',exact=True)).to_be_visible()
+        stage = 'forest operations centre after domain selection'
         page.locator('nav a[href="/forest"]').click()
-        expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
+        expect(page.get_by_role('heading',name='Forest Operations Centre',exact=True)).to_be_visible()
         stage = 'jurisdiction denial'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
         page.get_by_label('Lab access token').fill(tokens['field'])
