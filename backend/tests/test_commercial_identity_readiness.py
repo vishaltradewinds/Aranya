@@ -32,6 +32,10 @@ def test_no_implicit_authority(db):
     assert r["active_commercial_missing_epoch"]==3
     assert r["canonical_record_counts"]==dict.fromkeys(CANONICAL_TABLES,0)
     assert r["organizations_with_current_authority_pair"]==0
+    assert r["active_commercial_admin_records"]==2
+    assert r["active_commercial_admins_with_epoch"]==0
+    assert r["active_commercial_admins_with_current_authority_record"]==0
+    assert r["readiness"]=="HOLD_NO_EXISTING_DUAL_CONTROL_PAIR"
     assert r["production_authorized"] is False
 
 def test_exact_scope_reference_epoch(db):

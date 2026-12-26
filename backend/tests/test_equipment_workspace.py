@@ -27,6 +27,8 @@ def test_permissions_and_lifecycle(lab):
     d=item(read(e,field),'c')['devices'][0];assert d['can_measure'] and not d['can_approve'] and d['digest'] is None
     assert decision(c,row,it,'revoke-test').status_code==200
     d=item(read(e,supervisor),'c')['devices'][0];assert d['status']=='REVOKED' and not d['can_approve']
+    historical=item(read(e,field),'c')['devices'][0]
+    assert historical['status']=='REVOKED' and historical['can_measure'] and not historical['can_approve'] and not historical['can_revoke']
 
 def test_scope_and_revocation(lab):
     e,c,keys,it,supervisor,field=lab

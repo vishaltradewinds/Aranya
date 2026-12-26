@@ -11,6 +11,24 @@ def main():
             req=route.request
             headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,content-type","Access-Control-Allow-Methods":"GET,POST,OPTIONS"}
             if req.method=="OPTIONS":route.fulfill(status=204,headers=headers);return
+            if req.url.endswith("/platform/capabilities"):
+                unavailable={"available":False,"mode":"unavailable","reason":"Synthetic browser fixture capability not enabled."}
+                features={name:dict(unavailable) for name in (
+                    "forest_context","forest_observations","forest_advanced_workspaces",
+                    "economy_workflows","forest_identity_administration",
+                    "economy_identity_administration","credential_challenge_exchange",
+                    "reviewer_grant_administration",
+                )}
+                features["economy_workflows"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the economy workflow contract."}
+                features["credential_challenge_exchange"]={"available":True,"mode":"simulation",
+                    "reason":"Synthetic browser fixture exposes the provider challenge contract."}
+                data={"contract":"ARANYA-CAPABILITIES/1","api_version":"0.6.0",
+                    "runtime":{"environment":"test","application_domain":"combined_lab",
+                        "simulation":True,"release_state":"HOLD"},
+                    "domains":{"forest":True,"economy":True},"features":features,
+                    "authorization_notice":"Synthetic fixture only; capabilities do not grant authorization."}
+                route.fulfill(status=200,headers=headers,json=data);return
             calls.append((req.method,req.url.split("/api/v1")[-1]))
             if req.url.endswith("/credential/challenge"):
                 assert req.post_data_json=={} and "authorization" not in req.headers
@@ -26,9 +44,11 @@ def main():
                 data={"items":[],"next_cursor":None}
             route.fulfill(status=201 if req.url.endswith("/challenge") else 200,headers=headers,json=data)
         page.route("**/api/v1/**",respond)
-        page.goto("http://127.0.0.1:3000/economy")
+        page.goto("http://127.0.0.1:3000/economy",wait_until="domcontentloaded")
+        challenge_button=page.get_by_role("button",name="Request authentication challenge")
+        challenge_button.wait_for(state="visible",timeout=15000)
         assert not calls;checks+=1
-        page.get_by_role("button",name="Request authentication challenge").click()
+        challenge_button.click()
         expect(page.get_by_text("Challenge: "+"a"*64,exact=True)).to_be_visible();checks+=1
         expect(page.get_by_role("button",name="Exchange assertion and connect")).to_be_disabled();checks+=1
         page.get_by_label("Signed provider assertion").fill("synthetic-provider-assertion")

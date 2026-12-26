@@ -2,19 +2,21 @@
 
 import { useState } from "react"
 import styles from "./workspace.module.css"
+import {apiPaths} from "../../lib/aranya-api"
+import type {DeviceRegisterRequest,DeviceDecisionRequest,EquipmentWorkspaceContract,EquipmentDeviceRecord,EquipmentSetRecord,MeasurementPageContract,SyntheticMeasurementContract,MeasurementFrameContract,GatewayDiagnosticFrameContract} from "../../lib/aranya-contracts"
 
-type Device = { key_id: string; device: string; status: string; can_measure: boolean; can_approve: boolean; can_revoke: boolean; digest: string | null }
-type SetRecord = { id: string; label: string; can_register: boolean; devices: Device[]; devices_has_more: boolean }
-export type EquipmentWorkspace = { items: SetRecord[]; has_more: boolean; simulated: boolean; physical_activation_authorized: boolean }
-type Measurement = { channel: string; unit: string; value: number; uncertainty: number; calibration_ref: string; quality: string }
-type Frame = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; measurements: Measurement[] }
-type Diagnostic = { sequence: number; observed_at: string; received_at: string | null; payload_sha256: string; infrastructure_diagnostics: { profile: string; quality: string; supply_voltage_v: number | null; battery_charge_percent: number | null; solar_input_w: number | null; link_state: string; signal_strength_dbm: number | null; storage_free_percent: number | null; queue_pending: number | null; queue_blocked: number | null } }
-type Page = { items: Frame[]; diagnostics?: Diagnostic[]; scanned: number; has_more: boolean; next_after: number | null; key_id: string; set_id: string; run: string; credential_active: boolean; simulated: boolean; physical_calibration_verified: boolean; physical_activation_authorized: boolean }
+type Device = EquipmentDeviceRecord
+type SetRecord = EquipmentSetRecord
+export type EquipmentWorkspace = EquipmentWorkspaceContract
+type Measurement = SyntheticMeasurementContract
+type Frame = MeasurementFrameContract
+type Diagnostic = GatewayDiagnosticFrameContract
+type Page = MeasurementPageContract
 type Request = <T>(path: string, body?: object) => Promise<T>
 type Selection = { set: string; device: Device }
-const pathFor = (base: string, set: string) => `${base}/asu-sets/${encodeURIComponent(set)}/devices`
+const pathFor = (unit: string, set: string) => apiPaths.forest.deviceKeys(unit,set)
 
-export default function EquipmentPanel({ workspace, base, request, busy, action }: {workspace: EquipmentWorkspace | null; base: string; request: Request; busy: boolean; action: (path: string, body: object, success: string) => Promise<void>}) {
+export default function EquipmentPanel({ workspace, unit, request, busy, action }: {workspace: EquipmentWorkspace | null; unit: string; request: Request; busy: boolean; action: (path: string, body: object, success: string) => Promise<void>}) {
   const [selected, setSelected] = useState<Selection | null>(null)
   const [run, setRun] = useState("")
   const [page, setPage] = useState<Page | null>(null)
@@ -23,7 +25,7 @@ export default function EquipmentPanel({ workspace, base, request, busy, action 
   const [registration, setRegistration] = useState<string | null>(null)
   const [key, setKey] = useState("")
   const [operator, setOperator] = useState("")
-  const [device, setDevice] = useState("camera-01")
+  const [device, setDevice] = useState<DeviceRegisterRequest["device"]>("camera-01")
   const [publicKey, setPublicKey] = useState("")
   const [confirmation, setConfirmation] = useState<{set: string; device: Device; verb: "approve-test" | "revoke-test"} | null>(null)
   const disabled = busy || loading
@@ -32,7 +34,7 @@ export default function EquipmentPanel({ workspace, base, request, busy, action 
     setLoading(true); setError(""); setPage(null)
     try {
       const query = new URLSearchParams({ run, after: String(after), limit: "20" })
-      const result = await request<Page>(`${pathFor(base,selected.set)}/${encodeURIComponent(selected.device.key_id)}/measurements?${query}`)
+      const result = await request<Page>(`${apiPaths.forest.deviceMeasurements(unit,selected.set,selected.device.key_id)}?${query}`)
       if (result.simulated !== true || result.physical_calibration_verified !== false || result.physical_activation_authorized !== false || result.key_id !== selected.device.key_id || result.set_id !== selected.set || result.run !== run) throw new Error("Unexpected measurement scope")
       setPage(result)
     } catch { setError("Measurements denied, unavailable or failed integrity checks. No zero-value assumption.") }
@@ -57,11 +59,11 @@ export default function EquipmentPanel({ workspace, base, request, busy, action 
         {!s.devices.length && <p>No registered device records in this accessible set.</p>}
         {s.devices_has_more && <p>Device list truncated.</p>}
       </article>)}
-      {registration && <form className={styles.record} onSubmit={e => {e.preventDefault();void action(pathFor(base,registration),{key_id:key,operator,device,public_key_hex:publicKey},"Inactive device registration recorded")}}>
+      {registration && <form className={styles.record} onSubmit={e => {e.preventDefault();void action(pathFor(unit,registration),{key_id:key,operator,device,public_key_hex:publicKey} satisfies DeviceRegisterRequest,"Inactive device registration recorded")}}>
         <h3>Register inactive device — {registration}</h3>
         <label>Key identifier<input required pattern="[a-z0-9-]{1,36}" maxLength={36} value={key} onChange={e=>setKey(e.target.value)} disabled={disabled}/></label>
         <label>Operator identifier<input required maxLength={40} value={operator} onChange={e=>setOperator(e.target.value)} disabled={disabled}/></label>
-        <label>Device role<select value={device} onChange={e=>setDevice(e.target.value)} disabled={disabled}><option value="camera-01">Camera</option><option value="gas-01">Environmental</option><option value="weather-01">Weather</option></select></label>
+        <label>Device role<select value={device} onChange={e=>setDevice(e.target.value as DeviceRegisterRequest["device"])} disabled={disabled}><option value="camera-01">Camera</option><option value="gas-01">Environmental</option><option value="weather-01">Weather</option></select></label>
         <label>Ed25519 public key (64 lowercase hexadecimal characters)<input required pattern="[0-9a-f]{64}" maxLength={64} value={publicKey} onChange={e=>setPublicKey(e.target.value)} disabled={disabled}/></label>
         <p>Never enter a private key. Registration does not authorise operation.</p>
         <div className={styles.actions}><button disabled={disabled}>Register</button><button type="button" disabled={disabled} onClick={()=>setRegistration(null)}>Cancel</button></div>
@@ -70,7 +72,7 @@ export default function EquipmentPanel({ workspace, base, request, busy, action 
         <h3>{confirmation.verb === "approve-test" ? "Confirm synthetic approval" : "Confirm terminal revocation"}</h3>
         <p>{confirmation.set} · {confirmation.device.key_id}</p><p>Binding digest: <code>{confirmation.device.digest}</code></p>
         <p>{confirmation.verb === "approve-test" ? "Authorises synthetic telemetry only, not field deployment." : "Revocation stops new telemetry and replay; historical evidence remains."}</p>
-        <div className={styles.actions}><button disabled={disabled} onClick={()=>void action(`${pathFor(base,confirmation.set)}/${encodeURIComponent(confirmation.device.key_id)}/${confirmation.verb}`,{digest:confirmation.device.digest},"Synthetic device decision recorded")}>Confirm {confirmation.verb === "approve-test" ? "approval" : "revocation"}</button><button disabled={disabled} onClick={()=>setConfirmation(null)}>Cancel</button></div>
+        <div className={styles.actions}><button disabled={disabled||!confirmation.device.digest} onClick={()=>{const digest=confirmation.device.digest;if(!digest)return;void action(apiPaths.forest.deviceKeyAction(unit,confirmation.set,confirmation.device.key_id,confirmation.verb),{digest} satisfies DeviceDecisionRequest,"Synthetic device decision recorded")}}>Confirm {confirmation.verb === "approve-test" ? "approval" : "revocation"}</button><button disabled={disabled} onClick={()=>setConfirmation(null)}>Cancel</button></div>
       </div>}
       {selected && <div className={styles.record}>
         <h3>Historical measurements — {selected.device.key_id}</h3>

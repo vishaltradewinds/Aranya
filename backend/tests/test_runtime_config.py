@@ -3,7 +3,7 @@ from app.runtime_config import load_runtime
 
 
 def managed():
-    return {"ARANYA_ENV": "production", "ARANYA_APPLICATION_DOMAIN": "forest", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid"}
+    return {"ARANYA_ENV": "production", "ARANYA_APPLICATION_DOMAIN": "forest", "DATABASE_URL": "postgresql+psycopg://user:dummy@db/aranya?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem&gssencmode=disable&connect_timeout=5", "ARANYA_JWT_SECRET": "x" * 40, "ARANYA_ALLOWED_ORIGINS": "https://example.invalid", "ARANYA_FOREST_IDENTITY_ISSUER": "https://forest-issuer.example.test", "ARANYA_FOREST_IDENTITY_VERIFY_KEYS": "{\"forest-k1\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"}
 
 
 def test_development_defaults():
@@ -21,6 +21,24 @@ def test_production():
 def test_staging():
     env = managed() | {"ARANYA_ENV": "staging"}
     assert load_runtime(env).simulation
+
+def test_managed_forest_requires_valid_public_trust_snapshot():
+    env=managed()
+    for key in ("ARANYA_FOREST_IDENTITY_ISSUER","ARANYA_FOREST_IDENTITY_VERIFY_KEYS"):
+        missing=env.copy()
+        del missing[key]
+        with pytest.raises(RuntimeError,match="trust snapshot"):
+            load_runtime(missing)
+    invalid=[
+        ("http://forest-issuer.example.test",env["ARANYA_FOREST_IDENTITY_VERIFY_KEYS"]),
+        ("https://localhost",env["ARANYA_FOREST_IDENTITY_VERIFY_KEYS"]),
+        (env["ARANYA_FOREST_IDENTITY_ISSUER"],'{"bad key":"'+"a"*64+'"}'),
+        (env["ARANYA_FOREST_IDENTITY_ISSUER"],'{"forest-k1":"'+"a"*64+'","forest-k2":"'+"a"*64+'"}'),
+    ]
+    for issuer,keys in invalid:
+        with pytest.raises(RuntimeError,match="trust snapshot"):
+            load_runtime(env | {"ARANYA_FOREST_IDENTITY_ISSUER":issuer,
+                                "ARANYA_FOREST_IDENTITY_VERIFY_KEYS":keys})
 
 
 @pytest.mark.parametrize("key,value", [

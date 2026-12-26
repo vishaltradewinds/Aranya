@@ -22,14 +22,14 @@ def lab():
     @event.listens_for(e,'connect')
     def fk(dbapi,_): dbapi.execute('PRAGMA foreign_keys=ON')
     with e.begin() as c:
-        for stmt in ["CREATE TABLE organizations(id TEXT PRIMARY KEY,org_type TEXT)","CREATE TABLE users(id TEXT PRIMARY KEY,organization_id TEXT,role TEXT,active BOOLEAN)","CREATE TABLE forest_units(organization_id TEXT,id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,id))","CREATE TABLE forest_context_grants(organization_id TEXT,unit_id TEXT,user_id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,unit_id,user_id))","CREATE TABLE forest_deployment_dossiers(organization_id TEXT,unit_id TEXT,id TEXT,submitted_by TEXT,payload TEXT,digest TEXT,review_requested_at TEXT,PRIMARY KEY(organization_id,unit_id,id))","INSERT INTO organizations VALUES ('org','FOREST_DEPARTMENT'),('other','FOREST_DEPARTMENT')","INSERT INTO users VALUES ('reviewer','org','FOREST_SUPERVISOR',true),('other','other','FOREST_SUPERVISOR',true)","INSERT INTO forest_units VALUES ('org','beat',true),('other','beat',true)","INSERT INTO forest_context_grants VALUES ('org','beat','reviewer',true),('other','beat','other',true)"]:
+        for stmt in ["CREATE TABLE organizations(id TEXT PRIMARY KEY,org_type TEXT)","CREATE TABLE users(id TEXT PRIMARY KEY,organization_id TEXT,role TEXT,active BOOLEAN)","CREATE TABLE forest_units(organization_id TEXT,id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,id))","CREATE TABLE forest_context_grants(organization_id TEXT,unit_id TEXT,user_id TEXT,active BOOLEAN,PRIMARY KEY(organization_id,unit_id,user_id))","CREATE TABLE forest_deployment_dossiers(organization_id TEXT,unit_id TEXT,id TEXT,submitted_by TEXT,payload TEXT,digest TEXT,created_at TEXT NOT NULL,review_requested_at TEXT,PRIMARY KEY(organization_id,unit_id,id))","INSERT INTO organizations VALUES ('org','FOREST_DEPARTMENT'),('other','FOREST_DEPARTMENT')","INSERT INTO users VALUES ('reviewer','org','FOREST_SUPERVISOR',true),('other','other','FOREST_SUPERVISOR',true)","INSERT INTO forest_units VALUES ('org','beat',true),('other','beat',true)","INSERT INTO forest_context_grants VALUES ('org','beat','reviewer',true),('other','beat','other',true)"]:
             c.execute(text(stmt))
         path=Path(__file__).resolve().parents[1]/'alembic/versions/0007_dossier_review.py'
         spec=importlib.util.spec_from_file_location('review_migration',path); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
         with Operations.context(MigrationContext.configure(c)): m.upgrade()
         c.execute(text("INSERT INTO forest_dossier_review_grants VALUES ('org','beat','reviewer',true),('other','beat','other',true)"))
         for i,owner,requested in [('one','submitter','now'),('self','reviewer','now'),('draft','submitter',None)]:
-            c.execute(text("INSERT INTO forest_deployment_dossiers VALUES ('org','beat',:i,:o,:b,:d,:r)"),dict(i=i,o=owner,b=BODY,d=DIGEST,r=requested))
+            c.execute(text("INSERT INTO forest_deployment_dossiers VALUES ('org','beat',:i,:o,:b,:d,'2026-12-24T00:00:00Z',:r)"),dict(i=i,o=owner,b=BODY,d=DIGEST,r=requested))
     app=FastAPI();app.include_router(make_dossier_review_router(e,simulation=True))
     app.dependency_overrides[current_forest_principal]=lambda:Principal('reviewer','org',Role.FOREST_SUPERVISOR)
     yield e,app,TestClient(app)

@@ -18,6 +18,50 @@ AND r.active=true AND g.active=true AND f.active=true AND u.active=true'''
 _ELIGIBLE = "o.organization_id=:org AND o.unit_id=:unit AND o.simulated=true AND o.kind IN ('SMOKE','FLAME','HEAT') AND o.submitted_by<>:actor"
 
 
+class ReviewQueueItemResponse(BaseModel):
+    id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    note: str
+    payload_sha256: str
+
+
+class ReviewQueueResponse(BaseModel):
+    simulated: Literal[True]
+    items: list[ReviewQueueItemResponse]
+    has_more: bool
+
+
+class ReviewedCandidateItemResponse(BaseModel):
+    observation_id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    reviewed_at: datetime
+    source_digest: str
+    reason: str
+    status: Literal['REVIEWED_SYNTHETIC_CANDIDATE']
+
+
+class ReviewedCandidateResponse(BaseModel):
+    unit_id: str
+    items: list[ReviewedCandidateItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+
+
+class ReviewReceiptResponse(BaseModel):
+    observation_id: str
+    reviewed_by: str
+    decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
+    reason: str
+    source_digest: str
+    reviewed_at: datetime
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+
+
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
@@ -44,7 +88,7 @@ def make_review_router(engine, *, simulation: bool):
         if not c.execute(text(_AUTHORITY + lock), p).first():
             raise HTTPException(404, 'Review context not found')
 
-    @router.get('/units/{unit_id}/review-queue')
+    @router.get('/units/{unit_id}/review-queue', response_model=ReviewQueueResponse)
     def queue(unit_id: str = Path(min_length=1, max_length=40),
               principal: Principal = Depends(current_forest_principal)):
         p = params(principal, unit_id)
@@ -55,7 +99,7 @@ def make_review_router(engine, *, simulation: bool):
                 ' AND d.observation_id IS NULL ORDER BY o.observed_at,o.id LIMIT 101'), p).mappings().all()
         return {'simulated': True, 'items': [dict(row) for row in rows[:100]], 'has_more': len(rows) > 100}
 
-    @router.get('/units/{unit_id}/reviewed-candidates')
+    @router.get('/units/{unit_id}/reviewed-candidates', response_model=ReviewedCandidateResponse)
     def reviewed_candidates(response: Response, unit_id: str = Path(min_length=1,max_length=40),
                             principal: Principal = Depends(current_forest_principal)):
         """Read only the caller's supported synthetic reviews for a later handoff.
@@ -84,7 +128,7 @@ def make_review_router(engine, *, simulation: bool):
         return dict(unit_id=unit_id,items=items,has_more=len(rows)>100,
                     simulated=True,operational_incident=False,response_authorized=False)
 
-    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201)
+    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201, response_model=ReviewReceiptResponse)
     def review(payload: ReviewIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                observation_id: str = Path(min_length=1, max_length=36),

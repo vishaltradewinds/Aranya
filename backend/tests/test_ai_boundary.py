@@ -32,7 +32,7 @@ def api(monkeypatch):
     calls = []
     def model(message, context):
         calls.append((message, context))
-        return {"available": True, "reply": "advisory"}
+        return {"provider": "fixture", "model": "fixture", "mode": "local", "available": True, "reply": "advisory"}
     monkeypatch.setattr(ai_api, "interpret", model)
     app = FastAPI()
     app.include_router(ai_api.router)

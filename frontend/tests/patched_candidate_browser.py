@@ -54,11 +54,15 @@ def run(page, tokens):
         expect(page.locator('main[data-economy-session="disconnected"]')).to_be_visible()
         expect(page.get_by_label('Commercial access token')).to_have_value('')
         assert_no_token_storage(page,tokens)
-        stage = 'return to neutral entry and departmental selection'
-        page.get_by_role('link',name='All ARANYA workspaces').click()
-        expect(page.get_by_role('heading',name='One living ecosystem.')).to_be_visible()
+        stage = 'return navigation to neutral entry'
+        with page.expect_navigation(wait_until='domcontentloaded'):
+            page.get_by_role('link',name='All ARANYA workspaces',exact=True).click()
+        expect(page).to_have_url(WEB.removesuffix('/forest') + '/')
+        stage = 'neutral entry heading after return navigation'
+        expect(page.get_by_role('heading',name='One living ecosystem.',exact=True)).to_be_visible()
+        stage = 'forest operations centre after domain selection'
         page.locator('nav a[href="/forest"]').click()
-        expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
+        expect(page.get_by_role('heading',name='Forest Operations Centre',exact=True)).to_be_visible()
         stage = 'jurisdiction denial'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
         page.get_by_label('Lab access token').fill(tokens['field'])
@@ -117,8 +121,11 @@ def run(page, tokens):
         assert_no_token_storage(page,tokens)
         disconnected(page)
         assert_no_token_storage(page,tokens)
-    except Exception:
-        raise RuntimeError('Patched candidate browser acceptance failed at: '+stage) from None
+    except Exception as error:
+        # Safe diagnostics only: no page text, form values, tokens, cookies or response bodies.
+        path = page.url.split('?',1)[0].split('#',1)[0]
+        raise RuntimeError('Patched candidate browser acceptance failed at: '+stage+
+            ' ('+type(error).__name__+', path='+path+')') from None
 
 if __name__=='__main__':
     tokens=tokens_for_fixture()

@@ -1,5 +1,6 @@
 """Fixture-only Ed25519 intake; device keys never imply operational authority."""
 from datetime import datetime, timezone
+from typing import Literal
 from hashlib import sha256
 import json
 from uuid import uuid4
@@ -17,6 +18,14 @@ from .wildfire_observation import _AUTHORITY, _INSERT, _GET
 
 DOMAIN = b'ARANYA/virtual-telemetry/v1\x00'
 SET_DOMAIN = b'ARANYA/virtual-telemetry/v2\x00'
+
+
+class SignedTelemetryReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    payload_sha256: str = Field(min_length=64, max_length=64, pattern=r'[0-9a-f]{64}')
+    observation_id: str | None
+    simulated: Literal[True]
+    status: Literal['OBSERVATION_ONLY', 'TELEMETRY_ONLY']
 
 
 class SignedPayload(BaseModel):
@@ -45,7 +54,7 @@ class Envelope(BaseModel):
 def make_signed_router(engine, *, simulation: bool, legacy_fixture: bool = False):
     router = APIRouter(prefix='/api/v1/virtual-lab', tags=['virtual-signed-intake'])
 
-    @router.post('/units/{unit_id}/telemetry', status_code=201)
+    @router.post('/units/{unit_id}/telemetry', status_code=201, response_model=SignedTelemetryReceiptResponse, responses={200: {'model': SignedTelemetryReceiptResponse}})
     def ingest(envelope: Envelope, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                principal: Principal = Depends(current_forest_principal)):

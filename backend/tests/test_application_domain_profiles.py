@@ -14,7 +14,7 @@ from app.db import RUNTIME
 
 paths=set(app.openapi()['paths'])
 forest={p for p in paths if p.startswith(('/api/v1/forest/', '/api/v1/wildfire/', '/api/v1/virtual-lab/'))}
-economy={p for p in paths if p.startswith('/api/v1/')}-forest
+economy={p for p in paths if p.startswith('/api/v1/') and not p.startswith('/api/v1/platform/')}-forest
 assert bool(forest) == RUNTIME.forest_enabled, sorted(forest)
 assert bool(economy) == RUNTIME.economy_enabled, sorted(economy)
 assert '/health/ready' in paths

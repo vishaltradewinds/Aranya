@@ -41,6 +41,18 @@ def main():
                 can_record=initiating and state["stage"]=="PREPARED",can_approve=not initiating and state["stage"]=="RECORDED",
                 can_execute=state["bad"])
             route.fulfill(status=200,headers=headers,content_type="application/json",body=json.dumps(body))
+        def expose_isolated_fixture_capability(route):
+            response=route.fetch()
+            body=response.json()
+            # This test exercises the isolated fixture only. The production
+            # capability remains unavailable and the normal backend is unchanged.
+            body["features"]["forest_identity_administration"]={
+                "available":True,
+                "mode":"simulation",
+                "reason":"Synthetic intercepted fixture only; not mounted in the normal application.",
+            }
+            route.fulfill(response=response,json=body)
+        page.route("**/api/v1/platform/capabilities",expose_isolated_fixture_capability)
         page.route("**/fixture/forest/administration/**",respond)
         page.goto(WEB)
         panel=page.get_by_role("region",name="Governed recording controls",exact=True)

@@ -129,6 +129,43 @@ def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))-
     return principal
 
 def current_forest_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Authentication required")
+    managed = os.environ.get("ARANYA_ENV") in {"staging","production"}
+    issuer = os.environ.get("ARANYA_FOREST_IDENTITY_ISSUER")
+    raw_keys = os.environ.get("ARANYA_FOREST_IDENTITY_VERIFY_KEYS")
+    if managed or issuer is not None or raw_keys is not None:
+        if not issuer or not raw_keys:
+            raise HTTPException(status_code=503,detail="Managed forest identity verification unavailable")
+        try:
+            import json
+            def unique_pairs(pairs):
+                result={}
+                for key,value in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate managed verification key")
+                    result[key]=value
+                return result
+            keys=json.loads(raw_keys,object_pairs_hook=unique_pairs)
+            from .managed_identity_token import trust_snapshot,verify_session
+            from .managed_identity_resolution import make_resolver
+            from .db import SessionLocal
+            trust=trust_snapshot(issuer,"forest",keys)
+            with SessionLocal() as db:
+                principal=verify_session(credentials.credentials,trust,make_resolver(db))
+            if principal.role not in FOREST_ROLES:
+                raise HTTPException(status_code=403,detail="Application domain access denied")
+            return principal
+        except HTTPException:
+            raise
+        except (jwt.InvalidTokenError,KeyError,ValueError,TypeError,OverflowError):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                                detail="Invalid managed forest identity") from None
+        except Exception:
+            # Database, trust-loader and resolver failures deny access without
+            # exposing infrastructure details or falling back to legacy HS256.
+            raise HTTPException(status_code=503,
+                                detail="Managed forest identity verification unavailable") from None
     principal = _decode_principal(credentials)
     if principal.role not in FOREST_ROLES:
         raise HTTPException(status_code=403, detail="Application domain access denied")

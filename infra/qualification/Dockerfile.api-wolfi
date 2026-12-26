@@ -1,8 +1,14 @@
 # Pinned default for the preferred lab candidate; diagnostics may pass explicit bases.
-ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
+ARG BASE=cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
 FROM $BASE AS os
 USER 0
-RUN apk add --no-cache python-3.11 ca-certificates && python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'
+COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
+RUN set -eux; \
+    apk add --no-cache python-3.11=3.11.18-r2 ca-certificates=20261118-r0; \
+    apk info -v | sort > /tmp/wolfi-api-os-packages.actual; \
+    diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual; \
+    python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
+    rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual
 FROM os AS build
 RUN apk add --no-cache py3.11-pip
 WORKDIR /app

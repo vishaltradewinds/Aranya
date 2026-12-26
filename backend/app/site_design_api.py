@@ -14,6 +14,77 @@ from .design_snapshot import input_digest, canonical
 from .preparedness_wildfire_planner import demo_inputs, plan
 from .ecological_research import demo_fixture, review_fixture
 
+
+class SiteDesignPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    standard: str
+    mode: Literal['SITE_PLANNING_ONLY']
+    site_reference: str
+    input_basis: Literal['SYNTHETIC_SCENARIO', 'UNVERIFIED_PLANNING_INPUT']
+    equipment: list[dict]
+    missing_equipment_functions: list[str]
+    daily_load_wh: float | None
+    daily_source_wh: float | None
+    battery_usable_wh: float | None
+    battery_rated_wh: float | None
+    battery_rated_ah: float | None
+    pv_minimum_model_wp: float | None
+    telemetry_daily_bytes: float | None
+    telemetry_outage_storage_bytes: float | None
+    video_daily_bytes: float | None
+    video_retention_storage_bytes: float | None
+    combined_daily_transmitted_bytes: float | None
+    average_transmitted_bps: float | None
+    peak_link_capacity_bps: None
+    peak_power_w: None
+    incremental_capex_inr: float | None
+    annual_opex_inr: float | None
+    undiscounted_partial_lifecycle_cost_inr: float | None
+    cost_exclusions: list[str]
+    engineering_approval: Literal[False]
+    procurement_authorized_inr: Literal[0]
+    physical_activation_authorized: Literal[False]
+    field_activation: Literal['HOLD_PENDING_EXTERNAL_QUALIFICATION']
+    unit_id: str
+    input_sha256: str
+    simulated: Literal[True]
+    persisted: Literal[False]
+    offline_interoperability: dict
+
+
+class PreparednessPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    contract: Literal['ARANYA-SYNTHETIC-PREPAREDNESS/1']
+    unit_id: str
+    profile: Literal['central-dry', 'steep-remote', 'community-mosaic']
+    budget_inr: int
+    fixture_sha256: str
+    input_sha256: str
+    result_sha256: str
+    source_basis: Literal['SERVER_OWNED_FICTIONAL_FIXTURE']
+    independently_verified: Literal[False]
+    simulated: Literal[True]
+    persisted: Literal[False]
+    engineering_approval: Literal[False]
+    procurement_authorized_inr: Literal[0]
+    physical_activation_authorized: Literal[False]
+    result: dict
+
+
+class EcologyPreviewResponse(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    contract: Literal['ARANYA-SYNTHETIC-ECOLOGY-PREVIEW/1']
+    unit_id: str
+    fixture: Literal['soil-stock', 'flux-complete', 'flux-incomplete']
+    scope_sha256: str
+    fixture_basis: Literal['SERVER_OWNED_FICTIONAL_FIXTURE']
+    simulated: Literal[True]
+    persisted: Literal[False]
+    external_transfer_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+    report: dict
+
+
 PREPAREDNESS_CONTRACT = 'ARANYA-SYNTHETIC-PREPAREDNESS/1'
 _PREPAREDNESS_SLOT = BoundedSemaphore(1)
 
@@ -69,7 +140,7 @@ from .oem_interoperability import catalog
 def make_site_design_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/site-design',tags=['synthetic-site-design'])
 
-    @router.post('')
+    @router.post('', response_model=SiteDesignPreviewResponse)
     def preview(payload: SiteDesign,response: Response,
                 unit_id: str=Path(min_length=1,max_length=40),
                 principal: Principal=Depends(current_forest_principal)):
@@ -93,7 +164,7 @@ def make_site_design_router(engine, *, simulation: bool):
             return {**result,'unit_id':unit_id,'input_sha256':input_digest(payload,params['org'],unit_id,params['actor']),
                     'simulated':True,'persisted':False,'offline_interoperability':catalog()}
 
-    @router.post('/preparedness')
+    @router.post('/preparedness', response_model=PreparednessPreviewResponse)
     def preparedness(payload: PreparednessPreview,response: Response,
                      unit_id: str=Path(min_length=1,max_length=40),
                      principal: Principal=Depends(current_forest_principal)):
@@ -119,7 +190,7 @@ def make_site_design_router(engine, *, simulation: bool):
         finally:
             _PREPAREDNESS_SLOT.release()
 
-    @router.post('/ecology')
+    @router.post('/ecology', response_model=EcologyPreviewResponse)
     def ecology(payload: EcologyPreview,response: Response,
                 unit_id: str=Path(min_length=1,max_length=40),
                 principal: Principal=Depends(current_forest_principal)):

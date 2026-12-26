@@ -12,6 +12,9 @@ permissions:
   contents: read
 jobs:
   artifact-security:
+    # Debian package-managed images are retained as baseline diagnostics only.
+    # The strict, selected runtime gate is wolfi-api-qualification below.
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,15 +22,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Resolve immutable Python runtime base
+        run: |
+          docker pull python:3.11.18-slim-trixie
+          python_base=$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.11.18-slim-trixie)
+          printf '%s\n' "$python_base" > qualification-python-base.txt
+          printf 'PYTHON_BASE=%s\n' "$python_base" >> "$GITHUB_ENV"
       - name: Build isolated qualification images
         run: |
-          docker build -t aranya-api-qualification .
+          docker build --target legacy --build-arg PYTHON_BASE="$PYTHON_BASE" -t aranya-api-qualification .
           docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
           docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
       - name: Record exact image and package inventory
         id: inventory
         run: |
           mkdir -p qualification
+          cp qualification-python-base.txt qualification/python-base.txt
           git rev-parse HEAD > qualification/source-commit.txt
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-qualification aranya-web-qualification > qualification/images.txt
           docker run --rm --entrypoint python aranya-api-qualification -m pip list --format=freeze > qualification/python-installed.txt
@@ -244,12 +254,25 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            running=$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || printf false)
+            if [ "$running" != true ]; then
+              break
+            fi
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            # Preserve failure diagnostics without printing environment or credentials.
+            docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$cid" > qualification/api-candidate-container-state.txt
+            docker logs "$cid" > qualification/api-candidate-container.log 2>&1 || true
+            printf 'Candidate readiness failed; startup diagnostics retained in qualification artifact\\n' >&2
+            exit 1
+          fi
           docker exec "$cid" python -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/openapi.json",timeout=5)); assert s["paths"].get("/health/ready"); assert len(s["paths"])>20'
-          printf 'Non-root read-only synthetic SQLite startup and API schema passed; not integrated or release approved\n' > qualification/api-candidate-smoke.txt
+          printf 'Non-root read-only synthetic SQLite startup and API schema passed; not integrated or release approved\\n' > qualification/api-candidate-smoke.txt
           scanner=aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
           docker save aranya-api-candidate -o "$RUNNER_TEMP/aranya-api-candidate.tar"
           docker run --rm -v "$RUNNER_TEMP/aranya-api-candidate.tar:/image.tar:ro" \
@@ -384,6 +407,9 @@ jobs:
           if any('error' in report for report in summary.values()):
               raise SystemExit('Required scan evidence missing or malformed')
           PY
+      - name: Redact ephemeral credentials from qualification evidence
+        if: always() && steps.inventory.outcome == 'success'
+        run: python3 infra/qualification/sanitize_artifact_evidence.py qualification
       - name: Bind qualification evidence to image identities
         if: always() && steps.inventory.outcome == 'success'
         run: |
@@ -400,6 +426,8 @@ jobs:
           retention-days: 7
 
   package-managed-web-qualification:
+    # Non-blocking baseline diagnostic. Findings remain visible; never promote this image.
+    continue-on-error: true
     # Separate diagnostic path: do not replace the narrow OpenSSL overlay or
     # pair/promote this image until strict scan and native acceptance succeed.
     runs-on: ubuntu-24.04
@@ -458,7 +486,7 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" /usr/local/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+            if docker exec "$cid" /usr/local/bin/node -e 'fetch("http://127.0.0.1:3000/").then(async r=>{if(!r.ok||!(await r.text()).includes("One living ecosystem."))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
             sleep 1
           done
           test "$ready" = 1
@@ -491,6 +519,9 @@ jobs:
           test "$user" = 65532:65532
           test "$(docker image inspect --format '{{.Id}}' aranya-web-package-managed-diagnostic)" = "$image"
           python3 infra/qualification/scan_archive_receipt.py "$archive" "$archive_sha" "$image" "$scanner" "$(git rev-parse HEAD)" package-managed-web/scan.json package-managed-web/sbom.cdx.json package-managed-web/scan-archive-receipt.json
+      - name: Redact ephemeral credentials from package-managed web evidence
+        if: always() && hashFiles('package-managed-web/**') != ''
+        run: python3 infra/qualification/sanitize_artifact_evidence.py package-managed-web
       - name: Retain diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -501,6 +532,9 @@ jobs:
           if-no-files-found: error
 
   wolfi-web-qualification:
+    # Exploratory signed-package version matrix only; the selected Node 22 Distroless
+    # frontend is strictly scanned and paired in wolfi-api-qualification below.
+    continue-on-error: true
     # Independent minimal OS diagnostic; no Debian overlay, pairing or promotion.
     # 22.23.2-r1 rejected by strict scan (three HIGH findings).
     # Node 22 remains the reference; Node 24 is an independent major-version diagnostic.
@@ -535,9 +569,11 @@ jobs:
           set -euo pipefail
           mkdir -p wolfi-web
           git rev-parse HEAD > wolfi-web/source-commit.txt
-          base=cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
-          docker pull --platform linux/amd64 "$base"
+          # Resolve current signed upstream base once and record the immutable digest.
+          docker pull --platform linux/amd64 cgr.dev/chainguard/wolfi-base:latest
+          base=$(docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest)
           printf '%s\n' "$base" > wolfi-web/base.txt
+          printf '%s\n' "$base" | grep -E '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$' >/dev/null
           # Fail before the expensive app build if the exact signed package is absent.
           docker run --rm --platform linux/amd64 --entrypoint sh "$base" -ec 'apk update; apk policy "$1"; apk add --simulate "$1=$2" ca-certificates' sh "$NODE_PACKAGE" "$NODE_PACKAGE_VERSION" 2>&1 | tee wolfi-web/package-availability.txt
           docker build --platform linux/amd64 -f frontend/Dockerfile.lab --target build -t aranya-wolfi-web-source frontend
@@ -554,7 +590,7 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+            if docker exec "$cid" node -e 'fetch("http://127.0.0.1:3000/").then(async r=>{if(!r.ok||!(await r.text()).includes("One living ecosystem."))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
             sleep 1
           done
           test "$ready" = 1
@@ -596,7 +632,7 @@ jobs:
           set -euo pipefail
           mkdir -p wolfi-web/paired-api
           base=$(cat wolfi-web/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
           cp wolfi-web/source-commit.txt wolfi-web/paired-api/source-commit.txt
           cp wolfi-web/base.txt wolfi-web/paired-api/base.txt
@@ -913,6 +949,9 @@ jobs:
                       byte_reproducibility_claimed=False,production_authorized=False)
           (root/"checkout-provenance.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           PY
+      - name: Redact ephemeral credentials from Wolfi matrix evidence
+        if: always() && hashFiles('wolfi-web/**') != ''
+        run: python3 infra/qualification/sanitize_artifact_evidence.py wolfi-web
       - name: Verify complete Wolfi evidence without release authorization
         if: matrix.candidate == 'node24'
         shell: bash
@@ -987,7 +1026,8 @@ jobs:
           if-no-files-found: error
 
   wolfi-api-qualification:
-    # Diagnostic only. Existing artifact-security job remains unchanged and mandatory.
+    # Mandatory strict lab qualification gate for the selected Wolfi API + Distroless Node 22 pair.
+    # Exact-image HIGH/CRITICAL scan, SBOM, provenance, native and browser acceptance are blocking.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -995,17 +1035,27 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Resolve public Wolfi base and record source identity
+      - name: Install pinned Cosign verifier
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4; installs Cosign v3.1.5
+      - name: Resolve locked Wolfi base and record source identity
         run: |
+          set -euo pipefail
           mkdir -p wolfi-qualification
           git rev-parse HEAD > wolfi-qualification/source-commit.txt
-          docker pull --platform linux/amd64 cgr.dev/chainguard/wolfi-base:latest
-          docker image inspect --format '{{index .RepoDigests 0}}' cgr.dev/chainguard/wolfi-base:latest > wolfi-qualification/base.txt
-          grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$' wolfi-qualification/base.txt
+          # The API OS package lock is evidence-bound to the immutable BASE
+          # digest in Dockerfile.api-wolfi. Never silently refresh to :latest.
+          base=$(sed -n 's/^ARG BASE=//p' infra/qualification/Dockerfile.api-wolfi | head -n1)
+          printf '%s\n' "$base" | grep -Eq '^cgr.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}'
+          docker pull --platform linux/amd64 "$base"
+          printf '%s\n' "$base" > wolfi-qualification/base.txt
+          resolved=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+          test "$resolved" = "$base"
+          cosign verify --certificate-oidc-issuer=https://token.actions.githubusercontent.com --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main "$base" > wolfi-qualification/wolfi-base-signature-verification.json
+          test -s wolfi-qualification/wolfi-base-signature-verification.json
       - name: Build isolated alternative with exact existing Python wheel lock
         run: |
           base=$(cat wolfi-qualification/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic -f infra/qualification/Dockerfile.api-wolfi .
+          docker build --platform linux/amd64 --build-arg BASE="$base" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-qualification/image.txt
           docker run --rm --network none --entrypoint cat aranya-api-wolfi-diagnostic /etc/os-release > wolfi-qualification/os-release.txt
           docker run --rm --network none --entrypoint apk aranya-api-wolfi-diagnostic info -v > wolfi-qualification/os-packages.txt
@@ -1076,10 +1126,22 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}'; then ready=1; break; fi
+            running=$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || printf false)
+            if [ "$running" != true ]; then break; fi
+            if docker exec "$cid" python -c 'import json,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8000/health/ready",timeout=2))=={"status":"ready"}' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          test "$ready" = 1
+          if [ "$ready" != 1 ]; then
+            # Preserve bounded startup evidence without dumping environment or credentials.
+            docker inspect --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$cid" > wolfi-qualification/readiness-container-state.txt
+            docker logs "$cid" > wolfi-qualification/readiness-container.log 2>&1 || true
+            docker exec "$cid" python -c 'import os,sys; print("python="+sys.version); print("uid="+str(os.getuid())+" gid="+str(os.getgid()))' > wolfi-qualification/readiness-runtime.txt 2>&1 || true
+            echo 'WOLFI_SYNTHETIC_READINESS_FAILED_DIAGNOSTICS_RETAINED' > wolfi-qualification/smoke.txt
+            exit 1
+          fi
           echo 'WOLFI_SYNTHETIC_READINESS_PASSED' | tee wolfi-qualification/smoke.txt
       - name: Scan exact alternative artifact and retain complete SBOM
         if: always()
@@ -1260,44 +1322,22 @@ jobs:
           test "$(docker inspect --format '{{.Image}}' "$cid")" = "$candidate"
           printf '%s\n' "$candidate" > wolfi-qualification/native-mqtt-image.txt
           echo 'WOLFI_EXTERNAL_MQTT_HARNESS_ACCEPTANCE_PASSED (synthetic; not in-image MQTT runtime qualification)'
-      - name: Build and strictly qualify patched frontend in the Wolfi runner
+      - name: Build and strictly qualify official Node 22 frontend on signed Chainguard glibc-dynamic
         run: |
           set -euo pipefail
-          test ! -e qualification
-          mkdir -p wolfi-qualification/paired-web "$RUNNER_TEMP/aranya-trivy-cache"
+          mkdir -p wolfi-qualification/paired-web
           ln -s "$PWD/wolfi-qualification/paired-web" qualification
-          # Reuse the Debian build already made for the MQTT client fixture
-          # only as the authenticated package extraction tool, never as API.
-          docker tag aranya-wolfi-mqtt-client-fixture aranya-api-qualification
-          docker build -f frontend/Dockerfile.lab --target build -t aranya-web-build-qualification frontend
-          docker build -f frontend/Dockerfile.lab -t aranya-web-qualification frontend
-          docker run --rm --entrypoint cat aranya-web-qualification /app/package-lock.json > qualification/npm-resolved-lock.json
-          cmp frontend/package-lock.json qualification/npm-resolved-lock.json
-          docker run --rm --entrypoint npm aranya-web-build-qualification audit --audit-level=high --json > qualification/npm-audit.json
-          for image in aranya-web-build-qualification aranya-web-qualification; do
-            docker run --rm --entrypoint sh "$image" -ec 'cd /app/node_modules; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum' > "qualification/$image-node-modules.sha256"
-          done
-          cmp qualification/aranya-web-build-qualification-node-modules.sha256 qualification/aranya-web-qualification-node-modules.sha256
-          bash infra/qualification/build_reduced_web.sh
-          bash infra/qualification/web_openssl_candidate.sh
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          doc=json.loads(Path('qualification/web-openssl-audit.json').read_text())
-          results=doc.get('Results',[])
-          assert any(r.get('Class')=='os-pkgs' and r.get('Type')=='debian' for r in results), 'missing recognized Debian scan'
-          assert not any(r.get('Vulnerabilities') for r in results), 'strict frontend scan failed'
-          PY
-          docker run --rm --network none aranya-web-openssl-diagnostic -e 'process.stdout.write(require("fs").readFileSync("/app/package-lock.json"))' | cmp frontend/package-lock.json -
-          read -r web_id web_user < qualification/web-openssl-image.txt
-          test "$web_user" = 65532:65532
-          test "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)" = "$web_id"
-          # Scan and SBOM generated from one archive by web_openssl_candidate.sh.
-          python -c 'import json; s=json.load(open("qualification/web-openssl-sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s.get("components")'
-      - name: Exact scanned Wolfi and patched frontend paired Chromium acceptance
-        run: ARANYA_PAIR_WOLFI=1 bash infra/qualification/web_candidate_browser.sh
-      - name: Exact paired departmental, dossier and gateway workflow acceptance
-        run: ARANYA_PAIR_WOLFI=2 bash infra/qualification/web_candidate_browser.sh
+          bash infra/qualification/build_wolfi_node22_candidate.sh
+      - name: Exact scanned Wolfi API and official Node 22 frontend paired Chromium acceptance
+        env:
+          ARANYA_WEB_PROFILE: wolfi-node22
+          ARANYA_PAIR_WOLFI: "1"
+        run: bash infra/qualification/web_candidate_browser.sh
+      - name: Exact Wolfi API and official Node 22 frontend departmental, dossier and gateway acceptance
+        env:
+          ARANYA_WEB_PROFILE: wolfi-node22
+          ARANYA_PAIR_WOLFI: "2"
+        run: bash infra/qualification/web_candidate_browser.sh
       - name: Record checkout provenance and packaging boundaries
         env:
           ARANYA_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -1327,13 +1367,13 @@ jobs:
                       byte_reproducibility_claimed=False,production_authorized=False)
           (root/"checkout-provenance.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           PY
+      - name: Redact ephemeral credentials from selected runtime evidence
+        if: always() && hashFiles('wolfi-qualification/**') != ''
+        run: python3 infra/qualification/sanitize_artifact_evidence.py wolfi-qualification
       - name: Verify exact paired artifact evidence and generate candidate manifest
         run: |
           set -euo pipefail
-          python -m unittest discover -s infra/qualification -p test_release_candidate_evidence.py -v
-          python infra/qualification/release_candidate_evidence.py wolfi-qualification "$(git rev-parse HEAD)" \
-            "$(docker image inspect --format '{{.Id}}' aranya-api-wolfi-diagnostic)" \
-            "$(docker image inspect --format '{{.Id}}' aranya-web-openssl-diagnostic)"
+          python infra/qualification/wolfi_node22_pair_evidence.py wolfi-qualification "$(git rev-parse HEAD)"
       - name: Package qualified lab images for explicitly requested custody
         if: github.event_name == 'workflow_dispatch' && inputs.retain_qualified_images == true
         run: |

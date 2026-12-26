@@ -1,7 +1,7 @@
 """Epoch-aware shared identity boundary, explicit isolated profile only."""
 import time
 import jwt,pytest
-from fastapi import FastAPI,HTTPException,Depends
+from fastapi import FastAPI,HTTPException,Depends,Response
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine,text
 from sqlalchemy.pool import StaticPool
@@ -274,10 +274,10 @@ def test_epoch_dashboard_capability_is_actor_bound(operation,prefix):
     p=Principal(actor[0],actor[1],Role(actor[2]),3,int(time.time())+120)
     other=Principal("other",actor[1],Role(actor[2]),3,p.session_expires)
     with patch("app.db.RUNTIME",runtime):
-        result=json.loads(commercial_session(p).body)
+        result=commercial_session(Response(),p)
         assert result["access_profile"]=="EPOCH_SCOPED_WRITE"
         assert result["mutation_enabled"] is True
         assert result["mutation_scope"]=={"operation":operation,"object_id":object_id}
         assert "b"*64 not in json.dumps(result)
-        denied=json.loads(commercial_session(other).body)
+        denied=commercial_session(Response(),other)
         assert denied["access_profile"]=="EPOCH_READ_ONLY" and "mutation_scope" not in denied

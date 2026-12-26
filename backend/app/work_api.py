@@ -1,11 +1,11 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
-from typing import Any
+from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, File, UploadFile, Response, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, and_, or_, func
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from .auth import Principal
 from .commercial_receipt_read import review_receipt, response as receipt_response
 from .commercial_transition_runtime import execute_transition, execute_review
@@ -21,6 +21,177 @@ from .commercial_task_evidence import MAX_BYTES, EVIDENCE_TYPES, evidence_for_ta
 import hashlib
 
 router=APIRouter(prefix="/api/v1/work",tags=["work"])
+class TaskContractResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    journey_id: str
+    network_id: str | None
+    assigned_to: str | None
+    task_type: str
+    title: str
+    state: str
+    quantity: float | None
+    unit: str | None
+    location: str | None
+    due_at: datetime | None
+    evidence_required: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskListItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    journey_id: str
+    title: str
+    state: str
+    evidence_required: list[str]
+
+
+class TaskPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[TaskListItemResponse]
+    next_cursor: str | None
+
+
+class RecoveryEvidenceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    evidence_type: Literal["PHOTO", "DOCUMENT", "NOTE", "MEASUREMENT"]
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    storage_status: Literal["DB_STORED"]
+
+
+class RecoveryOutcomeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    state: str
+    manifest_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class RecoveryHandoverResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    from_party: str
+    to_party: str
+    quantity: float | None
+    unit: str | None
+    state: str
+    packet_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class RecoveryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    state: str
+    evidence: list[RecoveryEvidenceResponse]
+    outcome: RecoveryOutcomeResponse | None
+    handover: RecoveryHandoverResponse | None
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
+class ReviewAssignmentItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    task_id: str
+    title: str
+    state: str
+
+
+class ReviewAssignmentPageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[ReviewAssignmentItemResponse]
+    next_cursor: str | None
+
+
+class EvidenceCaptureResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    evidence_type: Literal["PHOTO", "DOCUMENT", "NOTE", "MEASUREMENT"]
+    storage_status: Literal["DB_STORED"]
+
+
+class OutcomeClaimResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    task_id: str
+    outcome_type: str
+    state: Literal["CLAIMED"]
+    evidence_id: str | None
+    manifest_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+    notes: str | None
+    created_at: datetime
+
+
+class ReviewManifestItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    type: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bytes: int
+
+
+class ReviewManifestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Literal[2]
+    task_id: str
+    organization_id: str
+    owner_id: str
+    required_types: list[str]
+    items: list[ReviewManifestItemResponse]
+
+
+class OutcomeReviewInspectionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    task_id: str
+    state: str
+    outcome_type: str
+    notes: str | None
+    evidence_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    expected_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest: ReviewManifestResponse | None
+    manifest_digest: str | None = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class DocumentaryReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["documentary_review"]
+    receipt_state: Literal["RECORDED"]
+    outcome_id: str
+    task_id: str
+    reviewer_id: str
+    reviewer_org_id: str
+    outcome_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_id: str
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    note: str
+    recorded_at: datetime
+    manifest_version: int
+    current_evidence_verified: Literal[False]
+    historical_authority_verified: Literal[False]
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
+class OutcomeReviewReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome_id: str
+    state: str
+    outcome_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    physical_outcome_verified: Literal[False]
+    payable: Literal[False]
+
+
 class TaskIn(BaseModel):
     journey_id:str
     network_id:str|None=None
@@ -42,7 +213,7 @@ class OutcomeIn(BaseModel):
 def task_view(t):
     return {"id":t.id,"journey_id":t.journey_id,"network_id":t.network_id,"assigned_to":t.assigned_to,"task_type":t.task_type,"title":t.title,"state":t.state,"quantity":t.quantity,"unit":t.unit,"location":t.location,"due_at":t.due_at,"evidence_required":t.evidence_required or [],"created_at":t.created_at,"updated_at":t.updated_at}
 
-@router.post("/tasks",status_code=201)
+@router.post("/tasks",status_code=201,response_model=TaskContractResponse)
 def create_task(p:TaskIn,principal:Principal=require_active_permission("work:create")):
     with SessionLocal() as db:
         j=scoped_journey(db,p.journey_id,principal,write=True)
@@ -54,8 +225,8 @@ def create_task(p:TaskIn,principal:Principal=require_active_permission("work:cre
         t=WorkTaskRecord(id=f"ART-{uuid4().hex[:12].upper()}",journey_id=p.journey_id,network_id=p.network_id,assigned_to=None,task_type=p.task_type,title=p.title,state="OPEN",quantity=p.quantity,unit=p.unit,location=p.location,due_at=p.due_at,evidence_required=p.evidence_required,created_at=now,updated_at=now)
         db.add(t);db.commit();db.refresh(t);return task_view(t)
 
-@router.get("/tasks")
-def list_tasks(journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
+@router.get("/tasks",response_model=TaskPageResponse)
+def list_tasks(response:Response,journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
                limit:int=Query(25,ge=1,le=50),after:str|None=Query(None,pattern=r"^ART-[A-F0-9]{12}$"),
                principal:Principal=require_active_permission("work:read")):
     if RUNTIME.managed:
@@ -70,12 +241,13 @@ def list_tasks(journey_id:str=Query(...,pattern=r"^ARJ-[A-F0-9]{12}$"),
         if after is not None:
             q=q.where(WorkTaskRecord.id>after)
         rows=db.execute(q.order_by(WorkTaskRecord.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(r) for r in rows[:limit]],
-            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(r) for r in rows[:limit]],
+            "next_cursor":rows[limit-1]["id"] if len(rows)>limit else None}
 
-@router.get("/tasks/{task_id}/recovery")
-def recover_task(task_id:str,principal:Principal=require_active_permission("work:read")):
+@router.get("/tasks/{task_id}/recovery",response_model=RecoveryResponse)
+def recover_task(task_id:str,response:Response,principal:Principal=require_active_permission("work:read")):
     if RUNTIME.managed:
         raise HTTPException(503,"Restricted recovery not qualified for managed runtime")
     with SessionLocal() as db:
@@ -117,17 +289,18 @@ def recover_task(task_id:str,principal:Principal=require_active_permission("work
                 raise HTTPException(409,"Historical handover requires reconciliation")
             proposal={"id":h.id,"task_id":task.id,"from_party":h.from_party,"to_party":h.to_party,
                 "quantity":h.quantity,"unit":h.unit,"state":h.state,"packet_digest":packet.packet_digest}
-        return JSONResponse({"task_id":task.id,"state":task.state,"evidence":items,
-            "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"task_id":task.id,"state":task.state,"evidence":items,
+            "outcome":claim,"handover":proposal,"physical_outcome_verified":False,"payable":False}
 
-@router.get("/tasks/{task_id}")
+@router.get("/tasks/{task_id}",response_model=TaskContractResponse)
 def get_task(task_id:str,principal:Principal=require_active_permission("work:read")):
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal)
         return task_view(t)
 
-@router.post("/tasks/{task_id}/state")
+@router.post("/tasks/{task_id}/state",response_model=TaskContractResponse)
 def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_permission("work:update")):
     if RUNTIME.commercial_writer_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
         # Do not hold an owner transaction across the restricted write.
@@ -148,7 +321,7 @@ def set_task_state(task_id:str,p:TaskStateIn,principal:Principal=require_active_
             raise HTTPException(409,"Work transition not qualified")
         t.state=p.state;t.updated_at=datetime.now(timezone.utc);db.commit();db.refresh(t);return task_view(t)
 
-@router.post("/tasks/{task_id}/outcomes",status_code=201)
+@router.post("/tasks/{task_id}/outcomes",status_code=201,response_model=OutcomeClaimResponse)
 def record_outcome(task_id:str,p:OutcomeIn,principal:Principal=require_active_permission("work:outcome")):
     with SessionLocal() as db:
         t=scoped_task(db,task_id,principal,write=True)
@@ -176,7 +349,7 @@ class DocumentaryReviewIn(BaseModel):
     note:str=Field(min_length=1,max_length=1000)
     expected_digest:str=Field(pattern=r"^[0-9a-f]{64}$")
 
-@router.post("/tasks/{task_id}/evidence",status_code=201)
+@router.post("/tasks/{task_id}/evidence",status_code=201,response_model=EvidenceCaptureResponse)
 async def capture_task_evidence(task_id:str,evidence_type:str,file:UploadFile=File(...),
                                 principal:Principal=require_active_permission("work:outcome")):
     if evidence_type not in EVIDENCE_TYPES:
@@ -207,7 +380,16 @@ async def capture_task_evidence(task_id:str,evidence_type:str,file:UploadFile=Fi
         return {"id":eid,"task_id":task_id,"content_hash":digest,"size_bytes":len(payload),
                 "evidence_type":evidence_type,"storage_status":"DB_STORED"}
 
-@router.get("/tasks/{task_id}/evidence/{evidence_id}")
+@router.get("/tasks/{task_id}/evidence/{evidence_id}", responses={200: {
+        "description": "Scoped binary evidence download; not a JSON response.",
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        "headers": {
+            "Content-Disposition": {"schema": {"type": "string"}},
+            "X-Content-Type-Options": {"schema": {"type": "string"}},
+            "Cache-Control": {"schema": {"type": "string"}},
+            "Content-Length": {"schema": {"type": "integer"}},
+        },
+    }})
 def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_active_permission("work:read")):
     with SessionLocal() as db:
         try:
@@ -223,8 +405,8 @@ def read_task_evidence(task_id:str,evidence_id:str,principal:Principal=require_a
             "Content-Disposition":'attachment; filename="task-evidence.bin"',
             "X-Content-Type-Options":"nosniff","Cache-Control":"no-store"})
 
-@router.get("/review-assignments")
-def list_review_assignments(limit:int=Query(25,ge=1,le=50),
+@router.get("/review-assignments",response_model=ReviewAssignmentPageResponse)
+def list_review_assignments(response:Response,limit:int=Query(25,ge=1,le=50),
         after:str|None=Query(None,pattern=r"^ARO-[A-F0-9]{12}$"),
         principal:Principal=require_active_permission("evidence:review")):
     if principal.role.value!="COMPLIANCE":
@@ -248,11 +430,12 @@ def list_review_assignments(limit:int=Query(25,ge=1,le=50),
                     r.reviewer_org_id==principal.organization_id)))
         if after is not None:q=q.where(o.id>after)
         rows=db.execute(q.order_by(o.id).limit(limit+1)).mappings().all()
-        return JSONResponse({"items":[dict(row) for row in rows[:limit]],
-            "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None},
-            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return {"items":[dict(row) for row in rows[:limit]],
+            "next_cursor":rows[limit-1]["outcome_id"] if len(rows)>limit else None}
 
-@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review")
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review",response_model=OutcomeReviewInspectionResponse)
 def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=require_active_permission("evidence:review")):
     with SessionLocal() as db:
         task,scope,_=reviewer_task(db,task_id,principal)
@@ -265,7 +448,7 @@ def inspect_outcome_review(task_id:str,outcome_id:str,principal:Principal=requir
                 "content_hash":binding.content_hash,"expected_digest":digest,
                 "manifest":manifest.manifest if manifest else None,"manifest_digest":manifest.manifest_digest if manifest else None}
 
-@router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201)
+@router.post("/tasks/{task_id}/outcomes/{outcome_id}/review",status_code=201,response_model=OutcomeReviewReceiptResponse)
 def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                    principal:Principal=require_active_permission("evidence:review")):
     if RUNTIME.commercial_review_passwords is not None or principal.identity_epoch is not None or principal.session_expires is not None:
@@ -301,8 +484,10 @@ def review_outcome(task_id:str,outcome_id:str,p:DocumentaryReviewIn,
                 "physical_outcome_verified":False,"payable":False}
 
 
-@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt")
-def get_documentary_receipt(task_id:str,outcome_id:str,
+@router.get("/tasks/{task_id}/outcomes/{outcome_id}/review/receipt",response_model=DocumentaryReceiptResponse)
+def get_documentary_receipt(task_id:str,outcome_id:str,response:Response,
                             principal:Principal=require_active_permission("evidence:review")):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     with SessionLocal() as db:
         return receipt_response(review_receipt(db,task_id,outcome_id,principal))

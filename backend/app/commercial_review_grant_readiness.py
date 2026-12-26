@@ -12,6 +12,9 @@ REASONS={
     "journey_owner_mismatch":"s.journey_id IS NOT NULL AND (j.stakeholder_id IS NULL OR j.stakeholder_id<>s.owner_id)",
     "self_review":"s.owner_id=g.reviewer_id",
     "same_organization_review":"s.organization_id=g.reviewer_org_id",
+    "owner_missing":"s.journey_id IS NOT NULL AND journey_owner.id IS NULL",
+    "owner_inactive":"s.journey_id IS NOT NULL AND journey_owner.id IS NOT NULL AND journey_owner.active IS NOT TRUE",
+    "owner_membership_mismatch":"s.journey_id IS NOT NULL AND journey_owner.id IS NOT NULL AND (journey_owner.organization_id IS NULL OR journey_owner.organization_id<>s.organization_id)",
     "owner_organization_invalid":"s.journey_id IS NOT NULL AND (so.id IS NULL OR so.org_type IS NULL OR so.org_type='FOREST_DEPARTMENT')",
     "authority_reference_missing":"g.authority_ref IS NULL OR length(trim(g.authority_ref))=0",
 }
@@ -21,6 +24,7 @@ LEFT JOIN organizations ro ON ro.id=g.reviewer_org_id
 LEFT JOIN work_tasks t ON t.id=g.task_id
 LEFT JOIN journeys j ON j.id=t.journey_id
 LEFT JOIN commercial_journey_scope s ON s.journey_id=j.id
+LEFT JOIN users journey_owner ON journey_owner.id=s.owner_id
 LEFT JOIN organizations so ON so.id=s.organization_id"""
 
 def assess_review_grants(connection):

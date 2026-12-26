@@ -23,7 +23,7 @@ def main():
             if ok:
                 expect(page.get_by_text("READ-ONLY EPOCH SESSION")).to_be_visible()
             else:
-                expect(page.get_by_role("status")).to_contain_text("Connection denied")
+                expect(page.get_by_text("Connection denied or unavailable. Use an existing authorized commercial access token.",exact=True)).to_be_visible()
                 expect(page.get_by_label("Commercial access token")).to_have_value("")
         def open_record(record):
             page.get_by_label("Existing journey identifier").fill(record["journey_id"])
