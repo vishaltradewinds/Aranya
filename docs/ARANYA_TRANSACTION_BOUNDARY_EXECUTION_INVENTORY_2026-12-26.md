@@ -131,3 +131,48 @@ All Forest route families use `Depends(current_forest_principal)`. The managed i
 - No tests, builds, typechecks, scanners, CI, migrations, DB/catalog queries, API probes, S3 calls, MQTT connections, browser automation, deployment, identity provisioning, procurement or field activation were performed.
 
 **Status:** TRANSACTION_BOUNDARY_INVENTORY_PARTIAL — COMMERCIAL_REQUEST_PATHS_NOT_BOUND — FOREST_REQUEST_PATHS_PARTIALLY_BOUND — CLI_WRITER_REQUIRES_SEPARATE_OPERATOR_AUTHORITY — WORKER/STREAM/COPY_INVENTORY_OPEN — BROKER_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
+
+
+## 9. Expanded execution-surface review — 26 Dec 2026
+
+The full recursive Git tree at reviewed commit `ff5cab8aa828b2d29286b0f5ce6e3aeffcb76d20` contained 559 entries. A source-only inspection of the named Python modules below supplements the API inventory. The existing `backend/tools/source_execution_map.py` was inspected but deliberately not executed; it describes itself as a heuristic AST inventory aid, not a sound call graph. This remains a source review, not proof that every dynamic import or deployment entrypoint was found.
+
+### Additional workers and subprocesses
+
+| Surface | Verified source facts | Boundary |
+|---|---|---|
+| `advisory_verify_worker.py` + `advisory_ledger.py` | Advisory ledger passes bounded JSON to a child process via `subprocess.run`, isolated Python mode, `env={}`, timeout and output cap. Worker declares no application/DB/network/credential imports. Parent receives a digest receipt and performs scoped SQL using the caller-supplied connection. | Worker is a pure bounded verifier, not a DB principal or autonomous worker. Parent SQL remains within caller transaction; request caller must provide ticketed UoW. Separate-process execution is not an OS sandbox. |
+| `advisory_tasks.py` | Module documentation states no autonomous worker, public API, external action, background runner or automatic retry; methods accept caller-supplied connection. | Caller-owned transaction; API invocation requires request UoW. Any future scheduler requires a distinct service principal and job-purpose ticket. |
+| `commercial_verify_worker.py` | Standalone bounded stdin/stdout documentary packet verifier; no DB, application, network or credentials in inspected module. | Pure verifier, not an identity broker, approval authority or DB worker. Parent writer must use its own authorized UoW. |
+| `lifecycle_verify_worker.py` | Standalone bounded synthetic wildfire-chain consistency verifier; no application, credential, DB or network imports. Explicitly does not prove provenance/statutory authority. | Pure verifier only; parent writer retains DB context and authority obligations. |
+| Forest identity lab probes/executors | `forest_identity_record_probe.py` opens its own engine connection and explicit transaction, stages disposable synthetic fixtures and rolls back by default; fixture retention is an explicit argument. Lab executor requires caller-owned outer disposable transaction. Restricted record lab uses fixture roles/definer routines. | **OUT_OF_SCOPE_SEPARATE_PRINCIPAL**. These are test/lab-only, must never be mounted or treated as a production broker/issuer. No probe was executed. |
+| DB/PostGIS/advisory native probes | Modules create fixture data, use direct engine connections/transactions, test role/RLS/locks/PostGIS, and may perform HTTP probes. They require disposable integrated lab conditions in source. | **OUT_OF_SCOPE_SEPARATE_PRINCIPAL**; no execution authorized or performed. Must use disposable isolated DB and qualification credentials only. |
+| Schema inventory | Read-only utility opens `engine.connect()` and inspects catalogs for policies, triggers, functions, extensions, grants, role attributes and default privileges. | **OUT_OF_SCOPE_SEPARATE_PRINCIPAL**; catalog inspection has not been run. A report is not tenant request context. |
+
+### Edge, local cache and device transport
+
+| Surface | Verified source facts | Boundary |
+|---|---|---|
+| `edge_outbox.py` | Local SQLite cache uses explicit `BEGIN IMMEDIATE`, commit/rollback, stores pending signed synthetic payloads and diagnostic delivery receipts; command-line entrypoint is present. | Separate local device/cache trust boundary, not PostgreSQL canonical state. Protect local file access and device keys; queue integrity/signature does not authorize server tenant access. |
+| `virtual_edge.py` | Produces bounded synthetic signed frames and sends through an injected transport; localhost transport uses bearer token and HTTP request. | Device signature and API bearer are distinct identities. Canonical server intake must independently bind device key, org/unit/set, sequence/replay and actor/action inside ticketed DB transaction. |
+| `mqtt_runtime.py` / `mqtt_link.py` | Optional Paho MQTT TLS transport; configured credentials, topic subscriptions/publications and a bridge loop; source describes private TLS lab and virtual adapter. | **OUT_OF_SCOPE_SEPARATE_PRINCIPAL**; broker account/topic ACL/TLS identity is independent from DB tenant ticket. No MQTT connection occurred. No physical activation. |
+| `diagnostic_delivery.py` | Diagnostic-only packet/receipt validation; source says receipt matching alone is not transport authentication. | Transport authenticity and DB tenant context are separate. |
+| `ai_gateway.py` | Local-first model-agnostic HTTP client (default local Ollama endpoint) with bounded timeout. | Separate model service identity and data-purpose policy; DB ticket does not authorize provider egress. |
+
+### Additional design-relevant helper findings
+
+- `commercial_task_evidence.py` receives the caller's ORM session, and its reviewer path calls `assert_current_commercial_identity(db.connection(), ...)` before grant queries on that same session. This is a valuable in-session current-identity lock, but it does not install a database-verified tenant ticket and depends on caller's session being the request UoW.
+- `commercial_handover_packet.py`, `commercial_receipt_read.py` and related manifest/evidence helpers accept an existing ORM session. They should remain connection-neutral and inherit the request UoW; do not add hidden engine/session creation.
+- `commercial_transition_runtime.py` remains an exception: its synthetic writer adapter constructs a separate `NullPool` engine, validates fixed lab role identity and executes a restricted SQL routine inside `engine.begin()`. It is not the API request UoW and must not become a production actor/password broker.
+- `backend/alembic/env.py` uses a configured `DATABASE_URL` and explicit Alembic connection/transaction. It is a migration principal, not a tenant context; actual credential separation is unverified.
+- `main.py` imports economy routers and registers them only when `RUNTIME.economy_enabled`; Forest routers only when `RUNTIME.forest_enabled`; simulation Forest route families are additionally gated to development/test plus simulation. These are source conditions only; deployed values and actual route exposure remain unknown.
+- `main.py` also has ordinary lot/evidence/audit routes using route-local `SessionLocal()`; these must be migrated alongside the separate economy router modules, not overlooked.
+- No evidence of FastAPI `BackgroundTasks`, streaming responses, WebSocket routes or a scheduler was found in the specifically inspected modules. Repository-wide absence is **not established**. The tree includes several `*_verify_worker.py` files, but the three inspected verifier modules are pure subprocess programs, not autonomous DB workers.
+
+## 10. Expanded inventory status
+
+The source map now explicitly includes the three pure verifier subprocesses, advisory caller-owned transaction functions, local SQLite outbox, virtual signed sender, optional MQTT lab bridge, DB/PostGIS/schema qualification probes, Alembic migration connection, helper functions receiving caller sessions and conditional route registration.
+
+Still open: complete dynamic import/call-site proof; all direct engine/session/driver usage across every Python module; all script invocation and deployment manifests; all worker/container/scheduler process definitions; frontend-triggered export/download behavior; WebSocket/stream/COPY/bulk/read-replica inventory; S3 bucket/IAM policy; actual role and catalog state.
+
+Status remains SOURCE_INVENTORY_PARTIAL — REQUEST_UOW_DESIGN_PROPOSED — BROKER_AND_KEY_CUSTODY_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD.
