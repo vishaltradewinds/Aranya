@@ -347,3 +347,18 @@ Status: TRUSTED_CONTEXT_TARGET_PROPOSED — BROKER_AND_KEY_CUSTODY_UNAPPROVED �
 - Documentation only. No tests, builds, typechecks, scanners, CI, migrations, database/catalog queries, API probes, S3 calls, MQTT connections, browser automation, deployment, identity provisioning, procurement or field activation were performed.
 
 Status: TRANSACTION_BOUNDARY_INVENTORY_PARTIAL — COMMERCIAL_REQUEST_PATHS_NOT_BOUND — FOREST_REQUEST_PATHS_PARTIALLY_BOUND — CLI_WRITER_REQUIRES_SEPARATE_OPERATOR_AUTHORITY — WORKER/STREAM/COPY_INVENTORY_OPEN — BROKER_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
+
+
+## 26 Dec 2026 — Expanded execution surfaces and request-scoped UoW design
+
+- Added `docs/ARANYA_REQUEST_SCOPED_UNIT_OF_WORK_DESIGN_2026-12-26.md`. It proposes one request-scoped SQLAlchemy session, one connection and one explicit transaction for every protected HTTP request; a broker-issued database-audience ticket must be installed on that exact connection before any protected SQL. All route dependencies and helpers share the same UoW. No raw Engine is exposed to request handlers.
+- The proposal separates candidate bearer authentication, trusted broker identity/epoch resolution, database ticket verification, tenant RLS and resource/action/unit/reviewer/statutory grants. Tenant context is not permission; caller-settable GUCs and JWT tenant claims are not trusted database context.
+- Commercial routes/helpers, Forest router factories, local edge, device signatures, MQTT, S3, AI egress, migrations, schema probes, CLI and worker classes each receive an explicit target execution-principal contract. Streaming/export should use bounded ticketed reads and immutable materialized artifacts rather than holding DB transactions open.
+- Expanded the source inventory with `advisory_verify_worker.py`, `commercial_verify_worker.py`, `lifecycle_verify_worker.py`, advisory caller-owned transaction modules, `edge_outbox.py` SQLite cache, virtual signed sender, MQTT TLS lab bridge, diagnostic delivery, DB/PostGIS/schema probes, Alembic connection and session-accepting commercial helpers.
+- Confirmed the three named verifier worker programs are bounded pure subprocess verifiers with no DB/network/application credentials in inspected source; advisory parent performs SQL using its caller-supplied connection. They are not autonomous DB workers or authority brokers. The local SQLite outbox has explicit local transactions but is not canonical server state. MQTT is a separate private-lab transport principal.
+- Source route registration is conditional on runtime economy/Forest flags; simulation route families are further gated to development/test and simulation. Actual deployed flags and routes remain unknown.
+- The source inventory utility `backend/tools/source_execution_map.py` was inspected but not executed. No complete dynamic call graph or repository-wide proof of absence of schedulers, streaming, COPY, WebSockets, bulk or read replicas is claimed.
+- No implementation was performed. No code, migrations, workflows, runtime config, tests, builds, typechecks, scanners, DB/catalog queries, API probes, S3/MQTT connections, deployment, identity provisioning, procurement or field activation occurred.
+- Next gate: independent approval of broker/key custody, ticket schema and principal model; complete remaining execution-surface inventory; then explicit authorization for implementation and separately for disposable PostgreSQL 16 validation.
+
+Status: REQUEST_UOW_DESIGN_PROPOSED — SOURCE_INVENTORY_PARTIAL — NO_APPLICATION_IMPLEMENTATION — BROKER_AND_KEY_CUSTODY_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
