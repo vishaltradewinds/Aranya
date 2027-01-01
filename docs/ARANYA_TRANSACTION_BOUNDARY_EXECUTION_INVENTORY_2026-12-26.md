@@ -176,3 +176,26 @@ The source map now explicitly includes the three pure verifier subprocesses, adv
 Still open: complete dynamic import/call-site proof; all direct engine/session/driver usage across every Python module; all script invocation and deployment manifests; all worker/container/scheduler process definitions; frontend-triggered export/download behavior; WebSocket/stream/COPY/bulk/read-replica inventory; S3 bucket/IAM policy; actual role and catalog state.
 
 Status remains SOURCE_INVENTORY_PARTIAL — REQUEST_UOW_DESIGN_PROPOSED — BROKER_AND_KEY_CUSTODY_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD.
+
+
+## 11. Process, CLI, transport and export execution surfaces — 1 Jan 2027
+
+Added `docs/ARANYA_PROCESS_AND_EXPORT_EXECUTION_INVENTORY_2027-01-01.md` with source paths, observed process contracts, classifications and closure evidence.
+
+Key source findings:
+- Root `Dockerfile` starts `uvicorn app.main:app`; `docker-compose.yml` is explicitly local single-service development convenience, not a production topology.
+- `compose.lab.yml` is explicit test/combined-lab/simulation topology with PostGIS, migrate, API, web and optional MQTT. Its API and migration services share the lab `DATABASE_URL` environment anchor; this does not establish production credential separation.
+- Tracked workflows found: CI (push-main/pull-request), isolated runtime lab (pull-request/manual), artifact-security qualification (pull-request/manual), and refreshed Distroless frontend qualification (pull-request/manual). No production deploy workflow was identified among these tracked workflows. External deployment settings remain unknown.
+- `main.py` ordinary commercial/lot/evidence/audit handlers use route-local `SessionLocal()`; one lot path checks current commercial identity on the same ORM connection but does not install a DB ticket. This remains a request-writer bypass.
+- `forest_context.py` uses an independent `engine.connect()` for context reads. `deployment_dossier.py` opens per-handler `engine.begin()` blocks, including a JSON engineering-export response. These remain read/write connection bypasses, not shared UoW.
+- `evidence_objects_api.py` owns a local ORM session, persists pending metadata, performs an S3 write and finalizes metadata in separate commits. S3 and DB are not one atomic transaction; object-store principal/prefix policy and each DB phase need separate controls.
+- `reconcile_evidence_objects.py` is explicitly operator-invoked, read-only by default and write-capable only with `--apply`; source says it is not scheduled/background. It needs a separately governed operator principal and dual-control contract.
+- Three inspected `*_verify_worker.py` modules are bounded pure subprocess validators; advisory parent SQL uses caller-supplied connection. `advisory_tasks.py` explicitly has no autonomous runner, background runner or automatic retry.
+- `edge_outbox.py` is a local SQLite cache; `virtual_edge.py` is a synthetic signed sender; `mqtt_runtime.py` is an optional private-lab Paho TLS bridge; each has a separate trust boundary and is not a canonical DB worker.
+- `commercial_transition_runtime.py` uses a separate `NullPool` engine for a fixed synthetic writer mapping; this is not a general request UoW or approved production broker.
+- `frontend/app/forest/lifecycle-export.ts` creates a CSV string client-side and labels dates as planning targets, not verified schedules. Inspected dossier engineering export is JSON. Streaming/file response/WebSocket/COPY/bulk absence is not established repository-wide.
+- No conventional Procfile/Kubernetes/systemd/Render Blueprint process manifest appeared in the tracked tree inventory; external provider configuration and organization-level automation remain unknown.
+
+The process/export inventory is still partial. No full dynamic call graph, repository-wide direct-driver proof, complete stream/COPY/bulk/read-replica scan, external scheduler inventory, S3 IAM proof or live role/catalog evidence is claimed. No code implementation or runtime validation was performed.
+
+Status remains PROCESS_AND_EXPORT_INVENTORY_PARTIAL — REQUEST_UOW_DESIGN_PROPOSED — API_WRITER_AND_READ_BYPASSES_REMAIN — EXTERNAL_PROCESS_CONFIG_UNKNOWN — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD.
