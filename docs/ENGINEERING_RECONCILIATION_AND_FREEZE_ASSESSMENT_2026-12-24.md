@@ -377,3 +377,18 @@ Status: REQUEST_UOW_DESIGN_PROPOSED — SOURCE_INVENTORY_PARTIAL — NO_APPLICAT
 - No application implementation, tests, builds, typechecks, scanners, CI, migrations, database/catalog queries, API/browser probes, S3/MQTT operations, deployment, identity provisioning, procurement or field activation were performed.
 
 Status: PROCESS_AND_EXPORT_INVENTORY_PARTIAL — REQUEST_UOW_DESIGN_PROPOSED — API_WRITER_AND_READ_BYPASSES_REMAIN — BROKER_AND_KEY_CUSTODY_UNAPPROVED — EXTERNAL_PROCESS_CONFIG_UNKNOWN — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
+
+
+## 1 Jan 2027 — Repository audit against ARANYA's ultimate mission
+
+- Added `docs/ARANYA_MISSION_ALIGNMENT_REPOSITORY_AUDIT_2027-01-01.md` as a source-level traceability audit against the canonical product mission and the Forest Department digital-nervous-system vision.
+- The audit clarifies the canonical product mission: intelligent forest, biodiversity and nature-based economy infrastructure (“Preserve. Protect. Regenerate. Empower.”), delivered as one product with two independently governed domains. The Forest Department domain is the digital nervous system and departmental flagship; the nature-based economy is the complementary network-to-network domain. The two-domain boundary is not permission to share identities, data or statutory authority.
+- Mission definition and architecture are strong. The repo contains a substantial synthetic wildfire lifecycle, virtual ASU/equipment, spatial assessment, dossier, evidence, role/grant and economy workflow foundation. These are not equivalent to a live institutional system.
+- Advanced Forest routers are registered only in development/test simulation. Spatial workspace is a local synthetic grid, not geographic truth. Signed telemetry, device health, equipment and recovery views are synthetic; no physical activation or real operational dispatch is established.
+- The statutory policy module explicitly states it is synthetic-only and not an authorization service. F01–F14 applicability remains subject to competent site/activity-specific review.
+- Transaction-boundary blockers remain systemic: route-local ORM sessions and independent Engine transactions, no implemented request-scoped UoW/trusted DB ticket, and prior reviewed migration chain without migration-defined RLS or complete least-privilege role contract. Evidence-object database/S3 phases are separate transactions and need independent custody controls.
+- Authenticated offline synchronization, real authoritative GIS/source integration, department identity/delegation lifecycle, full bilingual/accessibility acceptance, production deployment/security/DR and independently measured ecological outcomes remain unproven or deferred.
+- Recommendation: do not expand horizontally across the prospective departmental portfolio yet. Close P0 institutional identity/authority/data/security/domain-isolation foundations, complete one end-to-end synthetic wildfire flagship with independently verifiable evidence, then qualify institutional integrations and outcomes before expanding biodiversity/other departmental applications. Harden the economy domain separately before real onboarding or transactions.
+- Source-only review; no tests, builds, CI, migrations, database/catalog queries, API/browser probes, live integrations, deployment, identity provisioning, procurement or field activation were performed.
+
+Status: MISSION_ALIGNMENT_AUDIT_COMPLETE_SOURCE_LEVEL — MISSION_ALIGNED_ARCHITECTURE — SYNTHETIC_CAPABILITIES_PARTIAL — TRUSTED_AUTHORITY_AND_DATA_FOUNDATION_INCOMPLETE — PRODUCTION_NOT_QUALIFIED — FIELD_AND_OUTCOME_EVIDENCE_ABSENT — PRODUCTION_HOLD
