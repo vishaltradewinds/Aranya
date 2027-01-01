@@ -362,3 +362,18 @@ Status: TRANSACTION_BOUNDARY_INVENTORY_PARTIAL — COMMERCIAL_REQUEST_PATHS_NOT_
 - Next gate: independent approval of broker/key custody, ticket schema and principal model; complete remaining execution-surface inventory; then explicit authorization for implementation and separately for disposable PostgreSQL 16 validation.
 
 Status: REQUEST_UOW_DESIGN_PROPOSED — SOURCE_INVENTORY_PARTIAL — NO_APPLICATION_IMPLEMENTATION — BROKER_AND_KEY_CUSTODY_UNAPPROVED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
+
+
+## 1 Jan 2027 — Process, CLI, transport and export inventory
+
+- Added `docs/ARANYA_PROCESS_AND_EXPORT_EXECUTION_INVENTORY_2027-01-01.md` and extended `docs/ARANYA_TRANSACTION_BOUNDARY_EXECUTION_INVENTORY_2026-12-26.md` with process, CLI, export and transport source findings.
+- Refreshed PR #3 and confirmed it remained open, draft and unmerged at the reviewed branch head before this documentation batch. The recursive tracked tree contained 560 entries; review remained source-only and evidence-bounded.
+- Root Dockerfile exposes the API through Uvicorn. Local Compose is explicitly development-only; lab Compose is explicitly test/combined-lab/simulation-only and shares the lab DATABASE_URL environment anchor between API and migration services. This is not proof of production topology or credentials.
+- Tracked workflows comprise CI, isolated runtime lab, artifact-security qualification and refreshed frontend qualification. No production deployment workflow was identified among these tracked files. External provider/service configuration remains unknown.
+- Request paths still include route-local SessionLocal writers in main.py, separate Engine-owned Forest context reads and dossier transaction blocks, plus evidence-object metadata/S3 multi-phase writes. These remain request UoW bypasses; the same-session commercial identity lock does not install a trusted DB ticket.
+- The operator evidence reconciliation CLI is read-only by default and has explicit --apply write mode; it is not a scheduled worker in source. Pure verifier subprocesses, advisory caller-owned transactions, SQLite edge outbox, virtual sender, MQTT bridge, synthetic commercial NullPool adapter, S3 workload and AI gateway remain separate execution/principal classes.
+- Dossier engineering export is a typed JSON response; the inspected frontend lifecycle export creates CSV client-side and explicitly marks dates as planning targets, not verified service schedules. Repository-wide streaming/FileResponse/WebSocket/COPY/bulk absence is not established.
+- No conventional Procfile/Kubernetes/systemd/Render Blueprint process manifest appeared in the tracked tree; external deployment settings, organization-level schedulers and actual live service configuration are unknown.
+- No application implementation, tests, builds, typechecks, scanners, CI, migrations, database/catalog queries, API/browser probes, S3/MQTT operations, deployment, identity provisioning, procurement or field activation were performed.
+
+Status: PROCESS_AND_EXPORT_INVENTORY_PARTIAL — REQUEST_UOW_DESIGN_PROPOSED — API_WRITER_AND_READ_BYPASSES_REMAIN — BROKER_AND_KEY_CUSTODY_UNAPPROVED — EXTERNAL_PROCESS_CONFIG_UNKNOWN — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD
