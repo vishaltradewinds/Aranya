@@ -16,7 +16,7 @@ The current evidence describes several independent qualification concerns, not o
 
 1. **Selected Wolfi API package-inventory mismatch** — the exact installed package inventory did not match the committed lock in the reported failing qualification. The owning contracts are the immutable base selection and package lock in `Dockerfile`, `infra/qualification/Dockerfile.api-wolfi`, `infra/qualification/wolfi-api-os-packages.lock`, and the selected-runtime job in `.github/workflows/artifact-security.yml`.
 2. **Wolfi frontend Node package availability drift** — the diagnostic matrix requested exact Node package versions that the current signed package index did not offer. The exact pin is in `frontend/Dockerfile.lab`; matrix values and resolution/build contract are in `.github/workflows/artifact-security.yml`. A different, signed official Node 22.23.5 build path already exists in `infra/qualification/build_wolfi_node22_candidate.sh` and `frontend/Dockerfile.wolfi-node22`. It must not be assumed interchangeable without checking the selected paired job.
-3. **Frontend lock-resolution digest mismatch** — the artifact-security workflow computes a digest from the resolved lock and compares it with a literal expected digest. The committed `frontend/package-lock.json` is separately compared byte-for-byte with the lock copied into the built image. These are two different integrity checks and must be reconciled independently.
+3. **Frontend lock-resolution digest integrity control** — the artifact-security workflow computes a digest from the resolved lock and compares it with a literal expected digest. In workflow run `53130620182`, both `Reject unqualified dependency drift` and `Verify committed dependency locks against built artifacts` passed. Therefore the npm resolution digest is **not a confirmed blocker in this run**. Keep the check as a guardrail; do not change the expected digest without evidence of a future intentional lock update.
 4. **API candidate startup/readiness failure** — the workflow retains container state and startup logs when readiness fails. The failure report does not, by itself, establish the underlying application exception. The retained diagnostics must be read and classified before proposing a code fix.
 5. **Independent governance gate** — dual-control administrator readiness and durable revocation remain separate from container qualification. CI cannot create legitimate independent authority.
 
@@ -86,6 +86,34 @@ No validation is authorized by this plan. After engineering freeze, request expl
 - Do not conflate selected Wolfi/Distroless candidate evidence with Debian legacy diagnostic evidence.
 - Do not equate successful CI, health endpoints, synthetic workflows, or the spatial PostGIS lab with departmental adoption, statutory authority, field operation, conservation outcomes or TRL 9.
 - Do not treat the current documentation-only PR head as having been tested merely because an earlier source commit had successful jobs.
+
+
+## Run-specific evidence review — 1 January 2027
+
+The following observations come from read-only retrieval of GitHub job status and logs for runs `53130620188`, `53130620182`, `53130620282`, and `53130620228`. The runs are historical evidence tied to their recorded source commit; they are not checks of the later documentation-only head `0434207438e59c252ddf8a4b96ac75e633877026`.
+
+### Confirmed outcomes
+
+- **ARANYA CI `53130620188`: passed.** Frontend `npm ci`, build-profile tests, adversarial encrypted-draft contract, production build and backend `pytest -q) completed successfully. The OpenAPI builder contract, workflow YAML, runtime evidence, fixture, archive custody and staging release contracts also passed.
+- **Wolfi frontend Node 22 matrix:** failed at exact package resolution. The signed Wolfi index offered `22.23.2-r1`; the workflow required `nodejs-22=22.23.5-r0`. The strict scan and all paired acceptance steps were skipped.
+- **Wolfi frontend Node 24 matrix:** failed at exact package resolution. The signed index offered `24.22.3-r2`; the workflow required `nodejs-24=24.24.0-r0`. The strict scan and all paired acceptance steps were skipped. This confirms package-index drift; it does not justify downgrading the runtime.
+- **Mandatory Wolfi API job:** failed in the build step at `diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual`, after the pinned Python and CA packages were installed. The same exact inventory-lock comparison failed in the native-lab stack build. Downstream readiness, migration, spatial, TLS/MQTT, browser and other acceptance steps were skipped. The log establishes an inventory mismatch; it does not expose the differing package rows in the retained console output. Retrieve the uploaded `aranya-wolfi-runtime-diagnostic` artifact and inspect its recorded package inventory before changing the lock.
+- **Native-lab run `53130620282`: failed at `Validate and build isolated stack`.** The log shows the same Wolfi package inventory comparison failure; dependent acceptance steps were skipped. Failure cleanup completed.
+- **Debian legacy artifact-security scan:** failed at the strict HIGH/CRITICAL scan. The reduced Debian API derivative still showed 55 HIGH findings across 18 CVE IDs in the filesystem diagnostic, with 54 findings having no reported fixed version. The package-managed frontend diagnostic scan reported 56 HIGH findings across 19 CVE IDs. These are legacy diagnostic findings and must remain visible; they do not identify the selected Wolfi image's vulnerability status.
+- **Reduced frontend diagnostic:** strict scan reported one HIGH finding, `CVE-2026-146838`, against `libc6 2.41-12+deb13u6`. The authenticated OpenSSL overlay diagnostic also retained that HIGH glibc finding and failed its strict scan. Updating OpenSSL alone does not close the base-image issue.
+- **Reduced backend runtime candidate:** its synthetic SQLite readiness step failed and retained container state/logs. The console output confirms that the failure artifact was written but does not expose the root exception. Do not infer the cause from the later scan summaries; inspect the retained `qualification/api-candidate-container-state.txt` and `qualification/api-candidate-container.log`.
+- **Refreshed Distroless frontend workflow `53130620228`:** exact frontend build and lock comparison passed, but the refreshed upstream base-only strict scan failed. The exact frontend rebuild and candidate scan were skipped. This is a base-image scan failure, not an application build failure.
+- **npm lock integrity:** both dependency drift and committed-lock verification steps passed in run `53130620182`. The run therefore supplies no evidence for changing `frontend/package-lock.json` or the expected canonical digest.
+
+### Refined blocker priority
+
+1. **P0 — selected Wolfi API package-lock drift.** The mandatory runtime and native-lab both stop before application qualification. Obtain the exact inventory artifact and produce a reviewed package-level diff against the lock. Do not replace the lock with a guessed or current unreviewed package list.
+2. **P1 — selected frontend provenance/candidate path.** The Node 22/24 package matrix is a diagnostic path and fails because exact package versions are absent. Keep it diagnostic. Separately confirm the mandatory official Node 22.23.5 signed-binary candidate route remains intact and is what the selected pair job invokes. The refreshed Distroless base path currently fails its own strict base scan; do not treat it as a replacement candidate.
+3. **P1 — reduced Debian candidate readiness root cause.** Retrieve and classify its retained state/log artifact. It is a diagnostic candidate, not the selected Wolfi runtime; do not alter application startup behavior to satisfy this isolated SQLite smoke without understanding the actual exception.
+4. **P2 — Debian legacy image debt.** Keep findings visible and non-blocking only while these images are demonstrably not selected for deployment. Record an explicit retirement or remediation decision.
+5. **Not a current blocker — npm lock digest.** Keep its integrity checks unchanged; no lock update is indicated by the reviewed run.
+6. **Independent governance blocker — dual-control readiness and durable revocation.** This remains outside CI and must be evidenced independently.
+
 
 ## Current decision
 
