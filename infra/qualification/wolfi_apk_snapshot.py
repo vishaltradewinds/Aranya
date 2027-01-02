@@ -42,6 +42,7 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     if not isinstance(repository,dict): fail("Invalid repository metadata")
     if repository.get("capture_is_authoritative") is not False: fail("Unsafe repository metadata authority flag")
     if repository.get("architecture") != architecture or repository.get("base_image_digest") != base_digest: fail("Repository metadata target mismatch")
+    if repository.get("tool_image_digest") != base_digest: fail("APK tool image digest mismatch")
     if repository.get("index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Repository metadata index digest mismatch")
     if repository.get("package_count") != len(records): fail("Repository metadata package count mismatch")
     if repository.get("apk_version") != receipt.get("apk_version"): fail("APK tooling version mismatch between receipts")
