@@ -8,7 +8,7 @@
   "apk_version": null,
   "repositories": [],
   "repository_config_sha256": null,
-  "index_archive_sha256": null,
+  "index_files_sha256": {},
   "repository_keys_sha256": {},
   "approval": {
     "authority": null,
