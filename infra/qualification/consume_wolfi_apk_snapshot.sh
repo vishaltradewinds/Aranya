@@ -21,7 +21,7 @@ oras pull "$SNAPSHOT_REF" --output "$SNAPSHOT_OUTPUT_DIR/.download"
 mapfile -t archives < <(find "$SNAPSHOT_OUTPUT_DIR/.download" -maxdepth 1 -type f -name '*.tar.gz' -print)
 test "${#archives[@]}" -eq 1
 python3 - "${archives[0]}" "$SNAPSHOT_OUTPUT_DIR" <<'PY'
-import pathlib,sys,tarfile
+import pathlib,sys,tarfile,shutil
 archive=pathlib.Path(sys.argv[1])
 target=pathlib.Path(sys.argv[2]).resolve()
 with tarfile.open(archive,"r:gz") as tf:
@@ -38,7 +38,7 @@ with tarfile.open(archive,"r:gz") as tf:
         destination=(target / pathlib.Path(*p.parts)).resolve()
         if target not in destination.parents and destination != target:
             raise SystemExit("archive path escapes destination")
-    tf.extractall(target, members=members, filter="data")
+    for m in members:\n        destination=target / pathlib.Path(*pathlib.PurePosixPath(m.name).parts)\n        if m.isdir():\n            destination.mkdir(parents=True,exist_ok=True)\n        else:\n            destination.parent.mkdir(parents=True,exist_ok=True)\n            source=tf.extractfile(m)\n            if source is None: raise SystemExit("unreadable archive member")\n            with source, destination.open("xb") as output: shutil.copyfileobj(source,output)
 PY
 rm -rf "$SNAPSHOT_OUTPUT_DIR/.download"
 python3 infra/qualification/wolfi_apk_snapshot.py verify \
