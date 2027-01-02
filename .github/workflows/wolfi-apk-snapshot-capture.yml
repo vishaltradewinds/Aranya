@@ -47,11 +47,12 @@ jobs:
           docker run --rm --platform "linux/$TARGET_ARCH" \
             -v "$GITHUB_WORKSPACE:/workspace:ro" \
             -v "$RUNNER_TEMP/wolfi-snapshot:/snapshot" \
-            -w /workspace --entrypoint python3 "$WOLFI_BASE" \
-            infra/qualification/capture_wolfi_apk_snapshot.py \
-              --lock infra/qualification/wolfi-api-os-packages.lock \
-              --base-digest "$WOLFI_BASE" --architecture "$TARGET_ARCH" \
-              --repository-id wolfi-production --output /snapshot
+            -w /workspace --entrypoint /bin/sh "$WOLFI_BASE" -ec \
+            'apk add --no-cache python-3.11=3.11.18-r2 && \
+             python3.11 infra/qualification/capture_wolfi_apk_snapshot.py \
+               --lock infra/qualification/wolfi-api-os-packages.lock \
+               --base-digest "$WOLFI_BASE" --architecture "$TARGET_ARCH" \
+               --repository-id wolfi-production --output /snapshot'
       - name: Upload temporary review artifact (not authoritative retention)
         uses: actions/upload-artifact@v4
         with:
