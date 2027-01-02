@@ -24,19 +24,22 @@ RUN set -eux; \
     python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
     rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual
 FROM os AS build
-RUN apk add --no-network --no-cache /opt/aranya-wolfi-snapshot/packages/py3.11-pip-*.apk
 WORKDIR /app
 COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
 COPY backend/app ./app
 COPY backend/alembic ./alembic
-RUN python3.11 -m venv --without-pip /opt/aranya \
-  && python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels \
-  && python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt \
-  && /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps . \
-  && /opt/aranya/bin/python -m pip check \
-  && /opt/aranya/bin/python -m pip uninstall -y setuptools wheel \
-  && /opt/aranya/bin/python -m pip uninstall -y pip \
-  && python3.11 -c 'import sys,ssl,sqlite3; print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' > /app/builder-runtime.txt
+RUN set -eux; \
+    pip_wheel="$(find /usr/share/python-wheels -maxdepth 1 -type f -name 'pip-*.whl' -print -quit)"; \
+    test -n "$pip_wheel"; \
+    PYTHONPATH="$pip_wheel" python3.11 -m pip --version; \
+    python3.11 -m venv --without-pip /opt/aranya; \
+    PYTHONPATH="$pip_wheel" python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels; \
+    PYTHONPATH="$pip_wheel" python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt; \
+    /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps .; \
+    /opt/aranya/bin/python -m pip check; \
+    /opt/aranya/bin/python -m pip uninstall -y setuptools wheel; \
+    /opt/aranya/bin/python -m pip uninstall -y pip; \
+    python3.11 -c 'import sys,ssl,sqlite3; print(sys.version); print(ssl.OPENSSL_VERSION); print(sqlite3.sqlite_version)' > /app/builder-runtime.txt
 FROM os
 WORKDIR /app
 COPY --from=build /opt/aranya /opt/aranya
