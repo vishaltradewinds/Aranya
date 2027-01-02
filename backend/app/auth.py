@@ -131,9 +131,16 @@ def current_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))-
 def current_forest_principal(credentials:HTTPAuthorizationCredentials=Depends(bearer))->Principal:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="Authentication required")
-    managed = os.environ.get("ARANYA_ENV") in {"staging","production"}
+    runtime = os.environ.get("ARANYA_ENV")
+    simulation = os.environ.get("ARANYA_SIMULATION")
+    managed = runtime in {"staging","production"}
     issuer = os.environ.get("ARANYA_FOREST_IDENTITY_ISSUER")
     raw_keys = os.environ.get("ARANYA_FOREST_IDENTITY_VERIFY_KEYS")
+    # The legacy HS256 token path is a synthetic test fixture only. Every
+    # non-test Forest runtime must use the managed, database-resolved identity
+    # path; missing or partial managed configuration is an availability error,
+    # never a reason to downgrade authentication.
+    legacy_test_profile = runtime == "test" and simulation == "true"
     if managed or issuer is not None or raw_keys is not None:
         if not issuer or not raw_keys:
             raise HTTPException(status_code=503,detail="Managed forest identity verification unavailable")
@@ -166,6 +173,9 @@ def current_forest_principal(credentials:HTTPAuthorizationCredentials=Depends(be
             # exposing infrastructure details or falling back to legacy HS256.
             raise HTTPException(status_code=503,
                                 detail="Managed forest identity verification unavailable") from None
+    if not legacy_test_profile:
+        raise HTTPException(status_code=503,
+                            detail="Managed forest identity verification is required")
     principal = _decode_principal(credentials)
     if principal.role not in FOREST_ROLES:
         raise HTTPException(status_code=403, detail="Application domain access denied")
