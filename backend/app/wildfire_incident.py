@@ -6,15 +6,8 @@ from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
+from .forest_authorization import lock_forest_action_context
 
-_AUTHORITY="""SELECT 1 FROM forest_incident_grants a
-JOIN forest_context_grants g ON (g.organization_id,g.unit_id,g.user_id)=(a.organization_id,a.unit_id,a.user_id)
-JOIN forest_units f ON (f.organization_id,f.id)=(a.organization_id,a.unit_id)
-JOIN organizations o ON o.id=a.organization_id
-JOIN users u ON (u.organization_id,u.id)=(a.organization_id,a.user_id)
-WHERE a.organization_id=:org AND a.unit_id=:unit AND a.user_id=:actor
-AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'
-AND a.active=true AND g.active=true AND f.active=true AND u.active=true"""
 _SOURCE="""SELECT o.submitted_by,o.payload_sha256,d.reviewed_by,d.source_digest,d.decision
 FROM wildfire_observations o JOIN wildfire_review_decisions d ON d.observation_id=o.id
 WHERE o.id=:id AND o.organization_id=:org AND o.unit_id=:unit AND o.simulated=true
@@ -49,15 +42,12 @@ def make_incident_router(engine,*,simulation:bool):
             raise HTTPException(403,'Synthetic incident authority required')
         return dict(org=principal.organization_id,unit=unit,actor=principal.user_id,role=principal.role.value)
 
-    def authorize(c,p):
+    def authorize(c,p,principal):
         if c.dialect.name=='sqlite':
             c.exec_driver_sql('BEGIN IMMEDIATE')
-            lock=''
-        elif c.dialect.name=='postgresql':
-            lock=' FOR SHARE OF a,g,f,o,u'
-        else:
+        elif c.dialect.name!='postgresql':
             raise HTTPException(503,'Unsupported database')
-        if not c.execute(text(_AUTHORITY+lock),p).first():
+        if not lock_forest_action_context(c, principal, p['unit'], 'wildfire:incident-open-test'):
             raise HTTPException(404,'Incident context not found')
 
     @router.post('/observations/{observation_id}/open-synthetic-incident',status_code=201,response_model=SyntheticIncidentReceiptResponse)
@@ -70,7 +60,7 @@ def make_incident_router(engine,*,simulation:bool):
         p.update(id=observation_id,digest=payload.source_digest,reason=payload.reason,
                  now=datetime.now(timezone.utc).isoformat())
         with engine.begin() as c:
-            authorize(c,p)
+            authorize(c,p,principal)
             lock=' FOR UPDATE OF o FOR SHARE OF d' if c.dialect.name=='postgresql' else ''
             source=c.execute(text(_SOURCE+lock),p).mappings().one_or_none()
             if source is None:
