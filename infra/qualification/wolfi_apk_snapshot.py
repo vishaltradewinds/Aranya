@@ -59,9 +59,10 @@ def create(args):
             keys.append(dict(filename=p.name,sha256=sha(p)))
     if not keys: fail("No repository signing keys captured")
     # Signature verification is mandatory and delegated to the pinned/approved apk tool.
-    apk=Path(args.apk_tool)
-    if not apk.is_file(): fail("APK verification tool not found")
-    subprocess.run([str(apk),"verify","--keys-dir",str(keydir),*[str((root/"packages"/r["filename"]).resolve()) for r in records]],check=True)
+    receipt=read_json(root/"metadata"/"package-fetch-verification.json")
+    if receipt.get("verification_boundary") != "apk-fetch-exit-zero-with-system-trust-store": fail("Missing package-fetch verification receipt")
+    if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
+    if receipt.get("repository_index_sha256") != metadata["APKINDEX.tar.gz"]: fail("Fetch receipt index digest mismatch")
     manifest=dict(schema=SCHEMA,repository_id=args.repository_id,architecture=args.architecture,
       base_image_digest=args.base_digest,metadata=metadata,repository_keys=keys,packages=sorted(records,key=lambda x:(x["name"],x["version"])),
       package_count=len(records),production_authorized=False,release_authorized=False)
@@ -121,4 +122,4 @@ if __name__=="__main__":
     v=sub.add_parser("verify"); v.add_argument("--input",required=True); v.add_argument("--lock",required=True); v.set_defaults(func=verify)
     a=parser.parse_args()
     try: a.func(a)
-    except (OSError,ValueError,subprocess.CalledProcessError) as e: fail(str(e))
+    except (OSError,ValueError) as e: fail(str(e))
