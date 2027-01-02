@@ -8,10 +8,8 @@ from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
-from .wildfire_incident import _AUTHORITY
 from .forest_authorization import lock_forest_action_context
 
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_response_grants')
 _ASSIGNEE="""SELECT 1 FROM forest_context_grants g JOIN users u
  ON (u.organization_id,u.id)=(g.organization_id,g.user_id)
  WHERE g.organization_id=:org AND g.unit_id=:unit AND g.user_id=:assignee
