@@ -71,7 +71,6 @@ def resolve_current(connection,user_id,organization_id,domain,*,lock=False):
     if domain == "forest":
         params["now"]=int(time.time())
     if lock and connection.dialect.name == "postgresql" and domain == "forest":
-        statement = statement.columns().execution_options() if False else statement
         statement = text(str(statement) + " FOR SHARE OF u,o,e,b,x,r,p")
     elif lock and connection.dialect.name != "sqlite":
         raise RuntimeError("Managed identity lock unavailable")
