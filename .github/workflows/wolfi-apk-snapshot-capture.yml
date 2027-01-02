@@ -46,9 +46,10 @@ jobs:
           set -euo pipefail
           python3 infra/qualification/capture_wolfi_apk_snapshot.py \
             --lock infra/qualification/wolfi-api-os-packages.lock \
+            --repository-lock infra/qualification/wolfi-apk-repository.lock.json \
             --base-digest "$WOLFI_BASE" --architecture "$TARGET_ARCH" \
             --tool-image "$WOLFI_BASE" \
-            --repository-id wolfi-production --output "$RUNNER_TEMP/wolfi-snapshot"
+            --repository-id wolfi-api-runtime --output "$RUNNER_TEMP/wolfi-snapshot"
       - name: Upload temporary review artifact (not authoritative retention)
         uses: actions/upload-artifact@v4
         with:
