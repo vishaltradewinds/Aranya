@@ -75,7 +75,7 @@ def make_review_router(engine, *, simulation: bool):
             c.exec_driver_sql('BEGIN IMMEDIATE')
         elif c.dialect.name not in {'sqlite', 'postgresql'}:
             raise HTTPException(503, 'Unsupported database')
-        if not lock_forest_action_context(c, principal_for(p), p['unit'], 'wildfire:review'):
+        if not lock_forest_action_context(c, principal, p['unit'], 'wildfire:review'):
             raise HTTPException(404, 'Review context not found')
 
     @router.get('/units/{unit_id}/review-queue', response_model=ReviewQueueResponse)
@@ -127,7 +127,7 @@ def make_review_router(engine, *, simulation: bool):
         p.update(id=observation_id, decision=payload.decision, reason=payload.reason,
                  now=datetime.now(timezone.utc).isoformat())
         with engine.begin() as c:
-            authorize(c, p, write=True)
+            authorize(c, p, principal, write=True)
             lock = ' FOR UPDATE OF o' if c.dialect.name == 'postgresql' else ''
             source = c.execute(text('SELECT o.payload_sha256 FROM wildfire_observations o WHERE o.id=:id AND ' + _ELIGIBLE + lock), p).scalar_one_or_none()
             if source is None:
