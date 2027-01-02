@@ -9,19 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field, AwareDatetime
 from sqlalchemy import text
 from .auth import Principal, Role, current_forest_principal
-from .forest_rbac import role_permits
+from .forest_authorization import lock_forest_action_context
 
 _SUBMIT_ROLES = frozenset({Role.FOREST_FIELD, Role.FOREST_CONTROL_ROOM, Role.FOREST_SUPERVISOR})
-_AUTHORITY = """
-SELECT 1 FROM forest_observation_grants a
-JOIN forest_context_grants g ON g.organization_id=a.organization_id AND g.unit_id=a.unit_id AND g.user_id=a.user_id
-JOIN forest_units f ON f.organization_id=a.organization_id AND f.id=a.unit_id
-JOIN organizations o ON o.id=a.organization_id
-JOIN users u ON u.id=a.user_id AND u.organization_id=a.organization_id
-WHERE a.organization_id=:org AND a.unit_id=:unit AND a.user_id=:actor
-AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'
-AND a.active=true AND g.active=true AND f.active=true AND u.active=true
-"""
 _INSERT = text("""
 INSERT INTO wildfire_observations (id, organization_id, unit_id, submitted_by, client_event_id, kind, observed_at, received_at, note, payload_sha256, simulated)
 VALUES (:id,:org,:unit,:actor,:event,:kind,:observed,:received,:note,:digest,true)
@@ -83,19 +73,16 @@ def make_observation_router(engine, *, simulation: bool):
                     unit_id: str = Path(min_length=1, max_length=40),
                     principal: Principal = Depends(current_forest_principal)):
         response.headers["Cache-Control"] = "no-store"
-        if not simulation or not role_permits(principal.role, 'observation:submit'):
+        if not simulation:
             raise HTTPException(403, "Synthetic observation history not permitted")
         params = dict(org=principal.organization_id, unit=unit_id,
                       actor=principal.user_id, role=principal.role.value)
         with engine.begin() as connection:
-            if connection.dialect.name == "postgresql":
-                query = _AUTHORITY + " FOR SHARE OF a,g,f,o,u"
-            elif connection.dialect.name == "sqlite":
+            if connection.dialect.name == "sqlite":
                 connection.exec_driver_sql("BEGIN")
-                query = _AUTHORITY
-            else:
+            elif connection.dialect.name != "postgresql":
                 raise HTTPException(503, "Unsupported database")
-            if connection.execute(text(query), params).first() is None:
+            if not lock_forest_action_context(connection, principal, unit_id, "observation:submit"):
                 raise HTTPException(404, "Submission context not found")
             rows = connection.execute(text("""
                 SELECT id, client_event_id, kind, observed_at, received_at, note, payload_sha256
@@ -118,8 +105,6 @@ def make_observation_router(engine, *, simulation: bool):
         response.headers["Cache-Control"] = "no-store"
         if not simulation:
             raise HTTPException(403, "Simulation intake disabled")
-        if not role_permits(principal.role, 'observation:submit'):
-            raise HTTPException(403, "Submission not permitted")
         if payload.client_event_id.startswith("signed:"):
             raise HTTPException(422, "Reserved event identifier")
         observed = payload.observed_at.astimezone(timezone.utc).isoformat()
@@ -131,14 +116,11 @@ def make_observation_router(engine, *, simulation: bool):
                   "id": str(uuid4()), "received": datetime.now(timezone.utc).isoformat()}
         with engine.begin() as connection:
             dialect = connection.dialect.name
-            if dialect == "postgresql":
-                query = _AUTHORITY + " FOR SHARE OF a,g,f,o,u"
-            elif dialect == "sqlite":
+            if dialect == "sqlite":
                 connection.exec_driver_sql("BEGIN IMMEDIATE")
-                query = _AUTHORITY
-            else:
+            elif dialect != "postgresql":
                 raise HTTPException(503, "Unsupported database")
-            if connection.execute(text(query), params).first() is None:
+            if not lock_forest_action_context(connection, principal, unit_id, "observation:submit"):
                 raise HTTPException(404, "Submission context not found")
             connection.execute(_INSERT, params)
             row = dict(connection.execute(_GET, params).mappings().one())
