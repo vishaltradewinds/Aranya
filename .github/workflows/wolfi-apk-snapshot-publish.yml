@@ -1,0 +1,81 @@
+name: ARANYA Wolfi APK snapshot publication
+
+# Manual publication only. The source artifact must come from a separately
+# reviewed capture run; this workflow does not resolve or download APK packages.
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'GitHub Actions run ID containing the reviewed snapshot-input artifact'
+        required: true
+        type: string
+      artifact_name:
+        description: 'Exact artifact name from the reviewed capture run'
+        required: true
+        type: string
+      confirm_publish:
+        description: 'Explicitly authorize publication of this reviewed snapshot to GHCR'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-snapshot:
+    if: inputs.confirm_publish == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact reviewed capture artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: snapshot-input
+      - name: Install ORAS CLI
+        uses: oras-project/setup-oras@v1
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.8.2
+      - name: Verify and publish immutable snapshot
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash infra/qualification/publish_wolfi_apk_snapshot.sh snapshot-input
+      - name: Record digest-addressed publication receipt
+        env:
+          SNAPSHOT_REF: ${{ steps.publish.outputs.snapshot_ref }}
+          SNAPSHOT_DIGEST: ${{ steps.publish.outputs.snapshot_digest }}
+          SNAPSHOT_TAG: ${{ steps.publish.outputs.snapshot_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p snapshot-publication-receipt
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          ref=os.environ["SNAPSHOT_REF"]
+          digest=os.environ["SNAPSHOT_DIGEST"]
+          assert "@"+digest in ref and digest.startswith("sha256:")
+          Path("snapshot-publication-receipt/receipt.json").write_text(json.dumps({
+            "snapshot_ref":ref,"snapshot_digest":digest,"tag":os.environ["SNAPSHOT_TAG"],
+            "source_commit":os.environ["GITHUB_SHA"],"publication_run_id":os.environ["GITHUB_RUN_ID"],
+            "workflow":os.environ["GITHUB_WORKFLOW"],"production_authorized":False,
+            "release_authorized":False
+          },sort_keys=True,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aranya-wolfi-apk-publication-receipt-${{ github.run_id }}
+          path: snapshot-publication-receipt/
+          if-no-files-found: error
+          retention-days: 90
