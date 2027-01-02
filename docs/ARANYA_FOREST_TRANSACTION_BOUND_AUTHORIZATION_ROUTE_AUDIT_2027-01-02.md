@@ -128,3 +128,19 @@ Commits `df2d37a86504cf8326ebba74bea92e41a8d95b12` and `f1b2f0d2cc9769eb7b3ccf34
 The helper uses a fixed allow-list of grant-table identifiers, default-deny action-to-role evaluation, and rechecks active user, organization type, Forest unit, context grant and action grant. PostgreSQL locks the authorization rows with `FOR SHARE`; SQLite behavior remains explicitly lab-only and caller-transaction-owned. The helper never commits and expressly does not establish statutory authority.
 
 **Scope limitation:** this is the first migrated consumer, not completion of the shared UoW programme. Review/incident/response/closure/recovery and other simulation routers still have local authorization SQL. Managed identity/session resolution still occurs in a separate dependency session before the route transaction. Worker/CLI/script/database entrypoints remain unmapped. No tests or validation were run.
+
+
+## 10. Second migration wave — synthetic wildfire lifecycle
+
+The shared helper is now also used by the following simulation-only routes/projections:
+
+- `wildfire_review.py`: review queue, reviewed-candidate projection and review decision all revalidate `wildfire:review` through the shared guard inside the route transaction.
+- `wildfire_incident.py`: synthetic incident opening uses `wildfire:incident-open-test` through the shared guard.
+- `wildfire_response.py`: synthetic response assignment uses `wildfire:response-assign-test`; execution continues to validate the active field assignee and assignment record inside its transaction.
+- `wildfire_closure.py`: synthetic closure uses `wildfire:incident-close-test`.
+- `wildfire_recovery.py`: synthetic recovery assessment uses `wildfire:recovery-assess-test`.
+- `wildfire_lifecycle.py`: the projection now evaluates its open/assign/close/recovery action grants through the shared guard; its executor-context check remains separately scoped to the active assigned field officer.
+
+The legacy per-router grant SQL was removed from review, incident, closure and recovery. The response assignment query was removed as well; its executor-context query remains because execution authority is the specific active assignment rather than a separate action-grant table.
+
+**Remaining limitations:** the shared helper currently serializes membership/grant checks only for the grant-table-backed actions listed in its allow-list. It does not yet bind managed identity/session revocation state to this transaction, provide a generic actor-context guard for assignment execution, or implement statutory authority instruments. Dossier, device, gateway, spatial, measurement and equipment simulation routes are not yet migrated. Worker/CLI/script and database-role paths remain outside this route-focused pass. No tests, builds, typechecks or runtime validation were performed.
