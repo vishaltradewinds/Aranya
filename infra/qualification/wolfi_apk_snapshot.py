@@ -27,12 +27,15 @@ def lock_entries(path: Path) -> set[str]:
 def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: str, base_digest: str) -> None:
     receipt=read_json(root/"metadata"/"package-fetch-verification.json")
     if not isinstance(receipt,dict): fail("Invalid package-fetch verification receipt")
-    if receipt.get("verification_boundary") != "apk-fetch-exit-zero-with-system-trust-store": fail("Missing package-fetch verification boundary")
+    if receipt.get("verification_boundary") != "apk-verify-exit-zero-with-system-trust-store": fail("Missing package-fetch verification boundary")
     if receipt.get("capture_is_authoritative") is not False: fail("Unsafe capture authority flag")
     if not isinstance(receipt.get("apk_version"),str) or not receipt["apk_version"].strip(): fail("Missing APK tooling version in fetch receipt")
     if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
     if receipt.get("repository_index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Fetch receipt index digest mismatch")
     if set(receipt.get("package_filenames",[])) != {r["filename"] for r in records}: fail("Fetch receipt package list mismatch")
+    if set(receipt.get("verified_package_filenames",[])) != {r["filename"] for r in records}: fail("APK signature-verification inventory mismatch")
+    if receipt.get("command") != "apk verify on every fetched APK archive using the pinned image trusted-key directory": fail("Unexpected APK signature-verification command")
+    if receipt.get("fetch_command") != "apk fetch --recursive with exact locked package specifications": fail("Unexpected APK fetch command")
     expected_keys={k["filename"]:k["sha256"] for k in keys}
     if receipt.get("repository_keys_sha256") != expected_keys: fail("Fetch receipt repository-key digest mismatch")
     repository=read_json(root/"metadata"/"repository-metadata.json")
