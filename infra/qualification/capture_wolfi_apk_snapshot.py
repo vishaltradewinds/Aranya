@@ -73,6 +73,12 @@ def main():
         run(["docker","run","--rm","--platform",platform,
           "-v",f"{cache}:/var/cache/apk","-v",f"{root}:/snapshot",
           a.tool_image,"/bin/sh","-ec",command])
+    def wheel_container():
+        command='pip_wheel="$(find /usr/share/python-wheels -maxdepth 1 -type f -name "pip-*.whl" -print -quit)" && test -n "$pip_wheel" && PYTHONPATH="$pip_wheel" python3.11 -m pip download --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.lock -d /snapshot/wheels'
+        run(["docker","run","--rm","--platform",platform,
+          "-v",f"{root}:/snapshot",
+          "-v",f"{Path(a.python_wheel_lock).resolve()}:/tmp/requirements.lock:ro",
+          a.tool_image,"/bin/sh","-ec",command])
     apk_container("apk update && cp /etc/apk/repositories /snapshot/metadata/repositories.txt && cp -a /etc/apk/keys/. /snapshot/keys/")
     repos=root/"metadata"/"repositories.txt"
     repository_lines=repos.read_text().splitlines()
@@ -145,6 +151,7 @@ def main():
     }
     (root/"metadata"/"repository-metadata.json").write_text(json.dumps(metadata,sort_keys=True,indent=2)+"\n")
     (root/"package-inventory.json").write_text(json.dumps({"packages":inventory},sort_keys=True,indent=2)+"\n")
+    wheel_container()
     run(["python3","infra/qualification/python_wheelhouse.py","capture",
       "--lock",a.python_wheel_lock,"--wheels",str(root/"wheels"),
       "--manifest",str(root/"metadata"/"python-wheelhouse-manifest.json")])
