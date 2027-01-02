@@ -34,3 +34,14 @@ No workflow currently publishes or signs a snapshot. No GHCR package, credential
 `.github/workflows/wolfi-apk-snapshot-publish.yml` and `publish_wolfi_apk_snapshot.sh` provide a manual, explicit-confirmation publication path for a previously captured and reviewed artifact. It downloads a named artifact from a specified workflow run, runs structural manifest/hash/lock verification, pushes it to GHCR under a run-unique tag, signs the resulting digest with GitHub Actions OIDC keyless Cosign, and immediately verifies the signature against this repository's workflow identity and dispatch ref. The digest-addressed reference is emitted in a receipt.
 
 The publication workflow does not capture or resolve packages. A separate trusted capture producer is still required to produce the artifact. GHCR tag immutability and long-term retention are not configured by this workflow; the digest is canonical, but registry retention policy and immutable-tag enforcement remain an administrative control to be reviewed. The workflow is intentionally not invoked here. It requires a manual dispatch with `confirm_publish=true`, an existing reviewed artifact, and GitHub package permissions.
+
+
+## Manual package-capture producer
+
+`capture_wolfi_apk_snapshot.py` and `.github/workflows/wolfi-apk-snapshot-capture.yml` add a separate manual capture path. The workflow is disabled unless `confirm_capture=true`, uses the existing immutable Wolfi base digest, captures the repository index/configuration and public keys, fetches only exact lock versions with recursive dependencies, and rejects any captured APK closure that differs from the lock. The resulting seven-day Actions artifact is temporary review staging only; it is not the canonical long-term artifact and is not automatically passed to publication.
+
+The capture producer has not been executed or validated. In particular, the live repository index layout, APK CLI behavior, exact closure, package signatures, and publisher/ORAS artifact layout remain unverified. The current producer intentionally fails closed if it sees more than one cached index or any package/architecture/lock mismatch. Do not dispatch capture or publication until a separately authorized engineering validation and artifact-format review have occurred.
+
+## Current implementation status
+
+Source scaffolding now exists for manual capture and manual GHCR publication, but the supply chain is not operational or proven reproducible. Remaining work includes independent review of APK verification semantics, publisher/ORAS directory handling and digest extraction, a signed-manifest consumer in both API Dockerfile paths, offline-only package installation, provenance/SBOM digest binding, GHCR retention/immutability controls, and full exact-image qualification. No package bytes have been captured or published.
