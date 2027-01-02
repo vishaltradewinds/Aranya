@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, hashlib, json, re, tarfile
 from pathlib import Path
 
-SCHEMA = "aranya.wolfi-apk-snapshot.v1"
+SCHEMA = "aranya.wolfi-apk-snapshot.v2"
 HEX = re.compile(r"^[0-9a-f]{64}$")
 BASE = re.compile(r"^cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$")
 
