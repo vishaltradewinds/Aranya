@@ -68,7 +68,6 @@ Path(sys.argv[1]).write_text(json.dumps({
  "structural_verification":"passed",
  "apk_signature_verification":"pending-in-image",
  "network_package_fallback":False
-},sort_keys=True,indent=2)+"
-")
+},sort_keys=True,indent=2)+"\\n")
 PY
 echo "Authenticated snapshot staged at $SNAPSHOT_OUTPUT_DIR"
