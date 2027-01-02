@@ -210,3 +210,6 @@ After an engineering freeze, validation requires a separate explicit authorizati
 
 
 **F-TRUST-03 / F-TXN-01 progress:** `backend/app/forest_authorization.py` provides the first shared transaction-local Forest action guard, now consumed by synthetic observation history and submission. The route audit is `docs/ARANYA_FOREST_TRANSACTION_BOUND_AUTHORIZATION_ROUTE_AUDIT_2027-01-02.md`. This is partial source implementation only; other simulation routers, transaction-local managed identity/session revocation and worker/script entrypoints remain open.
+
+
+**F-TRUST-03 / F-TXN-01 further progress:** the shared Forest transaction-local authorization guard now covers synthetic observation intake/history, wildfire review queue/review decisions, synthetic incident opening, response assignment, closure, recovery assessment and lifecycle action-grant projection. Execution remains assignment-bound with its own in-transaction active-assignee check. See `docs/ARANYA_FOREST_TRANSACTION_BOUND_AUTHORIZATION_ROUTE_AUDIT_2027-01-02.md` for precise coverage and residual gaps. Managed identity/session revocation remains outside the route transaction; non-wildfire simulation routers and non-HTTP entrypoints remain open. No validation run.
