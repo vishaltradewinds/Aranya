@@ -53,7 +53,7 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     if repository_lock.get("apk_version") != repository.get("apk_version"): fail("APK tool version differs from approved repository lock")
     if repository_lock.get("repositories") != repository.get("repositories"): fail("Repository list differs from approved repository lock")
     if repository_lock.get("repository_config_sha256") != repository.get("repository_config_sha256"): fail("Repository config differs from approved repository lock")
-    if repository_lock.get("index_archive_sha256") != repository.get("index_sha256"): fail("Repository index digest differs from approved repository lock")
+    if repository_lock.get("index_files_sha256") != repository.get("index_files_sha256"): fail("Repository index member digests differ from approved repository lock")
     if repository_lock.get("repository_keys_sha256") != {k["filename"]:k["sha256"] for k in keys}: fail("Repository signing keys differ from approved repository lock")
     if repository.get("tool_image_digest") != base_digest: fail("APK tool image digest mismatch")
     if repository.get("index_sha256") != metadata.get("APKINDEXES.tar.gz"): fail("Repository metadata index digest mismatch")
@@ -69,6 +69,8 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
             members=bundle.getmembers()
             if any(not m.isfile() or m.name.startswith("/") or ".." in Path(m.name).parts for m in members): fail("Unsafe repository index archive member")
             if {m.name for m in members} != set(index_files): fail("Repository index archive inventory mismatch")
+            member_hashes={m.name:hashlib.sha256(bundle.extractfile(m).read()).hexdigest() for m in members}
+            if member_hashes != repository.get("index_files_sha256"): fail("Repository index member byte digest mismatch")
     except (OSError,tarfile.TarError) as e:
         fail(f"Invalid repository index archive: {e}")
 
