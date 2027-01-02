@@ -18,3 +18,4 @@
 **/.env*
 **/*.pem
 **/*.key
+\n# Only the explicitly verified, digest-addressed offline APK snapshot enters this build context.\n!snapshot-input/\n!snapshot-input/**\n
