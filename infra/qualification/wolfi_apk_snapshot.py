@@ -88,14 +88,22 @@ def verify(args):
         p=(root/"packages"/filename).resolve()
         if root/"packages" not in p.parents or not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"APK byte digest mismatch: {filename}")
     if identities != lock: fail("Manifest package closure differs from governed lock")
-    for name,digest in manifest.get("metadata",{}).items():
+    metadata=manifest.get("metadata")
+    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEX.tar.gz","repository-metadata.json"}: fail("Incomplete repository metadata set")
+    for name,digest in metadata.items():
         if name not in ("APKINDEX.tar.gz","repository-metadata.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
-    for key in manifest.get("repository_keys",[]):
-        p=root/"keys"/key.get("filename","")
-        if not p.is_file() or p.is_symlink() or sha(p)!=key.get("sha256"): fail("Repository key fingerprint mismatch")
-    if not manifest.get("repository_keys"): fail("No trusted repository keys")
+    keys=manifest.get("repository_keys")
+    if not isinstance(keys,list) or not keys: fail("No trusted repository keys")
+    seen_keys=set()
+    for key in keys:
+        filename=key.get("filename") if isinstance(key,dict) else None
+        digest=key.get("sha256") if isinstance(key,dict) else None
+        if not isinstance(filename,str) or not filename or "/" in filename or "\\\\" in filename or filename in seen_keys or not isinstance(digest,str) or not HEX.fullmatch(digest): fail("Invalid repository key record")
+        seen_keys.add(filename)
+        p=root/"keys"/filename
+        if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail("Repository key fingerprint mismatch")
     print(f"Snapshot verified structurally: {len(records)} APKs; signature identity must be verified separately")
     
 if __name__=="__main__":
