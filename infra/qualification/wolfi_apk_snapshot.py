@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Create/verify a deterministic Wolfi APK snapshot manifest; never resolves packages."""
+from __future__ import annotations
+import argparse, hashlib, json, re, subprocess, sys
+from pathlib import Path
+
+SCHEMA = "aranya.wolfi-apk-snapshot.v1"
+HEX = re.compile(r"^[0-9a-f]{64}$")
+BASE = re.compile(r"^cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$")
+
+def sha(path: Path) -> str:
+    h=hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
+    return h.hexdigest()
+
+def fail(message: str) -> None:
+    raise SystemExit(message)
+
+def read_json(path: Path):
+    try: return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e: fail(f"Invalid JSON input {path}: {e}")
+
+def lock_entries(path: Path) -> set[str]:
+    return {line.strip() for line in path.read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")}
+
+def create(args):
+    root=Path(args.input).resolve()
+    inventory=read_json(root/"package-inventory.json")
+    if not isinstance(inventory,dict) or not isinstance(inventory.get("packages"),list) or not inventory["packages"]:
+        fail("package-inventory.json must contain a non-empty packages array")
+    if not BASE.fullmatch(args.base_digest): fail("Expected immutable Wolfi base digest")
+    if args.architecture not in ("x86_64","aarch64"): fail("Unsupported architecture")
+    lock=lock_entries(Path(args.lock))
+    records=[]; seen=set()
+    for item in inventory["packages"]:
+        if not isinstance(item,dict): fail("Invalid package record")
+        name,version,arch,filename=(item.get(k) for k in ("name","version","architecture","filename"))
+        if not all(isinstance(x,str) and x.strip() for x in (name,version,arch,filename)): fail("Incomplete package identity")
+        if arch != args.architecture or "/" in filename or "\\" in filename: fail("Wrong architecture or unsafe package filename")
+        identity=f"{name}-{version}"
+        if identity in seen: fail("Duplicate package identity")
+        seen.add(identity)
+        package=(root/"packages"/filename).resolve()
+        if root/"packages" not in package.parents or not package.is_file() or package.is_symlink(): fail("Missing/unsafe APK input")
+        records.append(dict(name=name,version=version,architecture=arch,filename=filename,sha256=sha(package)))
+    actual={f"{r['name']}-{r['version']}" for r in records}
+    if actual != lock: fail("Snapshot package inventory differs from the governed lock")
+    metadata={}
+    for name in ("APKINDEX.tar.gz","repository-metadata.json"):
+        p=root/"metadata"/name
+        if not p.is_file() or p.is_symlink(): fail(f"Missing repository metadata: {name}")
+        metadata[name]=sha(p)
+    keys=[]
+    keydir=root/"keys"
+    if not keydir.is_dir(): fail("Missing repository signing keys")
+    for p in sorted(keydir.iterdir()):
+        if p.is_file() and not p.is_symlink():
+            keys.append(dict(filename=p.name,sha256=sha(p)))
+    if not keys: fail("No repository signing keys captured")
+    # Signature verification is mandatory and delegated to the pinned/approved apk tool.
+    apk=Path(args.apk_tool)
+    if not apk.is_file(): fail("APK verification tool not found")
+    subprocess.run([str(apk),"verify","--keys-dir",str(keydir),*[str((root/"packages"/r["filename"]).resolve()) for r in records]],check=True)
+    manifest=dict(schema=SCHEMA,repository_id=args.repository_id,architecture=args.architecture,
+      base_image_digest=args.base_digest,metadata=metadata,repository_keys=keys,packages=sorted(records,key=lambda x:(x["name"],x["version"])),
+      package_count=len(records),production_authorized=False,release_authorized=False)
+    out=Path(args.output); out.write_text(json.dumps(manifest,sort_keys=True,separators=(",",":"))+"\n",encoding="utf-8")
+    print(f"Manifest created: {out}; packages={len(records)}; not signed or published")
+
+def verify(args):
+    root=Path(args.input).resolve(); manifest=read_json(root/"manifest.json")
+    if manifest.get("schema") != SCHEMA: fail("Unsupported snapshot schema")
+    if manifest.get("production_authorized") is not False or manifest.get("release_authorized") is not False: fail("Unsafe authority flags")
+    if not BASE.fullmatch(str(manifest.get("base_image_digest",""))): fail("Invalid base image digest")
+    if manifest.get("architecture") not in ("x86_64","aarch64"): fail("Invalid architecture")
+    lock=lock_entries(Path(args.lock)); records=manifest.get("packages")
+    if not isinstance(records,list) or not records: fail("Empty package closure")
+    identities=set()
+    for r in records:
+        if not isinstance(r,dict): fail("Invalid package record")
+        name,version,arch,filename,digest=(r.get(k) for k in ("name","version","architecture","filename","sha256"))
+        if not all(isinstance(x,str) and x for x in (name,version,arch,filename)) or not isinstance(digest,str) or not HEX.fullmatch(digest): fail("Incomplete package record")
+        if arch != manifest["architecture"] or "/" in filename or "\\" in filename: fail("Package architecture/path mismatch")
+        identity=f"{name}-{version}"
+        if identity in identities: fail("Duplicate package identity")
+        identities.add(identity)
+        p=(root/"packages"/filename).resolve()
+        if root/"packages" not in p.parents or not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"APK byte digest mismatch: {filename}")
+    if identities != lock: fail("Manifest package closure differs from governed lock")
+    for name,digest in manifest.get("metadata",{}).items():
+        if name not in ("APKINDEX.tar.gz","repository-metadata.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
+        p=root/"metadata"/name
+        if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
+    for key in manifest.get("repository_keys",[]):
+        p=root/"keys"/key.get("filename","")
+        if not p.is_file() or p.is_symlink() or sha(p)!=key.get("sha256"): fail("Repository key fingerprint mismatch")
+    if not manifest.get("repository_keys"): fail("No trusted repository keys")
+    print(f"Snapshot verified structurally: {len(records)} APKs; signature identity must be verified separately")
+    
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    sub=parser.add_subparsers(dest="command",required=True)
+    c=sub.add_parser("create"); c.add_argument("--input",required=True); c.add_argument("--output",required=True); c.add_argument("--lock",required=True); c.add_argument("--base-digest",required=True); c.add_argument("--architecture",required=True); c.add_argument("--repository-id",required=True); c.add_argument("--apk-tool",required=True); c.set_defaults(func=create)
+    v=sub.add_parser("verify"); v.add_argument("--input",required=True); v.add_argument("--lock",required=True); v.set_defaults(func=verify)
+    a=parser.parse_args()
+    try: a.func(a)
+    except (OSError,ValueError,subprocess.CalledProcessError) as e: fail(str(e))
