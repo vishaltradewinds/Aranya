@@ -29,6 +29,8 @@ jobs:
             pytest==8.4.2 httpx==0.29.0 httpcore==1.0.9 certifi==2026.11.20 \
             iniconfig==2.3.1 pluggy==1.7.0 pygments==2.21.0
           "$py" -m pip check
+      - name: Verify frontend API builders against backend OpenAPI
+        run: python scripts/check_frontend_openapi.py
       - name: Validate all workflow YAML and run-step scalar types
         run: |
           python - <<'PY'
@@ -54,6 +56,9 @@ jobs:
       - name: Verify lab archive custody contract
         working-directory: .
         run: python -m unittest discover -s infra/qualification -p test_retain_qualified_images.py -v
+      - name: Verify staging release evidence contract
+        working-directory: .
+        run: python -m unittest discover -s infra/qualification -p test_staging_release_contract.py -v
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest

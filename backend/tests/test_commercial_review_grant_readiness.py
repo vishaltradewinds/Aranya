@@ -134,3 +134,39 @@ def test_missing_current_version_and_orphan(linkage_db):
     assert r["linked_missing_current_version"]==r["orphaned_links"]==1
     assert r["exact_structural_bindings"]==1
     assert not r["production_authorized"]
+
+
+
+def test_missing_canonical_owner_is_ineligible(db):
+    db.exec_driver_sql("UPDATE commercial_journey_scope SET owner_id='missing'")
+    db.exec_driver_sql("UPDATE journeys SET stakeholder_id='missing'")
+    db.exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','reviewer','b',true,'ref')")
+    report=assess_review_grants(db)
+    reasons=report["review_grant_eligibility_reason_counts"]
+    assert report["ineligible_active_review_grants"]==1
+    assert reasons["owner_missing"]==1
+
+
+def test_inactive_canonical_owner_is_ineligible(db):
+    db.exec_driver_sql("UPDATE users SET active=false WHERE id='owner'")
+    db.exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','reviewer','b',true,'ref')")
+    report=assess_review_grants(db)
+    reasons=report["review_grant_eligibility_reason_counts"]
+    assert report["ineligible_active_review_grants"]==1
+    assert reasons["owner_inactive"]==1
+
+
+def test_owner_membership_must_match_journey_scope_organization(db):
+    db.exec_driver_sql("UPDATE users SET organization_id='b' WHERE id='owner'")
+    db.exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','reviewer','b',true,'ref')")
+    report=assess_review_grants(db)
+    reasons=report["review_grant_eligibility_reason_counts"]
+    assert report["ineligible_active_review_grants"]==1
+    assert reasons["owner_membership_mismatch"]==1
+
+
+def test_cross_organization_reviewer_exception_is_preserved(db):
+    db.exec_driver_sql("INSERT INTO commercial_task_review_grants VALUES ('t','reviewer','b',true,'ref')")
+    report=assess_review_grants(db)
+    assert report["active_grants_passing_structural_checks"]==1
+    assert report["review_grant_eligibility_reason_counts"]["same_organization_review"]==0

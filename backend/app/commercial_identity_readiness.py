@@ -78,18 +78,39 @@ def assess_canonical(connection):
                 OR has_table_privilege(current_user,:relation,'DELETE')
                 OR has_table_privilege(current_user,:relation,'TRUNCATE')
         """),{"relation":"public.commercial_identity_"+name}).scalar_one()) for name in CANONICAL_TABLES)
+    admin_population=connection.execute(text("""
+        SELECT
+          COALESCE(SUM(CASE WHEN e.user_id IS NOT NULL THEN 1 ELSE 0 END),0) AS admins_with_epoch,
+          COALESCE(SUM(CASE WHEN EXISTS (
+            SELECT 1 FROM commercial_identity_authorities a
+            WHERE a.user_id=u.id AND a.organization_id=u.organization_id
+              AND a.active=true AND a.valid_from<=CURRENT_TIMESTAMP
+              AND a.valid_until>CURRENT_TIMESTAMP
+              AND a.scope IN ('INVITE','ACTIVATE','REVOKE')
+              AND length(trim(a.authority_ref))>0
+          ) THEN 1 ELSE 0 END),0) AS admins_with_current_authority_record
+        FROM users u JOIN organizations o ON o.id=u.organization_id
+        LEFT JOIN commercial_identity_epochs e ON e.user_id=u.id
+        WHERE u.active=true AND u.role='ADMIN' AND o.org_type='COMMERCIAL'
+    """)).mappings().one()
+    readiness=("HOLD_NO_EXISTING_DUAL_CONTROL_PAIR" if paired_orgs==0
+               else "HOLD_LIFECYCLE_AUTHORITY_NOT_QUALIFIED")
     return {"canonical_record_counts":counts,"active_commercial_missing_epoch":missing,
             "current_authority_pair_groups_by_scope":pairs,"organizations_with_current_authority_pair":paired_orgs,
+            "active_commercial_admin_records":connection.execute(text("""
+                SELECT count(*) FROM users u JOIN organizations o ON o.id=u.organization_id
+                WHERE u.active=true AND u.role='ADMIN' AND o.org_type='COMMERCIAL'
+            """)).scalar_one(),
+            "active_commercial_admins_with_epoch":admin_population["admins_with_epoch"],
+            "active_commercial_admins_with_current_authority_record":admin_population["admins_with_current_authority_record"],
             "ineligible_active_identity_authorities":ineligible,"inconsistent_enrollment_bindings":binding_issues,
             "canonical_tables_with_direct_write_privilege":direct,
-            "production_authorized":False}
+            "readiness":readiness,"production_authorized":False}
 
 def assess(connection):
     commercial_roles={r.value for r in Role if r not in FOREST_ROLES}
     organizations=connection.execute(text("""
-        SELECT o.id, COUNT(u.id) AS admins FROM organizations o
-        LEFT JOIN users u ON u.organization_id=o.id AND u.active=true AND u.role='ADMIN'
-        WHERE o.org_type <> 'FOREST_DEPARTMENT' GROUP BY o.id
+        SELECT id FROM organizations WHERE org_type <> 'FOREST_DEPARTMENT'
     """)).mappings().all()
     identities=connection.execute(text("""
         SELECT o.org_type,u.role,u.active,COUNT(*) AS n
@@ -104,19 +125,16 @@ def assess(connection):
     from .commercial_review_grant_readiness import assess_review_grants,assess_documentary_linkage
     grants=assess_review_grants(connection)
     grants["documentary_linkage_reconciliation"]=assess_documentary_linkage(connection)
-    eligible_admins=sum(r["admins"] for r in organizations)
-    paired=sum(r["admins"]>=2 for r in organizations)
+    canonical=assess_canonical(connection)
     direct=None
     if connection.dialect.name=="postgresql":
         direct=sum(bool(connection.execute(text(
             "SELECT has_column_privilege(current_user,:relation,:column,:privilege)"
         ),{"relation":"public."+table,"column":column,"privilege":privilege}).scalar_one())
             for table,column,privilege in WRITE_DEPENDENCIES)
-    return {**assess_canonical(connection),"commercial_organizations":len(organizations),"active_commercial_identities":active_commercial,
-            "eligible_admin_candidates":eligible_admins,"organizations_with_two_admin_candidates":paired,
+    return {**canonical,"commercial_organizations":len(organizations),"active_commercial_identities":active_commercial,
             "active_domain_role_mismatches":mismatches,**grants,
             "identity_write_dependencies":len(WRITE_DEPENDENCIES),"current_connection_direct_write_dependencies":direct,
-            "readiness":"HOLD_NO_EXISTING_DUAL_CONTROL_PAIR" if paired==0 else "HOLD_LIFECYCLE_AUTHORITY_NOT_QUALIFIED",
             "independent_admin_authority_verified":False,"durable_token_revocation_qualified":False,
             "production_authorized":False}
 

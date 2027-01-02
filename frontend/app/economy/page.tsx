@@ -1,6 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import {apiFetch,apiPaths} from "../../lib/aranya-api"
+import BackendCapabilityGate from "../../components/backend-capability-gate"
+import type {AdvisoryContract,CommercialIdentitySessionContract,DiscoveryPage,EvidenceContract,IncomingHandoverContract,IncomingHandoverPageContract,HandoverAcceptanceContract,JourneyContract,JourneyListItemContract,TaskListItemContract,OutcomeClaimContract,RecoveryContract,ReviewAssignmentContract,ReviewAssignmentPageContract,ReviewItemContract,DocumentaryReviewContract,OutcomeReviewReceiptContract,DocumentaryReceiptContract,HandoverProposalContract,HandoverPacketContract,HandoverReceiptContract,TaskContract,JourneyStartRequest,TaskCreateRequest,DocumentaryReviewRequest,HandoverCreateRequest,HandoverAcceptRequest,JourneyAdvanceRequest,TaskStateRequest,OutcomeCreateRequest} from "../../lib/aranya-contracts"
 
 const paths = [
   { key: "have", icon: "🌿", title: "Mere paas hai", text: "Resource or produce" },
@@ -10,8 +13,7 @@ const paths = [
 ] as const
 type Intent = typeof paths[number]["key"]
 type Operation="transition"|"review"|"handover"
-type MutationScope={operation:Operation;object_id:string}
-type Identity = {user_id:string;organization_id:string;role:string;access_profile?:"EPOCH_READ_ONLY"|"EPOCH_SCOPED_WRITE";mutation_enabled?:boolean;session_expires?:number;mutation_scope?:MutationScope}
+type Identity = CommercialIdentitySessionContract
 type Session = {token:string;identity:Identity;readOnly:boolean}
 function mayMutate(session:Session,operation:Operation,id:string){
   return !session.readOnly||(session.identity.access_profile==="EPOCH_SCOPED_WRITE"&&
@@ -19,42 +21,33 @@ function mayMutate(session:Session,operation:Operation,id:string){
     session.identity.mutation_scope.object_id===id&&
     (session.identity.session_expires??0)>Date.now()/1000)
 }
-type Journey = {id:string;stakeholder_id?:string;journey_key:string;state:string;intent_type:string;next_action:string}
-type Task = {id:string;journey_id:string;title:string;state:string;evidence_required:string[]}
+type Journey = JourneyContract
+type Task = TaskContract
 const EVIDENCE_TYPES=["PHOTO","DOCUMENT","NOTE","MEASUREMENT"] as const
 type EvidenceType=typeof EVIDENCE_TYPES[number]
-type Evidence = {id:string;task_id:string;content_hash:string;storage_status:string;evidence_type:EvidenceType;size_bytes:number}
+type Evidence = EvidenceContract
 function validEvidence(e:Evidence,taskId:string){
   return e.task_id===taskId&&validId(e.id,"AREO")&&isDigest(e.content_hash)&&e.storage_status==="DB_STORED"&&
     EVIDENCE_TYPES.includes(e.evidence_type)&&Number.isInteger(e.size_bytes)&&e.size_bytes>0&&e.size_bytes<=1048576
 }
-type ReviewAssignment = {outcome_id:string;task_id:string;title:string;state:string}
-type IncomingHandover = {handover_id:string;task_id:string;state:string;sender_id:string}
-type Discovery<T> = {items:T[];next_cursor:string|null}
-type Recovery = {task_id:string;state:string;evidence:Evidence[];outcome:Claim|null;handover:HandoverProposal|null;physical_outcome_verified:boolean;payable:boolean}
-type Claim = {id:string;task_id:string;state:string;manifest_digest:string}
-type ReviewItem = {id:string;type:string;sha256:string;bytes:number}
-type Review = {outcome_id:string;task_id:string;state:string;outcome_type:string;notes:string|null;expected_digest:string;manifest_digest:string;manifest:{version:number;task_id:string;items:ReviewItem[];required_types:string[]}|null}
-type Receipt = {kind:string;receipt_state:string;outcome_id:string;task_id:string;reviewer_id:string;reviewer_org_id:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean;note:string;recorded_at:string}
-type HandoverProposal = {id:string;task_id:string;from_party:string;to_party:string;quantity:number|null;unit:string|null;state:string;packet_digest:string}
-type HandoverPacket = {state:string;packet_digest:string;packet:{version:number;handover_id:string;task_id:string;journey_id:string;organization_id:string;sender_id:string;recipient_id:string;quantity:number|null;unit:string|null;notes:string|null;evidence:{version:number;task_id:string;organization_id:string;owner_id:string;items:ReviewItem[];required_types:string[]}}}
-type HandoverReceipt = {kind:string;receipt_state:string;handover_id:string;task_id:string;recipient_id:string;packet_digest:string;note:string|null;recorded_at:string;current_evidence_verified:boolean;physical_outcome_verified:boolean;payable:boolean}
-type Advisory = {advisory_only:boolean;ai:{reply?:string;available?:boolean};journey:{key:string;next_action:string;questions:string[]}}
+type ReviewAssignment = ReviewAssignmentContract
+type IncomingHandover = IncomingHandoverContract
+type Discovery<T> = DiscoveryPage<T>
+type Recovery = RecoveryContract
+type Claim = OutcomeClaimContract | NonNullable<Recovery["outcome"]>
+type ReviewItem = ReviewItemContract
+type Review = DocumentaryReviewContract
+type Receipt = DocumentaryReceiptContract
+type HandoverProposal = HandoverProposalContract
+type HandoverPacket = HandoverPacketContract
+type HandoverReceipt = HandoverReceiptContract
+type Advisory = AdvisoryContract
 class RequestError extends Error {
   constructor(readonly status:number){super("Request denied or unavailable (HTTP "+status+")")}
 }
-const api=process.env.NEXT_PUBLIC_ARANYA_API_URL || "http://localhost:8000"
 async function request(token:string,path:string,signal:AbortSignal,body?:object|FormData):Promise<Response>{
-  const url=new URL(api)
-  const loopback=["localhost","127.0.0.1","[::1]"].includes(url.hostname)
-  if(!(url.protocol==="https:"||(loopback&&url.protocol==="http:"))||url.username||url.password||url.search||url.hash||url.pathname!=="/")
-    throw new Error("API must use HTTPS or loopback")
-  const multipart=body instanceof FormData
-  const response=await fetch(url.origin+path,{method:body?"POST":"GET",
-    headers:{...(token?{Authorization:"Bearer "+token}:{}),...(body&&!multipart?{"Content-Type":"application/json"}:{})},
-    body:body?(multipart?body:JSON.stringify(body)):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal})
-  if(!response.ok)throw new RequestError(response.status)
-  return response
+  try{return await apiFetch(path,{token:token||undefined,signal,body})}
+  catch(error){if(error instanceof Error&&"status" in error)throw new RequestError(Number((error as {status:number}).status));throw error}
 }
 async function call<T>(token:string,path:string,signal:AbortSignal,body?:object|FormData):Promise<T>{
   return (await request(token,path,signal,body)).json() as Promise<T>
@@ -123,15 +116,14 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
   }
   async function discover(signal:AbortSignal,after?:string){
     setIncoming(null);clear();setId("")
-    const p=await call<Discovery<IncomingHandover>>(session.token,"/api/v1/transactions/handovers?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<IncomingHandoverPageContract>(session.token,apiPaths.economy.handovers+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.handover_id,"ARH")||!validId(r.task_id,"ART")||
       !["PENDING_ACCEPTANCE","ACCEPTED"].includes(r.state)||typeof r.sender_id!=="string"||r.sender_id===session.identity.user_id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARH")))throw new Error("Unexpected handover page")
     setIncoming(p)
   }
-  const base="/api/v1/transactions/handovers/"+idPath(id)
   async function recover(signal:AbortSignal,expected?:string){
-    const r=await call<HandoverReceipt>(session.token,base+"/receipt",signal)
+    const r=await call<HandoverReceipt>(session.token,apiPaths.economy.handoverReceipt(id),signal)
     if(r.kind!=="handover_acknowledgement"||r.receipt_state!=="RECORDED"||r.handover_id!==id||
       r.recipient_id!==session.identity.user_id||!validId(r.task_id,"ART")||!isDigest(r.packet_digest)||
       (expected!==undefined&&expected!==r.packet_digest)||r.current_evidence_verified!==false||
@@ -151,7 +143,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
     </div>}
     <div className="ask-row"><input aria-label="Handover identifier" value={id} disabled={busy} onChange={e=>{clear();setId(e.target.value.trim())}}/>
       <button disabled={busy||!validId(id,"ARH")} onClick={()=>void perform(async signal=>{
-        clear();const r=await call<HandoverPacket>(session.token,base+"/packet",signal)
+        clear();const r=await call<HandoverPacket>(session.token,apiPaths.economy.handoverPacket(id),signal)
         if(!validHandover(r,id,session.identity))throw new Error("Invalid packet")
         setPacket(r)
       })}>Inspect handover packet</button></div>
@@ -164,7 +156,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
       {packet.packet.evidence.items.map(item=><div key={item.id}>
         <span>{item.type} · {item.id} · {item.bytes} bytes · SHA-256 {item.sha256}</span>
         <button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{
-          await verifyAndDownload(session.token,base+"/packet/evidence/"+idPath(item.id),item,signal)
+          await verifyAndDownload(session.token,apiPaths.economy.handoverEvidence(id,item.id),item,signal)
           setVerified(previous=>Array.from(new Set([...previous,item.id])))
         })}>{verified.includes(item.id)?"Download handover evidence again":"Verify and download handover evidence"}</button>
       </div>)}
@@ -172,7 +164,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
         <label>Handover acknowledgement note<textarea aria-label="Handover acknowledgement note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
         <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"handover",id)||verified.length!==packet.packet.evidence.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined the exact terms and all evidence objects. I acknowledge the handover only.</label>
         <button className="economy-action" disabled={busy||!mayMutate(session,"handover",id)||!confirmed||!note.trim()||verified.length!==packet.packet.evidence.items.length} onClick={()=>void perform(async signal=>{
-          const r=await call<{id:string;state:string;accepted_by:string;accepted_at:string}>(session.token,base+"/accept",signal,{expected_digest:packet.packet_digest,notes:note.trim()})
+          const r=await call<HandoverAcceptanceContract>(session.token,apiPaths.economy.handoverAccept(id),signal,{expected_digest:packet.packet_digest,notes:note.trim()} satisfies HandoverAcceptRequest)
           if(r.id!==id||r.state!=="ACCEPTED"||r.accepted_by!==session.identity.user_id||!r.accepted_at)throw new Error("Unexpected acknowledgement")
           const digest=packet.packet_digest;clear();await recover(signal,digest)
         },true)}>Acknowledge exact handover</button>
@@ -185,7 +177,7 @@ function HandoverWorkspace({session,disconnect}:{session:Session;disconnect:()=>
 
 function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:()=>void}){
   const [task,setTask]=useState("")
-  const [assignments,setAssignments]=useState<Discovery<ReviewAssignment>|null>(null)
+  const [assignments,setAssignments]=useState<ReviewAssignmentPageContract|null>(null)
   const [outcome,setOutcome]=useState("")
   const [packet,setPacket]=useState<Review|null>(null)
   const [verified,setVerified]=useState<string[]>([])
@@ -211,16 +203,15 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
   }
   async function discover(signal:AbortSignal,after?:string){
     setAssignments(null);clear();setTask("");setOutcome("")
-    const p=await call<Discovery<ReviewAssignment>>(session.token,"/api/v1/work/review-assignments?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<ReviewAssignmentPageContract>(session.token,apiPaths.economy.reviewAssignments+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(r=>!validId(r.outcome_id,"ARO")||!validId(r.task_id,"ART")||
       !["CLAIMED","DOCUMENTED"].includes(r.state)||typeof r.title!=="string")||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARO")))throw new Error("Unexpected assignment page")
     setAssignments(p)
   }
-  const base="/api/v1/work/tasks/"+idPath(task)+"/outcomes/"+idPath(outcome)+"/review"
   const idsValid=validId(task,"ART")&&validId(outcome,"ARO")
   async function recover(signal:AbortSignal){
-    const r=await call<Receipt>(session.token,base+"/receipt",signal)
+    const r=await call<DocumentaryReceiptContract>(session.token,apiPaths.economy.taskReviewReceipt(task,outcome),signal)
     if(r.kind!=="documentary_review"||r.receipt_state!=="RECORDED"||r.task_id!==task||r.outcome_id!==outcome||
       r.reviewer_id!==session.identity.user_id||r.reviewer_org_id!==session.identity.organization_id||
       !isDigest(r.outcome_digest)||r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected receipt")
@@ -240,7 +231,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
     <div className="ask-row"><input aria-label="Review task identifier" value={task} disabled={busy} onChange={e=>{clear();setTask(e.target.value.trim())}}/>
       <input aria-label="Review outcome identifier" value={outcome} disabled={busy} onChange={e=>{clear();setOutcome(e.target.value.trim())}}/></div>
     <div className="walk-actions"><button disabled={busy||!idsValid} onClick={()=>void perform(async signal=>{
-      clear();const r=await call<Review>(session.token,base,signal)
+      clear();const r=await call<Review>(session.token,apiPaths.economy.taskReview(task,outcome),signal)
       if(!validReview(r,task,outcome))throw new Error("Unsupported or invalid manifest")
       setPacket(r)
     })}>Inspect submitted outcome</button>
@@ -251,7 +242,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
       {packet.manifest!.items.map(item=><div key={item.id}>
         <span>{item.type} · {item.id} · {item.bytes} bytes · SHA-256 {item.sha256}</span>
         <button className="economy-action" disabled={busy} onClick={()=>void perform(async signal=>{
-          await verifyAndDownload(session.token,"/api/v1/work/tasks/"+idPath(task)+"/evidence/"+idPath(item.id),item,signal)
+          await verifyAndDownload(session.token,apiPaths.economy.taskEvidence(task,item.id),item,signal)
           setVerified(previous=>Array.from(new Set([...previous,item.id])))
         })}>{verified.includes(item.id)?"Download again":"Verify bytes and download"}</button>
       </div>)}
@@ -259,7 +250,7 @@ function DocumentaryWorkspace({session,disconnect}:{session:Session;disconnect:(
         <label>Documentary review note<textarea aria-label="Documentary review note" maxLength={1000} value={note} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false)}}/></label>
         <label><input type="checkbox" checked={confirmed} disabled={busy||!mayMutate(session,"review",outcome)||verified.length!==packet.manifest!.items.length} onChange={e=>setConfirmed(e.target.checked)}/> I examined every submitted evidence object and understand this is documentary review only.</label>
         <button className="economy-action" disabled={busy||!mayMutate(session,"review",outcome)||!confirmed||!note.trim()||verified.length!==packet.manifest!.items.length} onClick={()=>void perform(async signal=>{
-          const r=await call<{outcome_id:string;state:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean}>(session.token,base,signal,{note:note.trim(),expected_digest:packet.expected_digest})
+          const r=await call<{outcome_id:string;state:string;outcome_digest:string;physical_outcome_verified:boolean;payable:boolean}>(session.token,apiPaths.economy.taskReview(task,outcome),signal,{note:note.trim(),expected_digest:packet.expected_digest} satisfies DocumentaryReviewRequest)
           if(r.outcome_id!==outcome||r.state!=="DOCUMENTED"||r.outcome_digest!==packet.expected_digest||r.physical_outcome_verified!==false||r.payable!==false)throw new Error("Unexpected review result")
           clear();await recover(signal)
         },true)}>Record documentary review</button>
@@ -279,8 +270,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   const [task,setTask]=useState<Task|null>(null)
   const [taskId,setTaskId]=useState("")
   const [title,setTitle]=useState("")
-  const [journeyList,setJourneyList]=useState<Discovery<Journey>|null>(null)
-  const [taskList,setTaskList]=useState<Discovery<Task>|null>(null)
+  const [journeyList,setJourneyList]=useState<Discovery<JourneyListItemContract>|null>(null)
+  const [taskList,setTaskList]=useState<Discovery<TaskListItemContract>|null>(null)
   const [recovered,setRecovered]=useState<Recovery|null>(null)
   const [required,setRequired]=useState<EvidenceType[]>(["PHOTO"])
   const [evidenceItems,setEvidenceItems]=useState<Evidence[]>([])
@@ -340,7 +331,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   }
   async function discoverJourneys(signal:AbortSignal,after?:string){
     setJourneyList(null)
-    const p=await call<Discovery<Journey>>(session.token,"/api/v1/journeys?limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<Discovery<JourneyListItemContract>>(session.token,apiPaths.economy.journeys+"?limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(j=>!validId(j.id,"ARJ")||j.stakeholder_id!==session.identity.user_id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ARJ")))throw new Error("Unexpected discovery page")
     setJourneyList(p)
@@ -348,7 +339,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   async function discoverTasks(signal:AbortSignal,after?:string){
     if(!journey)return
     setTaskList(null)
-    const p=await call<Discovery<Task>>(session.token,"/api/v1/work/tasks?journey_id="+idPath(journey.id)+"&limit=25"+(after?"&after="+idPath(after):""),signal)
+    const p=await call<Discovery<TaskListItemContract>>(session.token,apiPaths.economy.tasks+"?journey_id="+idPath(journey.id)+"&limit=25"+(after?"&after="+idPath(after):""),signal)
     if(!Array.isArray(p.items)||p.items.length>25||p.items.some(t=>!validId(t.id,"ART")||t.journey_id!==journey.id)||
       (p.next_cursor!==null&&!validId(p.next_cursor,"ART")))throw new Error("Unexpected task page")
     setTaskList(p)
@@ -356,13 +347,13 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
   async function recoverTask(signal:AbortSignal){
     if(!task)return
     setRecovered(null);resetEvidence();setClaim(null);clearProposal()
-    const r=await call<Recovery>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/recovery",signal)
+    const r=await call<Recovery>(session.token,apiPaths.economy.taskRecovery(task.id),signal)
     if(r.task_id!==task.id||r.physical_outcome_verified!==false||r.payable!==false||!Array.isArray(r.evidence)||r.evidence.length>8||
       r.evidence.some(e=>!validEvidence(e,task.id))||new Set(r.evidence.map(e=>e.id)).size!==r.evidence.length||
       (r.outcome&&(!validId(r.outcome.id,"ARO")||r.outcome.task_id!==task.id||!isDigest(r.outcome.manifest_digest)))||
       (r.handover&&(!validId(r.handover.id,"ARH")||r.handover.task_id!==task.id||r.handover.from_party!==session.identity.user_id||!isDigest(r.handover.packet_digest))))
       throw new Error("Unexpected recovery records")
-    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome);setProposal(r.handover)
+    setTask({...task,state:r.state});setRecovered(r);setEvidenceItems(r.evidence);setClaim(r.outcome)
     if(heldTask.current===task.id){heldTask.current=null;setWriteHold(false)}
   }
   function speak(){
@@ -386,7 +377,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
     if(!payload)return
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await payload.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("")
     const form=new FormData();form.append("file",payload)
-    const e=await call<Evidence>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/evidence?evidence_type="+evidenceType,signal,form)
+    const e=await call<Evidence>(session.token,apiPaths.economy.taskEvidence(task.id)+"?evidence_type="+evidenceType,signal,form)
     if(!validEvidence(e,task.id)||e.evidence_type!==evidenceType||e.size_bytes!==payload.size||e.content_hash!==digest||
       evidenceItems.some(previous=>previous.id===e.id))throw new Error("Unexpected evidence response")
     setEvidenceItems(previous=>[...previous,e]);toggleEvidence(e.id,true);resetCapture()
@@ -404,21 +395,21 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
       <div className="ask-row"><input aria-label="Tell ARANYA what you need" maxLength={4000} disabled={busy} value={input} onChange={e=>{setInput(e.target.value);setReply(null)}} placeholder="Apni baat likhiye..."/>
         <button disabled={busy} onClick={speak}>{listening?"Stop listening":"Boliye"}</button>
         <button disabled={busy||session.readOnly||!input.trim()} onClick={()=>void perform(async signal=>{
-          const data=await call<Advisory>(session.token,"/api/v1/ai/understand",signal,{message:input,context})
+          const data=await call<Advisory>(session.token,apiPaths.economy.aiUnderstand,signal,{message:input,context} satisfies JourneyStartRequest)
           if(data.advisory_only!==true)throw new Error("Unexpected advisory")
           setReply(data)
         })}>Ask ARANYA</button></div>
       <p>Voice recognition may use your browser provider. AI advice does not create work automatically.</p>
       {reply&&<div className="journey-card"><b>Advisory only</b><span>{reply.ai?.reply||reply.journey?.next_action||"Review your intent."}</span></div>}
-      <button className="economy-action" disabled={busy||session.readOnly||writeHold||!input.trim()||!!journey} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys",signal,{message:input,context})),true)}>Create journey</button>
+      <button className="economy-action" disabled={busy||session.readOnly||writeHold||!input.trim()||!!journey} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,apiPaths.economy.journeys,signal,{message:input,context} satisfies JourneyStartRequest)),true)}>Create journey</button>
       <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverJourneys(signal))}>Find my journeys</button>
       {journeyList&&<div className="journey-card" aria-label="My journeys">
-        {journeyList.items.length===0?<span>No journeys on this page.</span>:journeyList.items.map(j=><button key={j.id} disabled={busy} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(j.id),signal)))}>{j.journey_key} · {j.state} · {j.id}</button>)}
+        {journeyList.items.length===0?<span>No journeys on this page.</span>:journeyList.items.map(j=><button key={j.id} disabled={busy} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,apiPaths.economy.journey(j.id),signal)))}>{j.journey_key} · {j.state} · {j.id}</button>)}
         {journeyList.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discoverJourneys(signal,journeyList.next_cursor!))}>Next journeys</button>}
       </div>}
-      <div className="ask-row"><input aria-label="Existing journey identifier" value={journeyId} disabled={busy} onChange={e=>setJourneyId(e.target.value.trim())}/><button disabled={busy||!validId(journeyId,"ARJ")} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journeyId),signal)))}>Open journey</button></div>
+      <div className="ask-row"><input aria-label="Existing journey identifier" value={journeyId} disabled={busy} onChange={e=>setJourneyId(e.target.value.trim())}/><button disabled={busy||!validId(journeyId,"ARJ")} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,apiPaths.economy.journey(journeyId),signal)))}>Open journey</button></div>
       {journey&&<div className="journey-card"><b>{journey.id}</b><span>{journey.journey_key} · {journey.state}</span><span>{journey.next_action}</span>
-        {journey.state==="INTENT_IDENTIFIED"&&<button className="economy-action" disabled={busy||session.readOnly||writeHold||journey.intent_type==="UNKNOWN"} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,"/api/v1/journeys/"+idPath(journey.id)+"/advance",signal,{state:"INTENT_CONFIRMED",next_action:"plan_work"})),true)}>Confirm intent</button>}</div>}
+        {journey.state==="INTENT_IDENTIFIED"&&<button className="economy-action" disabled={busy||session.readOnly||writeHold||journey.intent_type==="UNKNOWN"} onClick={()=>void perform(async signal=>setJourneyRecord(await call<Journey>(session.token,apiPaths.economy.journeyAdvance(journey.id),signal,{state:"INTENT_CONFIRMED",next_action:"plan_work"} satisfies JourneyAdvanceRequest)),true)}>Confirm intent</button>}</div>}
     </div>
     {journey?.state==="INTENT_CONFIRMED"&&<div className="walk-panel" aria-label="Task workspace">
       <div className="walk-label">2 · PLAN AND EXECUTE WORK</div>
@@ -427,13 +418,13 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {EVIDENCE_TYPES.map(kind=><label key={kind}><input type="checkbox" checked={required.includes(kind)} disabled={busy||session.readOnly||writeHold}
           onChange={e=>setRequired(previous=>e.target.checked?[...previous,kind]:previous.filter(x=>x!==kind))}/> {kind}</label>)}
       </div>}
-      <div className="ask-row"><input aria-label="Task title" maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/><button disabled={busy||session.readOnly||writeHold||title.trim().length<2||!!task||required.length===0} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks",signal,{journey_id:journey.id,task_type:"SERVICE",title:title.trim(),evidence_required:required})),true)}>{required.length===1&&required[0]==="PHOTO"?"Create photo-evidence task":"Create evidence task"}</button></div>
+      <div className="ask-row"><input aria-label="Task title" maxLength={200} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)}/><button disabled={busy||session.readOnly||writeHold||title.trim().length<2||!!task||required.length===0} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,apiPaths.economy.tasks,signal,{journey_id:journey.id,task_type:"SERVICE",title:title.trim(),evidence_required:required} satisfies TaskCreateRequest)),true)}>{required.length===1&&required[0]==="PHOTO"?"Create photo-evidence task":"Create evidence task"}</button></div>
       <button className="economy-action" disabled={busy} onClick={()=>void perform(signal=>discoverTasks(signal))}>Find journey tasks</button>
       {taskList&&<div className="journey-card" aria-label="Journey tasks">
-        {taskList.items.length===0?<span>No tasks on this page.</span>:taskList.items.map(t=><button key={t.id} disabled={busy} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(t.id),signal)))}>{t.title} · {t.state} · {t.id}</button>)}
+        {taskList.items.length===0?<span>No tasks on this page.</span>:taskList.items.map(t=><button key={t.id} disabled={busy} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,apiPaths.economy.task(t.id),signal)))}>{t.title} · {t.state} · {t.id}</button>)}
         {taskList.next_cursor&&<button disabled={busy} onClick={()=>void perform(signal=>discoverTasks(signal,taskList.next_cursor!))}>Next tasks</button>}
       </div>}
-      <div className="ask-row"><input aria-label="Existing task identifier" value={taskId} disabled={busy} onChange={e=>setTaskId(e.target.value.trim())}/><button disabled={busy||!validId(taskId,"ART")} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(taskId),signal)))}>Open task</button></div>
+      <div className="ask-row"><input aria-label="Existing task identifier" value={taskId} disabled={busy} onChange={e=>setTaskId(e.target.value.trim())}/><button disabled={busy||!validId(taskId,"ART")} onClick={()=>void perform(async signal=>setTaskRecord(await call<Task>(session.token,apiPaths.economy.task(taskId),signal)))}>Open task</button></div>
       {task&&<div className="journey-card"><b>{task.id} · {task.title}</b><span>{task.state}</span>
         <button className="economy-action" disabled={busy} onClick={()=>void perform(recoverTask)}>Recover saved task records</button>
         {recovered&&<div aria-label="Recovered task records">
@@ -444,7 +435,7 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
           {recovered.handover&&<span>Handover: {recovered.handover.id} · {recovered.handover.state}</span>}
           <span>Recovered records are not physical verification or payment authorization.</span>
         </div>}
-        {nextState&&<button className="economy-action" disabled={busy||!mayMutate(session,"transition",task.id)||writeHold} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/state",signal,{state:nextState});if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true,task.id)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
+        {nextState&&<button className="economy-action" disabled={busy||!mayMutate(session,"transition",task.id)||writeHold} onClick={()=>void perform(async signal=>{const t=await call<Task>(session.token,apiPaths.economy.taskState(task.id),signal,{state:nextState} satisfies TaskStateRequest);if(t.id!==task.id||t.state!==nextState)throw new Error("Unexpected task state");setTaskRecord(t)},true,task.id)}>{nextState==="ACCEPTED"?"Accept work":"Start work"}</button>}
         {["IN_PROGRESS","EVIDENCE_PENDING"].includes(task.state)&&<>
         <div aria-label="Task evidence collection">
           <p>Required: {task.evidence_required.join(", ")||"None specified"}. Up to 8 objects, 1 MiB each. Labels describe submitted material, not certification.</p>
@@ -468,8 +459,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
         {ready&&!claim&&<>
           <label>Outcome claim note<textarea aria-label="Outcome claim note" maxLength={1000} disabled={busy} value={claimNote} onChange={e=>setClaimNote(e.target.value)}/></label>
           <button className="economy-action" disabled={busy||session.readOnly||writeHold||!ready||!claimNote.trim()} onClick={()=>void perform(async signal=>{
-            const c=await call<Claim>(session.token,"/api/v1/work/tasks/"+idPath(task.id)+"/outcomes",signal,
-              {outcome_type:"SERVICE",notes:claimNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()})
+            const c=await call<OutcomeClaimContract>(session.token,apiPaths.economy.taskOutcome(task.id),signal,
+              {outcome_type:"SERVICE",notes:claimNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()} satisfies OutcomeCreateRequest)
             if(!validId(c.id,"ARO")||c.task_id!==task.id||c.state!=="CLAIMED"||!isDigest(c.manifest_digest))throw new Error("Unexpected claim")
             setClaim(c);setTask({...task,state:"EVIDENCE_PENDING"})
           },true)}>Submit outcome claim</button>
@@ -486,8 +477,8 @@ function EconomyWorkspace({session,disconnect}:{session:Session;disconnect:()=>v
             (quantity!==""&&(!Number.isFinite(Number(quantity))||Number(quantity)<=0||!unit.trim()))||
             (quantity===""&&!!unit.trim())} onClick={()=>void perform(async signal=>{
               const to=recipient.trim(),qty=quantity===""?null:Number(quantity),u=unit.trim()||null
-              const h=await call<HandoverProposal>(session.token,"/api/v1/transactions/tasks/"+idPath(task.id)+"/handover",signal,
-                {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()})
+              const h=await call<HandoverProposal>(session.token,apiPaths.economy.taskHandover(task.id),signal,
+                {to_party:to,quantity:qty,unit:u,notes:handoverNote.trim(),evidence_ids:chosen.map(e=>e.id).sort()} satisfies HandoverCreateRequest)
               if(!validId(h.id,"ARH")||h.task_id!==task.id||h.from_party!==session.identity.user_id||h.to_party!==to||
                 h.quantity!==qty||h.unit!==u||h.state!=="PENDING_ACCEPTANCE"||!isDigest(h.packet_digest))throw new Error("Unexpected proposal")
               setProposal(h);setTask({...task,state:"HANDOVER_PENDING"});setFile(null)
@@ -523,7 +514,7 @@ export default function EconomyHome(){
     if(pending.current||!key)return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
     try{
-      const identity=await call<Identity>(key,"/api/v1/ai/session",controller.signal)
+      const identity=await call<Identity>(key,apiPaths.economy.aiSession,controller.signal)
       if(!identity.user_id||!identity.organization_id||!identity.role||identity.role.startsWith("FOREST_"))throw new Error("Invalid identity")
       const readOnly=identity.access_profile==="EPOCH_READ_ONLY"||identity.access_profile==="EPOCH_SCOPED_WRITE"
       if(identity.access_profile!==undefined||identity.mutation_enabled!==undefined||identity.session_expires!==undefined||identity.mutation_scope!==undefined){
@@ -551,7 +542,7 @@ export default function EconomyHome(){
     if(pending.current||process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB!=="true")return
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("");setAssertion("");setChallenge(null)
     try{
-      const c=await call<{nonce:string;expires_at:number;production_authorized:boolean}>("","/api/v1/identity/credential/challenge",controller.signal,{})
+      const c=await call<{nonce:string;expires_at:number;production_authorized:boolean}>("",apiPaths.economy.credentialChallenge,controller.signal,{})
       if(!isDigest(c.nonce)||!Number.isInteger(c.expires_at)||c.expires_at<=Date.now()/1000||c.expires_at>Date.now()/1000+120||c.production_authorized!==false)throw new Error("Invalid challenge")
       if(!controller.signal.aborted){setProviderMode(true);setChallenge(c)}
     }catch{if(!controller.signal.aborted)setMessage("Identity provider qualification service unavailable.")}
@@ -562,7 +553,7 @@ export default function EconomyHome(){
     const controller=new AbortController();pending.current=controller;setBusy(true);setMessage("")
     let issued:string|undefined
     try{
-      const result=await call<{access_token:string;expires_at:number;production_authorized:boolean}>("","/api/v1/identity/credential/exchange",controller.signal,{assertion:assertion.trim()})
+      const result=await call<{access_token:string;expires_at:number;production_authorized:boolean}>("",apiPaths.economy.credentialExchange,controller.signal,{assertion:assertion.trim()})
       if(typeof result.access_token!=="string"||!result.access_token||result.access_token.length>8192||!Number.isInteger(result.expires_at)||result.expires_at<=Date.now()/1000||result.expires_at>Date.now()/1000+300||result.production_authorized!==false)throw new Error("Invalid exchanged credential")
       if(!controller.signal.aborted)issued=result.access_token
     }catch{if(!controller.signal.aborted)setMessage("Credential exchange denied or unconfirmed. Request a new challenge; do not reuse the assertion.")}
@@ -585,13 +576,13 @@ export default function EconomyHome(){
     </>}</>:<form className="walk-panel" onSubmit={e=>{e.preventDefault();void connect()}}>
       <div className="walk-label">AUTHORIZED ACCESS</div><p>Use a token provided by an authorized operator. Tokens remain in page memory only.</p>
       <div className="ask-row"><input aria-label="Commercial access token" type="password" autoComplete="off" maxLength={8192} value={token} disabled={busy} onChange={e=>setToken(e.target.value)}/><button disabled={busy||!token.trim()}>Connect</button></div>
-      {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<section className="journey-card" aria-label="Identity provider qualification">
+      {process.env.NEXT_PUBLIC_ARANYA_CREDENTIAL_LAB==="true"&&<BackendCapabilityGate feature="credential_challenge_exchange"><section className="journey-card" aria-label="Identity provider qualification">
         <h2>Identity provider sign-in (laboratory)</h2><p>Independent provider assertion required. This is not production authentication.</p>
         <button type="button" disabled={busy} onClick={()=>void beginProvider()}>Request authentication challenge</button>
         {providerMode&&challenge&&<><span>Challenge: {challenge.nonce}</span><p>Provide this challenge to the authorized synthetic verifier, then enter its signed assertion.</p>
           <label>Signed provider assertion<textarea aria-label="Signed provider assertion" autoComplete="off" maxLength={8192} disabled={busy} value={assertion} onChange={e=>setAssertion(e.target.value)}/></label>
           <button type="button" disabled={busy||!assertion.trim()} onClick={()=>void exchangeProvider()}>Exchange assertion and connect</button></>}
-      </section>}
+      </section></BackendCapabilityGate>}
       <p role="status">{message}</p><p>Offline synchronization is not qualified. Existing local drafts are not opened or transmitted.</p>
     </form>}
     <div className="principle"><b>WALK THE ARANYA</b><span>Evidence is not proof of physical outcome or payment authority.</span></div>

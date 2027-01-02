@@ -9,8 +9,7 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
-
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_recovery_grants')
+from .forest_authorization import lock_forest_action_context
 
 class AssessmentIn(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
@@ -18,10 +17,32 @@ class AssessmentIn(BaseModel):
     assessment_kind:Literal['BASELINE_REQUIRED','MONITORING_PLAN_REQUIRED','SPECIALIST_REVIEW_REQUIRED']
     note:str=Field(min_length=1,max_length=1000)
 
+class SyntheticRecoveryAssessmentReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    execution_digest: str
+    closed_by: str
+    assessed_by: str
+    assessment_kind: Literal['BASELINE_REQUIRED','MONITORING_PLAN_REQUIRED','SPECIALIST_REVIEW_REQUIRED']
+    note: str
+    assessment_digest: str
+    recorded_at: str
+    status: Literal['RECOVERY_ASSESSMENT_DECLARED_SYNTHETIC']
+    simulated: Literal[True]
+    recovery_verified: Literal[False]
+    ecological_outcome_verified: Literal[False]
+    actual_fire_extinguished: Literal[False]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 def make_recovery_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-recovery-assessment'])
 
-    @router.post('/incidents/{observation_id}/assess-synthetic-recovery',status_code=201)
+    @router.post('/incidents/{observation_id}/assess-synthetic-recovery',status_code=201,response_model=SyntheticRecoveryAssessmentReceiptResponse)
     def assess(payload:AssessmentIn,response:Response,
                unit_id:str=Path(min_length=1,max_length=40),
                observation_id:str=Path(min_length=1,max_length=36),
@@ -40,7 +61,7 @@ def make_recovery_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:recovery-assess-test'):
                 raise HTTPException(404,'Recovery context not found')
             source=c.execute(text("""SELECT source_digest,execution_digest,closed_by,closed_at,reason
                 FROM wildfire_synthetic_closures WHERE observation_id=:id

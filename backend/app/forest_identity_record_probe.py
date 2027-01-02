@@ -1,7 +1,8 @@
 """Rollback-only native authenticated creation and independent approval.
 
-Explicit unbound synthetic roots are used solely to stage enrolled HQ accounts
-through the existing executor. They never get signed managed sessions.
+Fixed synthetic HQ identities are seeded as disposable canonical fixtures.
+Actual target lifecycle requests and approvals use independent signed sessions,
+immutable consent recording, and the confirmed rollback-only executor.
 """
 import json,time,sys
 from dataclasses import replace
@@ -15,7 +16,6 @@ from .forest_identity_consent_candidate import install as install_consent,TABLE 
 from .forest_identity_confirmed_execution_lab import execute_confirmed
 from .forest_identity_restricted_record_lab import install as install_recorders,qualify_permissions,remove as remove_recorders
 from .forest_identity_lifecycle import Request,Action
-from .forest_identity_executor_lab import execute
 from .forest_identity_execution_probe import stage_fixture
 from .forest_identity_record_lab import ORG,A,B,TARGET,HQ,FIELD,fi,now,create_request,approve_request
 from .managed_identity_token import trust_snapshot,AUDIENCES
@@ -23,7 +23,15 @@ from .managed_identity_token import trust_snapshot,AUDIENCES
 ROOTS=("synthetic-fi-root-a","synthetic-fi-root-b")
 
 def stage_administrators(c):
-    stage_fixture(c);install_consent(c)
+    """Seed only fixed synthetic HQ identities; lifecycle tests start after this trust anchor.
+
+    The two fixture administrators receive canonical, internally linked epoch-0
+    request/approval/receipt/binding/proof records. These are disposable test
+    fixtures, not lifecycle executions or evidence of real appointments.
+    Subsequent target transitions must use the authenticated recorder and
+    immutable REQUEST/APPROVE consent path.
+    """
+    stage_fixture(c)
     at=now(c)
     for root in ROOTS:
         c.execute(sa.text("INSERT INTO users(id,organization_id,name,role,active,created_at) VALUES (:u,:o,'Explicit synthetic root',:r,true,now())"),
@@ -34,21 +42,34 @@ def stage_administrators(c):
             target_role=role.value,function=function,delegation_evidence_sha256="a"*64,
             valid_from=at-60,valid_until=at+600,active=True)
     for suffix,user in (("a",A),("b",B)):
-        c.execute(sa.text("UPDATE users SET active=false WHERE id=:u"),{"u":user})
-        rid="synthetic-fi-hq-enroll-"+suffix
-        da,db=rid+"-a",rid+"-b"
-        delegation(da,ROOTS[0],HQ,"REQUEST");delegation(db,ROOTS[1],HQ,"APPROVE")
-        bind=sha256(user.encode()).hexdigest()
-        r=Request(rid,ORG,user,HQ,ROOTS[0],da,Action.ENROLL,None,bind,at-20,at+300)
+        rid="synthetic-fi-hq-seed-"+suffix
+        request_authority=rid+"-root-a"
+        approval_authority=rid+"-root-b"
+        delegation(request_authority,ROOTS[0],HQ,"REQUEST")
+        delegation(approval_authority,ROOTS[1],HQ,"APPROVE")
+        binding=sha256(user.encode("ascii")).hexdigest()
+        request=Request(rid,ORG,user,HQ,ROOTS[0],request_authority,Action.ENROLL,
+                        None,binding,at-20,at+300)
+        digest=request.digest()
         add("requests",id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
-            initiator_authority_id=da,action="ENROLL",target_role=HQ.value,binding_sha256=bind,
-            request_digest=r.digest(),created_at=r.created_at,expires_at=r.expires_at)
+            initiator_authority_id=request_authority,action="ENROLL",target_role=HQ.value,
+            authority_function="REQUEST",expected_epoch=None,binding_sha256=binding,
+            request_digest=digest,created_at=request.created_at,expires_at=request.expires_at)
         add("approvals",request_id=rid,organization_id=ORG,target_id=user,initiator_id=ROOTS[0],
-            initiator_authority_id=da,approver_id=ROOTS[1],authority_id=db,action="ENROLL",
-            target_role=HQ.value,request_digest=r.digest(),approved_at=at-10)
-        add("proofs",request_id=rid,user_id=user,binding_sha256=bind,provider_evidence_sha256="c"*64,
+            initiator_authority_id=request_authority,approver_id=ROOTS[1],authority_id=approval_authority,
+            action="ENROLL",target_role=HQ.value,authority_function="APPROVE",
+            request_digest=digest,approved_at=at-10)
+        add("proofs",request_id=rid,user_id=user,binding_sha256=binding,
+            provider_evidence_sha256=sha256(("synthetic-provider:"+user).encode("ascii")).hexdigest(),
             action="ENROLL",verified_at=at-30,valid_until=at+300,revoked=False)
-        require(execute(c,rid)["next_epoch"]==0,"HQ fixture enrollment failed")
+        add("receipts",request_id=rid,target_id=user,action="ENROLL",request_digest=digest,
+            result_digest=sha256(("synthetic-fixture-seed:"+user).encode("ascii")).hexdigest(),
+            before_epoch=None,after_epoch=0,executed_at=at-5)
+        add("bindings",user_id=user,binding_sha256=binding,request_id=rid,
+            action="ENROLL",bound_at=at-5)
+        add("epochs",user_id=user,epoch=0,last_request_id=rid,binding_sha256=binding)
+        c.execute(sa.text("UPDATE users SET active=true WHERE id=:u AND organization_id=:o"),
+                  {"u":user,"o":ORG})
     return at,add,delegation
 
 def run(*,retain_fixture=False):
@@ -99,33 +120,37 @@ def run(*,retain_fixture=False):
             c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=False))
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             c.execute(fi("authorities").update().where(fi("authorities").c.id==db).values(active=True))
-            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=True))
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
-            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=False))
+            c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=False))
             token_b=sign(B)
             require(approve_request(c,rid,digest,db,token_b,trust)["request_digest"]==digest,"Independent approval failed")
             deny(lambda:approve_request(c,rid,digest,db,sign(B),trust))
             require(count("requests")==3 and count("approvals")==3 and count("receipts")==2,"Unexpected recording ledger")
             rows=c.execute(sa.text("SELECT stage,actor_id,actor_epoch,actor_receipt_id,request_digest FROM "+CONSENT+" ORDER BY stage")).all()
-            require([tuple(x) for x in rows]==[("APPROVE",B,0,"synthetic-fi-hq-enroll-b",digest),
-                ("REQUEST",A,0,"synthetic-fi-hq-enroll-a",digest)],"Consent provenance mismatch")
+            require([tuple(x) for x in rows]==[("APPROVE",B,0,"synthetic-fi-hq-seed-b",digest),
+                ("REQUEST",A,0,"synthetic-fi-hq-seed-a",digest)],"Consent provenance mismatch")
             for sql in ("UPDATE "+CONSENT+" SET actor_epoch=actor_epoch","DELETE FROM "+CONSENT,"TRUNCATE "+CONSENT):
                 expect_sqlstate(c,sql,"23514")
-            # Drop candidate table inside a nested transaction. The recording
-            # cannot fall back to an unaudited request; outer fixture survives.
-            sp=c.begin_nested()
+            # Simulate an unavailable restricted recorder without DDL. Dropping
+            # the consent table invalidates PostgreSQL's cached composite row type
+            # inside the still-open lab transaction, obscuring the real fail-closed
+            # behavior with a cache-lookup error. A missing function is the precise
+            # boundary failure and preserves the canonical immutable table/type.
+            from sqlalchemy.exc import DBAPIError
+            from . import forest_identity_restricted_record_lab as restricted_lab
+            original_request_function=restricted_lab.FUNCTIONS["REQUEST"]
             try:
-                c.exec_driver_sql("DROP TABLE "+CONSENT)
-                extra="synthetic-fi-auth-extra"
-                delegation(extra+"-a",A,FIELD,"REQUEST")
-                extra_r=replace(r,request_id=extra,initiator_authority_id=extra+"-a",created_at=now(c))
-                from sqlalchemy.exc import DBAPIError
-                try:create_request(c,extra_r,extra_r.digest(),sign(A),trust)
+                restricted_lab.FUNCTIONS["REQUEST"]="public.aranya_fixture_missing_record_request"
+                missing_recorder_request=replace(r,request_id="synthetic-fi-auth-missing-recorder")
+                missing_recorder_digest=missing_recorder_request.digest()
+                try:create_request(c,missing_recorder_request,missing_recorder_digest,sign(A),trust)
                 except DBAPIError:pass
-                else:raise RuntimeError("Recording succeeded without provenance storage")
+                else:raise RuntimeError("Recording succeeded without restricted recorder")
                 require(count("requests")==3,"Unaudited request survived")
-            finally:sp.rollback()
-            require(consent_count()==2,"Candidate provenance not restored")
+            finally:
+                restricted_lab.FUNCTIONS["REQUEST"]=original_request_function
+            require(consent_count()==2,"Canonical provenance changed during recorder denial")
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recording activated target")
             # Explicit proof belongs to the independent provider fixture, not
             # either administrator. Execution may not synthesize this evidence.
@@ -153,20 +178,26 @@ def run(*,retain_fixture=False):
             for table,where,column,wrong,original in (
                 ("authorities",fi("authorities").c.id==db,"active",False,True),
                 ("authorities",fi("authorities").c.id==db,"delegation_evidence_sha256","e"*64,"a"*64),
-                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-a","revoked",True,False),
-                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b","provider_evidence_sha256","e"*64,"c"*64),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-a","revoked",True,False),
+                ("proofs",fi("proofs").c.request_id=="synthetic-fi-hq-seed-b","provider_evidence_sha256","e"*64,
+                 sha256(("synthetic-provider:"+B).encode("ascii")).hexdigest()),
                 ("proofs",fi("proofs").c.request_id==rid,"revoked",True,False)):
                 c.execute(fi(table).update().where(where).values({column:wrong}))
                 execution_deny(run_confirmed)
                 c.execute(fi(table).update().where(where).values({column:original}))
-            sp=c.begin_nested()
+            # Simulate missing provenance at the confirmed-executor boundary
+            # without dropping the immutable canonical table. This keeps the
+            # outer PostgreSQL transaction and subsequent proof intact.
+            from . import forest_identity_confirmed_execution_lab as confirmed_lab
+            original_consent_table=confirmed_lab.TABLE
             try:
-                c.exec_driver_sql("DROP TABLE "+CONSENT)
+                confirmed_lab.TABLE=CONSENT+"_missing"
                 try:run_confirmed()
                 except DBAPIError:pass
                 else:raise RuntimeError("Execution bypassed missing provenance")
                 require(count("receipts")==2,"Unaudited receipt survived")
-            finally:sp.rollback()
+            finally:
+                confirmed_lab.TABLE=original_consent_table
             require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Rejected execution activated target")
             result=run_confirmed()
             require(result["next_epoch"]==0 and result["recorded_authorization_verified"] is True,"Confirmed enrollment failed")
@@ -186,7 +217,7 @@ def run(*,retain_fixture=False):
                 require(approve_request(c,rrid,rr.digest(),rdb,tb,trust)["request_digest"]==rr.digest(),"Recovery approval failed")
                 require(execute_confirmed(c,rrid,rr.digest(),ta,tb,trust)["next_epoch"]==1,"Confirmed recovery revoke failed")
                 # Evidence may be revoked after valid historical recording.
-                c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-enroll-b").values(revoked=True))
+                c.execute(fi("proofs").update().where(fi("proofs").c.request_id=="synthetic-fi-hq-seed-b").values(revoked=True))
                 c.execute(fi("authorities").update().where(fi("authorities").c.id==rdb).values(active=False))
                 require(count("receipts")==4 and consent_count()==4,"Unexpected populated provenance")
                 require(c.execute(sa.text("SELECT active FROM users WHERE id=:u"),{"u":TARGET}).scalar_one() is False,"Recovery target still active")

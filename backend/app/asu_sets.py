@@ -1,8 +1,23 @@
 """Read-only synthetic set inventory. No device provisioning or activation."""
 from fastapi import APIRouter, Depends, HTTPException, Path
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
+
+class ASUSetItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+
+
+class ASUSetListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[ASUSetItemResponse]
+    has_more: bool
+    simulated: bool
+    physical_activation_authorized: bool
+
 
 _SCOPE = '''FROM forest_asu_sets s
 JOIN forest_asu_set_grants p ON p.organization_id=s.organization_id AND p.unit_id=s.unit_id AND p.set_id=s.id
@@ -18,7 +33,7 @@ AND s.active=true AND p.active=true AND g.active=true AND f.active=true AND u.ac
 def make_asu_sets_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/forest/units/{unit_id}/asu-sets', tags=['virtual-asu-sets'])
 
-    @router.get('')
+    @router.get('',response_model=ASUSetListResponse)
     def listing(unit_id: str = Path(min_length=1, max_length=40),
                 principal: Principal = Depends(current_forest_principal)):
         if not simulation or not role_permits(principal.role, 'telemetry:submit'):

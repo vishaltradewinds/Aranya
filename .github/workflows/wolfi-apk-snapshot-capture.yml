@@ -1,0 +1,52 @@
+name: ARANYA Wolfi APK snapshot capture
+
+# Manual, dormant-by-default capture. This resolves exact packages in an
+# ephemeral pinned base but never publishes to a registry or changes a service.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_capture:
+        description: 'Explicitly authorize a one-off package capture run'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: inputs.confirm_capture == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      WOLFI_BASE: cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
+      TARGET_ARCH: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated capture workspace
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/wolfi-snapshot"
+          docker pull --platform "linux/$TARGET_ARCH" "$WOLFI_BASE"
+          actual=$(docker image inspect --format '{{index .RepoDigests 0}}' "$WOLFI_BASE")
+          test "$actual" = "$WOLFI_BASE"
+      - name: Capture exact APK closure and repository evidence
+        run: |
+          set -euo pipefail
+          python3 infra/qualification/capture_wolfi_apk_snapshot.py \
+            --lock infra/qualification/wolfi-api-os-packages.lock \
+            --repository-lock infra/qualification/wolfi-apk-repository.lock.json \
+            --base-digest "$WOLFI_BASE" --architecture "$TARGET_ARCH" \
+            --tool-image "$WOLFI_BASE" \
+            --repository-id wolfi-api-runtime --output "$RUNNER_TEMP/wolfi-snapshot" \
+            --python-wheel-lock backend/requirements-qualified-linux-x86_64.txt
+      - name: Upload temporary review artifact (not authoritative retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: aranya-wolfi-apk-snapshot-candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/wolfi-snapshot/
+          if-no-files-found: error
+          retention-days: 7

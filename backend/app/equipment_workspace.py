@@ -6,11 +6,41 @@ from .asu_sets import _SCOPE
 from .forest_rbac import role_permits
 from .device_provisioning import digest, _ACTIONS
 
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
+
+class EquipmentDeviceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key_id: str
+    device: str
+    status: str
+    can_measure: bool
+    can_approve: bool
+    can_revoke: bool
+    digest: str | None
+
+
+class EquipmentSetResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+    can_register: bool
+    devices: list[EquipmentDeviceResponse]
+    devices_has_more: bool
+
+
+class EquipmentWorkspaceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[EquipmentSetResponse]
+    has_more: bool
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
+
 
 def make_equipment_workspace_router(engine, *, simulation: bool):
     router = APIRouter(prefix='/api/v1/forest/units/{unit_id}/equipment-workspace', tags=['virtual-equipment-workspace'])
 
-    @router.get('')
+    @router.get('', response_model=EquipmentWorkspaceResponse)
     def listing(response: Response, unit_id: str = Path(min_length=1,max_length=40), principal: Principal = Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
         role=principal.role
@@ -37,6 +67,8 @@ def make_equipment_workspace_router(engine, *, simulation: bool):
                     approved=valid and d['approved_by'] is not None and d['approved_at'] is not None and d['approved_by']!=d['registered_by']
                     revoked=d['revoked_by'] is not None or d['revoked_at'] is not None
                     records.append(dict(key_id=d['key'],device=d['device'],status='REVOKED' if revoked else 'UNVERIFIED' if not valid else 'APPROVED' if approved and d['active'] else 'INACTIVE' if approved else 'PENDING' if not d['active'] else 'UNVERIFIED',
+                        # Historical signed receipts remain reviewable after terminal credential revocation.
+                        # The read endpoint independently scopes and verifies receipts; revocation blocks new telemetry.
                         can_measure=bool(measurement and approved),
                         can_approve=bool('APPROVE' in actions and valid and not approved and not revoked and not d['active'] and d['registered_by']!=p['actor']),
                         can_revoke=bool('REVOKE' in actions and valid and not revoked),

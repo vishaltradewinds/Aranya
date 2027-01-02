@@ -48,7 +48,7 @@ for root,user in ((Path("wolfi-web"),"65532:65532"),(Path("wolfi-web/paired-api"
     assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
     assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
     scan=json.loads(scan_path.read_text())
-    assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in scan["Results"])
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type") in ("wolfi","chainguard") for r in scan["Results"])
     assert not any(r.get("Vulnerabilities") for r in scan["Results"])
     assert scan.get("Metadata",{}).get("ImageID") in (None,image)
     sbom=json.loads(sbom_path.read_text())
@@ -57,6 +57,125 @@ runtime=json.loads(Path("wolfi-web/runtime.json").read_text())
 assert runtime["node"]=="v24.24.0" and runtime["uid"]==runtime["gid"]==65532
 assert runtime["production_authorized"] is False
 assert runtime["diagnostic_runtime_deviation"] is True
+PY
+        ;;
+    wolfi-node22)
+        test "${GITHUB_ACTIONS:-false}" = true
+        case "${ARANYA_PAIR_WOLFI:-0}" in 1|2) ;; *) exit 1 ;; esac
+        api_receipt_dir=wolfi-qualification
+        web_image=aranya-web-wolfi-node22-diagnostic
+        web_identity_file=qualification/web-wolfi-image.txt
+        web_browser_prefix=qualification/web-wolfi-node22
+        python3 - <<'PY'
+import hashlib,json,re,subprocess
+from pathlib import Path
+commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
+api_base=Path("wolfi-qualification/base.txt").read_text().strip()
+assert re.fullmatch(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}",api_base)
+assert Path("wolfi-qualification/wolfi-base-signature-verification.json").is_file()
+runtime_base=Path("qualification/web-glibc-dynamic-base.txt").read_text().strip()
+assert re.fullmatch(r"cgr\.dev/chainguard/glibc-dynamic@sha256:[0-9a-f]{64}",runtime_base)
+for evidence in ("web-glibc-dynamic-base-signature-verification.json","web-glibc-dynamic-base-sbom-attestation.json","web-glibc-dynamic-base-provenance-attestation.json"):
+    assert Path("qualification",evidence).is_file() and Path("qualification",evidence).stat().st_size>0
+base_image,base_marker=Path("qualification/web-glibc-dynamic-base-image.txt").read_text().split()
+assert re.fullmatch(r"sha256:[0-9a-f]{64}",base_image) and base_marker=="base-image"
+assert Path("qualification/web-glibc-dynamic-base-user.txt").is_file()
+base_scan_path=Path("qualification/web-glibc-dynamic-base-scan.json")
+base_sbom_path=Path("qualification/web-glibc-dynamic-base-sbom.cdx.json")
+base_scan=json.loads(base_scan_path.read_text())
+assert any(r.get("Class")=="os-pkgs" and r.get("Type") in ("wolfi","chainguard") for r in base_scan["Results"])
+assert not any(r.get("Vulnerabilities") for r in base_scan["Results"])
+base_sbom=json.loads(base_sbom_path.read_text())
+assert base_sbom.get("bomFormat")=="CycloneDX" and base_sbom.get("components")
+base_receipt=json.loads(Path("qualification/web-glibc-dynamic-base-scan-receipt.json").read_text())
+base_expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,image_id=base_image,scanner=scanner,
+    scan_sha256=hashlib.sha256(base_scan_path.read_bytes()).hexdigest(),sbom_sha256=hashlib.sha256(base_sbom_path.read_bytes()).hexdigest(),
+    archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+assert set(base_receipt)==set(base_expected)|{"archive_sha256"}
+assert all(base_receipt[k] is v if type(v) is bool else base_receipt[k]==v for k,v in base_expected.items())
+items=(
+    (Path("wolfi-qualification"),"image.txt","scan.json","sbom.cdx.json","scan-archive-receipt.json","10001:10001"),
+    (Path("qualification"),"web-wolfi-image.txt","web-wolfi-scan.json","web-wolfi-sbom.cdx.json","web-wolfi-scan-receipt.json","65532:65532"),
+)
+for root,image_name,scan_name,sbom_name,receipt_name,user in items:
+    image,actual_user=(root/image_name).read_text().split()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}",image) and actual_user==user
+    scan_path=root/scan_name
+    sbom_path=root/sbom_name
+    receipt=json.loads((root/receipt_name).read_text())
+    expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,
+        image_id=image,scanner=scanner,scan_sha256=hashlib.sha256(scan_path.read_bytes()).hexdigest(),
+        sbom_sha256=hashlib.sha256(sbom_path.read_bytes()).hexdigest(),
+        archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+    assert set(receipt)==set(expected)|{"archive_sha256"}
+    assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
+    assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
+    scan=json.loads(scan_path.read_text())
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type")=="wolfi" for r in scan["Results"])
+    assert not any(r.get("Vulnerabilities") for r in scan["Results"])
+    assert scan.get("Metadata",{}).get("ImageID") in (None,image)
+    sbom=json.loads(sbom_path.read_text())
+    assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
+release=json.loads(Path("qualification/web-wolfi-node-release.json").read_text())
+assert release["version"]=="v22.23.5" and release["npm_version"]=="10.9.9"
+assert release["release_keys_commit"]=="aa9c60e03ede6da1e133786ee621a6083b3a5e71"
+assert release["expected_signed_sha256"]=="cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
+assert release["archive_sha256"]==release["expected_signed_sha256"]
+assert release["release_keys_commit_verified"] is True
+assert release["signature_status_file"]=="web-wolfi-node-signature-verification.txt"
+status=Path("qualification/web-wolfi-node-signature-verification.txt").read_text()
+assert "[GNUPG:] VALIDSIG " in status
+commit=json.loads(Path("qualification/web-wolfi-release-keys-commit.json").read_text())
+assert commit["sha"]==release["release_keys_commit"] and commit["commit"]["verification"]["verified"] is True
+assert release["production_authorized"] is False
+assert Path("qualification/web-glibc-dynamic-base.txt").read_text().strip()==runtime_base
+runtime=json.loads(Path("qualification/web-wolfi-runtime.json").read_text())
+assert runtime["node"]=="v22.23.5" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["base_digest"]==runtime_base
+assert runtime["node_archive_sha256"]==release["archive_sha256"]
+assert runtime["production_authorized"] is False
+assert Path("qualification/web-wolfi-node-modules-build.sha256").read_bytes()==Path("qualification/web-wolfi-node-modules-runtime.sha256").read_bytes()
+PY
+        ;;
+    distroless-node22)
+        test "${GITHUB_ACTIONS:-false}" = true
+        case "${ARANYA_PAIR_WOLFI:-0}" in 1|2) ;; *) exit 1 ;; esac
+        api_receipt_dir=wolfi-qualification
+        web_image=aranya-web-upstream-diagnostic
+        web_identity_file=qualification/web-upstream-image.txt
+        web_browser_prefix=qualification/web-upstream
+        python3 - <<'PY'
+import hashlib,json,re,subprocess
+from pathlib import Path
+commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+scanner="aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
+items=(
+    (Path("wolfi-qualification"),"image.txt","scan.json","sbom.cdx.json","scan-archive-receipt.json","10001:10001","wolfi"),
+    (Path("qualification"),"web-upstream-image.txt","web-upstream-scan.json","web-upstream-sbom.cdx.json","web-upstream-scan-receipt.json","65532:65532","debian"),
+)
+for root,image_name,scan_name,sbom_name,receipt_name,user,os_type in items:
+    image,actual_user=(root/image_name).read_text().split()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}",image) and actual_user==user
+    scan_path=root/scan_name
+    sbom_path=root/sbom_name
+    receipt=json.loads((root/receipt_name).read_text())
+    expected=dict(contract="ARANYA-SCAN-ARCHIVE-RECEIPT/1",source_commit=commit,
+        image_id=image,scanner=scanner,scan_sha256=hashlib.sha256(scan_path.read_bytes()).hexdigest(),
+        sbom_sha256=hashlib.sha256(sbom_path.read_bytes()).hexdigest(),
+        archive_config_verified=True,same_archive_scan_and_sbom=True,production_authorized=False)
+    assert set(receipt)==set(expected)|{"archive_sha256"}
+    assert re.fullmatch(r"[0-9a-f]{64}",receipt["archive_sha256"])
+    assert all(receipt[k] is v if type(v) is bool else receipt[k]==v for k,v in expected.items())
+    scan=json.loads(scan_path.read_text())
+    assert any(r.get("Class")=="os-pkgs" and r.get("Type")==os_type for r in scan["Results"])
+    assert not any(r.get("Vulnerabilities") for r in scan["Results"])
+    assert scan.get("Metadata",{}).get("ImageID") in (None,image)
+    sbom=json.loads(sbom_path.read_text())
+    assert sbom.get("bomFormat")=="CycloneDX" and sbom.get("components")
+runtime=json.loads(Path("qualification/web-upstream-runtime.json").read_text())
+assert runtime["node"]=="v22.23.5" and runtime["uid"]==runtime["gid"]==65532
+assert runtime["production_authorized"] is False
 PY
         ;;
     *) echo "Unsupported frontend evidence profile" >&2; exit 1 ;;
@@ -379,7 +498,7 @@ if [ -n "$api_expected" ]; then
             sleep 1
         done
         docker exec "$epoch_runtime_cid" python -c 'from pathlib import Path; Path("/qualification-control/bridge-ready.json").unlink()'
-        grant_cid=aranya-epoch-mutation-browser
+        grant_cid=aranya-epoch-mutation-probe
         docker run -d --name "$grant_cid" --network "container:$epoch_runtime_cid" --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=64m --cap-drop ALL --security-opt no-new-privileges \
             --mount "type=bind,src=$control,dst=/qualification-control" -e ARANYA_EPOCH_RUNTIME_BRIDGE=1 \

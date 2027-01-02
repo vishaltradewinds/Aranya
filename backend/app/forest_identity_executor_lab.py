@@ -91,8 +91,61 @@ def execute(connection, request_id):
             t=fi("proofs"); v=one(t,t.c.request_id==request_id)
             if not valid_digest(v["provider_evidence_sha256"]): raise ValueError("Proof evidence missing")
             proof=Proof(v["user_id"],ORG,v["binding_sha256"],v["verified_at"],v["valid_until"],v["revoked"])
+        # Both independently authenticated recording consents must be present
+        # and still current. The recorder gateway verified each Ed25519 session
+        # before inserting its immutable consent row; this transaction binds
+        # those rows to the exact request, approval, actors and current epochs.
+        consents=fi("consents")
+        request_consent=one(consents,sa.and_(consents.c.request_id==request_id,
+                                             consents.c.stage=="REQUEST"))
+        approval_consent=one(consents,sa.and_(consents.c.request_id==request_id,
+                                              consents.c.stage=="APPROVE"))
         # Database wall clock after acquiring the locks (not transaction start).
         now=c.execute(sa.text("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")).scalar_one()
+        expected_consents=(
+            ("REQUEST",request.initiator_id,request.initiator_authority_id,request.created_at,None),
+            ("APPROVE",approval.approver_id,approval.authority_id,approval.approved_at,request_id),
+        )
+        seen_sessions=set()
+        for consent,expected in zip((request_consent,approval_consent),expected_consents):
+            stage,actor_id,authority_id,minimum_time,approval_link=expected
+            actor_epoch=optional(epochs,epochs.c.user_id==actor_id)
+            if (consent["organization_id"]!=ORG or consent["target_id"]!=request.target_id
+                    or consent["action"]!=request.action.value
+                    or consent["target_role"]!=request.target_role.value
+                    or consent["request_digest"]!=request.digest()
+                    or consent["actor_id"]!=actor_id or consent["authority_id"]!=authority_id
+                    or consent["approval_request_id"]!=approval_link
+                    or type(consent["actor_epoch"]) is not int or actor_epoch is None
+                    or consent["actor_epoch"]!=actor_epoch["epoch"]
+                    or consent["actor_receipt_id"]!=actor_epoch["last_request_id"]
+                    or type(consent["recorded_at"]) is not int
+                    or consent["recorded_at"]<minimum_time or consent["recorded_at"]>now
+                    or type(consent["session_expires"]) is not int or consent["session_expires"]<=now
+                    or not (0<consent["session_expires"]-consent["recorded_at"]<=300)
+                    or consent["issuer"]!="https://forest-record-fixture.example.test"
+                    or consent["key_id"]!="fixture"
+                    or any(not valid_digest(consent[k]) for k in
+                           ("key_sha256","session_sha256","delegation_sha256","proof_sha256"))
+                    or consent["delegation_sha256"]!=auths[authority_id]["delegation_evidence_sha256"]):
+                raise ValueError("Current authenticated consent linkage required")
+            if stage=="APPROVE" and consent["recorded_at"]<request_consent["recorded_at"]:
+                raise ValueError("Approval predates requester consent")
+            if consent["session_sha256"] in seen_sessions:
+                raise ValueError("Independent session consent required")
+            seen_sessions.add(consent["session_sha256"])
+            actor_receipt=one(receipts,sa.and_(receipts.c.request_id==consent["actor_receipt_id"],
+                receipts.c.target_id==actor_id,receipts.c.after_epoch==consent["actor_epoch"]))
+            actor_proof=one(fi("proofs"),fi("proofs").c.request_id==consent["actor_receipt_id"])
+            if (actor_receipt["action"] not in ("ENROLL","REACTIVATE")
+                    or actor_proof["user_id"]!=actor_id
+                    or actor_proof["revoked"] is not False
+                    or actor_proof["verified_at"]>now or actor_proof["valid_until"]<=now
+                    or actor_proof["provider_evidence_sha256"]!=consent["proof_sha256"]
+                    or actor_proof["binding_sha256"]!=actor_epoch["binding_sha256"]):
+                raise ValueError("Current administrator identity proof required")
+        if approval_consent["recorded_at"]!=approval.approved_at:
+            raise ValueError("Approval consent timestamp mismatch")
         result=plan(request,approval,delegation(request.initiator_authority_id),
                     delegation(approval.authority_id),target,proof,now=now,synthetic=True)
         digest=sha256(json.dumps(result,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()

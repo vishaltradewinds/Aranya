@@ -41,7 +41,7 @@ def connected(page, token, mode, unit=UNIT):
     page.locator('main form select').select_option(mode)
     page.get_by_role('button',name='Connect',exact=True).click()
     expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_be_visible()
-    expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+    expect(page.get_by_role('button',name='↻ Refresh',exact=True)).to_be_enabled()
 
 
 def disconnected(page):
@@ -172,14 +172,23 @@ def preparedness_browser(page,tokens):
 
 def run(page, tokens):
     step = 'initial navigation'
+    browser_errors = []
+    page.on('pageerror', lambda error: browser_errors.append(type(error).__name__))
+    navigation_status = None
     try:
-        page.goto(WEB,wait_until='networkidle')
-        expect(page.get_by_role('heading',name='Virtual Operations Centre')).to_be_visible()
+        navigation = page.goto(WEB,wait_until='domcontentloaded')
+        navigation_status = navigation.status if navigation is not None else None
+        expect(page.get_by_role('heading',name='Forest Operations Centre')).to_be_visible()
         step = 'wrong jurisdiction denied'
         page.get_by_label('Unit identifier').fill('unassigned-beat')
         page.get_by_label('Lab access token').fill(tokens['field'])
-        page.get_by_role('button',name='Connect',exact=True).click()
-        expect(page.get_by_text('Request denied or unavailable (HTTP 404)',exact=True)).to_be_visible()
+        with page.expect_response(lambda response:
+            response.request.method == 'GET' and
+            response.url.endswith('/api/v1/forest/units/unassigned-beat/context')
+        ) as denied_context:
+            page.get_by_role('button',name='Connect',exact=True).click()
+        assert denied_context.value.status == 404, 'Wrong-jurisdiction context must be denied with HTTP 404'
+        expect(page.get_by_text('Request denied or unavailable',exact=False)).to_be_visible()
         expect(page.get_by_role('heading',name='Synthetic beat',exact=True)).to_have_count(0)
         step = 'field workspace connection'
         connected(page,tokens['field'],'field')
@@ -564,7 +573,7 @@ def run(page, tokens):
         page.route(route_pattern,fail_observation)
         try:
             queue.get_by_role('button',name='Retry exact draft').click()
-            expect(page.get_by_role('button',name='Refresh workspace')).to_be_enabled()
+            expect(page.get_by_role('button',name='↻ Refresh',exact=True)).to_be_enabled()
             expect(queue.get_by_text('1 of 20 draft slots used.',exact=True)).to_be_visible()
         finally:
             page.unroute(route_pattern,fail_observation)
@@ -616,8 +625,118 @@ def run(page, tokens):
         expect(queue.get_by_text('0 of 20 draft slots used.',exact=True)).to_be_visible()
         assert_no_token_storage(page,tokens)
         disconnected(page)
-    except Exception:
-        # Deliberately omit raw browser exceptions, which may expose token inputs.
+    except Exception as exc:
+        # Emit only non-sensitive navigation metadata; never browser exception text,
+        # request headers, tokens, cookies, storage values or page body contents.
+        if step in ('initial navigation', 'wrong jurisdiction denied', 'field workspace connection', 'field measurement device button', 'session observation queue lost network retry'):
+            try:
+                def safe_probe(probe, fallback):
+                    try:
+                        return probe()
+                    except Exception as probe_error:
+                        return fallback
+                diagnostic = {
+                    'url': safe_probe(lambda: page.url, ''),
+                    'title': safe_probe(lambda: page.title(), ''),
+                    'ready_state': safe_probe(lambda: page.evaluate('document.readyState'), 'unavailable'),
+                    'headings': safe_probe(lambda: page.locator('h1,h2').all_text_contents()[:12], []),
+                    'navigation_status': navigation_status,
+                    'page_error_types': browser_errors[:8],
+                    'paragraphs': page.locator('p').all_text_contents()[:8],
+                    'capability_probe': page.evaluate("""async () => {
+                      try {
+                        const response = await fetch('http://127.0.0.1:8000/api/v1/platform/capabilities', {cache:'no-store'});
+                        const value = await response.json();
+                        return {
+                          status: response.status,
+                          contract: value?.contract,
+                          environment: value?.runtime?.environment,
+                          application_domain: value?.runtime?.application_domain,
+                          feature_count: Object.keys(value?.features || {}).length,
+                          forest_context_available: value?.features?.forest_context?.available,
+                          forest_context_mode: value?.features?.forest_context?.mode
+                        };
+                      } catch (error) {
+                        return {error_type: error?.name || 'unknown'};
+                      }
+                    }"""),
+                    'navigation_error_type': type(exc).__name__,
+                    'login_form_visible': page.locator('[data-session-login="true"]').count() > 0,
+                    'context_heading_count': page.get_by_role('heading',name='Synthetic beat',exact=True).count(),
+                    'weather_device_count': page.locator('[data-equipment-key="lab-weather-01"]').count(),
+                    'weather_device_text': page.locator('[data-equipment-key="lab-weather-01"]').all_text_contents()[:2],
+                    'weather_measurement_button_count': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count(),
+                    'weather_measurement_button_disabled': page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).is_disabled() if page.locator('[data-equipment-key="lab-weather-01"]').get_by_role('button',name='View measurements',exact=True).count() else None,
+                    'session_queue_text': page.get_by_role('region',name='Session-only observation queue').all_text_contents()[:2],
+                    'refresh_button_count': page.get_by_role('button',name='↻ Refresh',exact=True).count(),
+                    'refresh_button_disabled': page.get_by_role('button',name='↻ Refresh',exact=True).is_disabled() if page.get_by_role('button',name='↻ Refresh',exact=True).count() else None,
+                    'retry_button_count': page.get_by_role('button',name='Retry exact draft',exact=True).count(),
+                    'retry_button_disabled': page.get_by_role('button',name='Retry exact draft',exact=True).is_disabled() if page.get_by_role('button',name='Retry exact draft',exact=True).count() else None,
+                    'visible_error_paragraphs': page.locator('main .messages p').all_text_contents()[:5],
+                    'main_heading_text': page.locator('main h1,main h2').all_text_contents()[:12],
+                    'capability_contract': page.evaluate("""async () => {
+                      try {
+                        const response = await fetch('http://127.0.0.1:8000/api/v1/platform/capabilities', {
+                          method: 'GET', cache: 'no-store', credentials: 'omit'
+                        });
+                        const value = await response.json();
+                        const features = value && value.features;
+                        const featureValues = features && typeof features === 'object' ? Object.values(features) : [];
+                        const openapiResponse = await fetch('http://127.0.0.1:8000/openapi.json', {
+                          method: 'GET', cache: 'no-store', credentials: 'omit'
+                        });
+                        const openapi = openapiResponse.ok ? await openapiResponse.json() : null;
+                        const registeredContextPaths = openapi?.paths && typeof openapi.paths === 'object'
+                          ? Object.keys(openapi.paths).filter(path => path.endsWith('/context')).sort()
+                          : [];
+                        const invalid = [];
+                        if (value?.contract !== 'ARANYA-CAPABILITIES/1') invalid.push('contract');
+                        if (!['development','test','staging','production'].includes(value?.runtime?.environment)) invalid.push('runtime.environment');
+                        if (!['forest','economy','combined_lab'].includes(value?.runtime?.application_domain)) invalid.push('runtime.application_domain');
+                        if (typeof value?.runtime?.simulation !== 'boolean') invalid.push('runtime.simulation');
+                        if (value?.runtime?.release_state !== 'HOLD') invalid.push('runtime.release_state');
+                        if (typeof value?.domains?.forest !== 'boolean' || typeof value?.domains?.economy !== 'boolean') invalid.push('domains');
+                        if (typeof value?.authorization_notice !== 'string' || !value.authorization_notice) invalid.push('authorization_notice');
+                        if (!features || featureValues.length !== 8) invalid.push('features.count');
+                        if (featureValues.some(feature => !feature || typeof feature.available !== 'boolean' ||
+                            !['managed','simulation','advisory','unavailable'].includes(feature.mode) ||
+                            typeof feature.reason !== 'string' || !feature.reason)) invalid.push('features.shape');
+                        return {
+                          http_status: response.status,
+                          contract: value?.contract ?? null,
+                          runtime_environment: value?.runtime?.environment ?? null,
+                          application_domain: value?.runtime?.application_domain ?? null,
+                          simulation_type: typeof value?.runtime?.simulation,
+                          release_state: value?.runtime?.release_state ?? null,
+                          domain_keys: value?.domains ? Object.keys(value.domains).sort() : [],
+                          domain_forest_enabled: value?.domains?.forest ?? null,
+                          openapi_status: openapiResponse.status,
+                          registered_context_paths: registeredContextPaths,
+                          feature_keys: features ? Object.keys(features).sort() : [],
+                          feature_count: featureValues.length,
+                          forest_context: features?.forest_context ? {
+                            available: features.forest_context.available,
+                            mode: features.forest_context.mode,
+                            reason: features.forest_context.reason,
+                          } : null,
+                          forest_observations: features?.forest_observations ? {
+                            available: features.forest_observations.available,
+                            mode: features.forest_observations.mode,
+                            reason: features.forest_observations.reason,
+                          } : null,
+                          invalid,
+                        };
+                      } catch (error) {
+                        return { fetch_error_type: error?.name ?? 'Error' };
+                      }
+                    }"""),
+                }
+                print('FOREST_BROWSER_NAVIGATION_DIAGNOSTIC '+json.dumps(diagnostic,sort_keys=True),flush=True)
+            except Exception as diagnostic_error:
+                print('FOREST_BROWSER_NAVIGATION_DIAGNOSTIC '+json.dumps({
+                    'navigation_error_type':type(exc).__name__,
+                    'diagnostic_error_type':type(diagnostic_error).__name__,
+                },sort_keys=True),flush=True)
         raise RuntimeError('Browser acceptance failed at: '+step) from None
 
 

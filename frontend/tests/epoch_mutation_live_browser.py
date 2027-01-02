@@ -2,7 +2,7 @@
 import hashlib,json,subprocess,time
 from playwright.sync_api import sync_playwright,expect
 
-CONTAINER="aranya-epoch-mutation-browser"
+CONTAINER="aranya-epoch-mutation-probe"
 ROOT="/tmp/aranya-epoch-mutation-browser"
 WEB="http://127.0.0.1:3000/economy"
 API="http://127.0.0.1:8000"
@@ -31,7 +31,7 @@ def main():
                 page.get_by_label("Commercial access token").fill(token)
                 page.get_by_role("button",name="Connect",exact=True).click()
                 if ok:expect(page.get_by_text("SCOPED EPOCH QUALIFICATION SESSION")).to_be_visible()
-                else:expect(page.get_by_role("status")).to_contain_text("Connection denied")
+                else:expect(page.get_by_text("Connection denied",exact=True)).to_be_visible()
             login(f["stale"],False);checks+=1
             login(f["token"],True);checks+=1
             def open_task(j,t):

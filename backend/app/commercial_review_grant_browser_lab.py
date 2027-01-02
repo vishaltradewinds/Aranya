@@ -125,6 +125,27 @@ def main(*,governed_dashboard=False):
         app=FastAPI()
         app.add_middleware(CORSMiddleware,allow_origins=["http://127.0.0.1:3000"],allow_methods=["GET","POST"],allow_headers=["Authorization","Content-Type"])
         app.include_router(make_router(service,trust,executor,governed_dashboard=governed_dashboard))
+        @app.get("/api/v1/platform/capabilities")
+        def lab_capabilities():
+            # The browser lab is an isolated synthetic fixture. Advertise only
+            # the UI capabilities needed to render its qualification panels;
+            # this response is not an authorization grant.
+            def available(reason):
+                return {"available":True,"mode":"simulation","reason":reason}
+            def unavailable(reason):
+                return {"available":False,"mode":"unavailable","reason":reason}
+            features={name:unavailable("Not mounted in this isolated reviewer-grant fixture.") for name in (
+                "forest_context","forest_observations","forest_advanced_workspaces",
+                "credential_challenge_exchange")}
+            features["reviewer_grant_administration"]=available("Synthetic reviewer-grant browser fixture; rendering only, not an authorization grant.")
+            features["economy_workflows"]=available("Synthetic reviewer-grant browser fixture.")
+            features["economy_identity_administration"]=available("Synthetic reviewer-grant browser fixture.")
+            return {
+                "contract":"ARANYA-CAPABILITIES/1","api_version":"0.6.0",
+                "runtime":{"environment":"test","application_domain":"combined_lab","simulation":True,"release_state":"HOLD"},
+                "domains":{"forest":True,"economy":True},"features":features,
+                "authorization_notice":"Synthetic fixture only; capabilities do not grant authorization."
+            }
         @app.get("/health/ready")
         def ready():return {"ready":True}
         uvicorn.run(app,host="0.0.0.0",port=8000,access_log=False,log_level="warning")

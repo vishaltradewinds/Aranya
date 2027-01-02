@@ -3,9 +3,10 @@ import styles from "./workspace.module.css"
 import type {EquipmentWorkspace} from "./equipment"
 import type {GatewayWorkspace} from "./gateway"
 import type {SpatialSnapshot} from "./spatial"
+import type {DeviceHealthSnapshot,DossierQueueContract} from "../../lib/aranya-contracts"
 
-type Reception={items:{set_id:string;key_id:string;status:string}[];has_more:boolean;as_of:string;simulated:boolean;physical_health_verified:boolean}
-type Dossiers={items:{payload:unknown;review_requested?:boolean}[];has_more:boolean;simulated:boolean}
+type Reception=DeviceHealthSnapshot
+type Dossiers=DossierQueueContract
 type Props={unit:string;equipment:Reception|null;inventory:EquipmentWorkspace|null;gateways:GatewayWorkspace|null;spatial:SpatialSnapshot|null;dossiers:Dossiers|null;mode:"field"|"review"|"equipment";busy:boolean}
 
 function sourceState(count:number,partial:boolean){

@@ -4,7 +4,36 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
+from .forest_authorization import lock_forest_action_context
 from .wildfire_response import _EXECUTOR
+
+from typing import Literal
+from pydantic import BaseModel, ConfigDict
+
+
+class IncidentLifecycleItemResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    observation_id: str
+    kind: Literal["SMOKE", "FLAME", "HEAT"]
+    observed_at: str
+    stage: Literal["REVIEWED_CANDIDATE", "INCIDENT_OPENED", "RESPONSE_ASSIGNED", "EXECUTION_DECLARED", "EXECUTION_INCOMPLETE", "CLOSED", "RECOVERY_ASSESSMENT_DECLARED"]
+    next_action: Literal["OPEN_INCIDENT", "ASSIGN_RESPONSE", "RECORD_EXECUTION", "CLOSE_INCIDENT", "ASSESS_RECOVERY"] | None
+    source_digest: str
+    execution_digest: str | None
+    assessment_kind: Literal["BASELINE_REQUIRED", "MONITORING_PLAN_REQUIRED", "SPECIALIST_REVIEW_REQUIRED"] | None
+
+
+class IncidentLifecycleResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_id: str
+    items: list[IncidentLifecycleItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+    ecological_outcome_verified: Literal[False]
+
 
 _GRANTS=(('can_open','wildfire:incident-open-test','forest_incident_grants'),
          ('can_assign','wildfire:response-assign-test','forest_response_grants'),
@@ -33,7 +62,7 @@ _ROWS="""SELECT o.id AS observation_id,o.kind,o.observed_at,o.payload_sha256 AS 
 def make_lifecycle_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-lifecycle-read'])
 
-    @router.get('/incident-lifecycle')
+    @router.get('/incident-lifecycle', response_model=IncidentLifecycleResponse)
     def lifecycle(response:Response,unit_id:str=Path(min_length=1,max_length=40),
                   principal:Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
@@ -51,8 +80,7 @@ def make_lifecycle_router(engine,*,simulation:bool):
             if not c.execute(text(_EXECUTOR+(' FOR SHARE OF g,u,f,o' if pg else '')),p).first():
                 raise HTTPException(404,'Lifecycle context not found')
             for flag,action,table in _GRANTS:
-                p[flag]=role_permits(principal.role,action) and bool(c.execute(
-                    text(_AUTHORITY.replace('forest_incident_grants',table)+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first())
+                p[flag]=lock_forest_action_context(c, principal, unit_id, action)
             p['can_execute']=role_permits(principal.role,'wildfire:response-execute-test')
             if not any(p[k] for k in ('can_open','can_assign','can_close','can_assess','can_execute')):
                 raise HTTPException(404,'Lifecycle context not found')

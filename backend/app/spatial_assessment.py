@@ -1,8 +1,11 @@
 """Deterministic, read-only synthetic evidence assembly, not fire inference."""
-from hashlib import sha256
 import json
+from hashlib import sha256
+from typing import Any, Literal
+
 from cryptography.exceptions import InvalidSignature
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
@@ -19,6 +22,69 @@ from .fsi_adapter import compare_fixture, fixture_location_review
 from .fsi_register import FixtureIn, grant, decode_fixture, load_fixture, store_fixture
 
 LIMIT = 100
+
+
+class SatelliteFixtureReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fixture_sha256: str
+    alert_count: int
+    received_at: str
+    simulated: Literal[True]
+    official_source_verified: Literal[False]
+    physical_activation_authorized: Literal[False]
+    feedback_sent: Literal[False]
+
+
+class SpatialAssessmentResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    set_id: str
+    run: str
+    grid: Literal["ARANYA-SYNTHETIC-LOCAL-GRID/1"]
+    current_set_position: dict[str, int]
+    position_at_event_verified: Literal[False]
+    evidence: list[dict[str, Any]]
+    receipt_count: int
+    measurement_count: int
+    suspect_or_invalid_count: int
+    pending_independent_reviews: int
+    assessment_state: Literal["REVIEW_REQUIRED", "SYNTHETIC_SIGNALS_REVIEWED", "MEASUREMENTS_ONLY", "NO_CANDIDATE_EVIDENCE"]
+    algorithm: Literal["DETERMINISTIC_EVIDENCE_ASSEMBLY/1"]
+    scientific_inputs: dict[str, Any]
+    advisory: dict[str, Any]
+    specialist_triage: dict[str, Any]
+    confidence: None
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    physical_activation_authorized: Literal[False]
+    satellite_comparison: dict[str, Any] | None = None
+
+
+class AdvisoryTaskEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_no: int
+    state: Literal["QUEUED", "RUNNING", "RETRY_READY", "ESCALATED", "COMPLETED"]
+    attempt: int
+    recorded_at: str
+    lease_until: str | None
+    algorithm: str | None
+    source_sha256: str | None
+    report_sha256: str | None
+
+
+class AdvisoryTaskHistoryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contract: Literal["ARANYA-ADVISORY-TASK-HISTORY/1"]
+    unit_id: str
+    set_id: str
+    run: str
+    state: Literal["NO_RECORDED_TASK", "QUEUED", "RUNNING", "RETRY_READY", "ESCALATED", "COMPLETED"]
+    events: list[AdvisoryTaskEventResponse]
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
+
 
 
 def observation_evidence(c, p, row, frame):
@@ -88,7 +154,7 @@ def assemble_advisory_evidence(c,p,lock):
 def make_spatial_assessment_router(engine, *, simulation: bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/asu-sets/{set_id}/spatial-assessment',tags=['synthetic-spatial-assessment'])
 
-    @router.post('/satellite-fixtures',status_code=201)
+    @router.post('/satellite-fixtures',status_code=201,response_model=SatelliteFixtureReceiptResponse)
     def ingest(body: FixtureIn, response: Response, unit_id: str=Path(min_length=1,max_length=40),
                set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), principal: Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
@@ -106,7 +172,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
             if not inserted: response.status_code=200
         return receipt
 
-    @router.get('')
+    @router.get('', response_model=SpatialAssessmentResponse)
     def read(response: Response, unit_id: str=Path(min_length=1,max_length=40),
              set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'), run: str=Query(pattern=r'^[a-z0-9-]{1,20}$'),
              fixture_sha256: str | None=Query(default=None,pattern=r'^[0-9a-f]{64}$'),
@@ -152,7 +218,7 @@ def make_spatial_assessment_router(engine, *, simulation: bool):
             except (ValueError,TypeError,KeyError,OverflowError):
                 raise HTTPException(409,'Satellite comparison integrity failure') from None
         return result
-    @router.get('/task-history')
+    @router.get('/task-history', response_model=AdvisoryTaskHistoryResponse)
     def task_history(response: Response, unit_id: str=Path(min_length=1,max_length=40),
                      set_id: str=Path(pattern=r'^[A-Za-z0-9_-]{1,36}$'),
                      run: str=Query(pattern=r'^[a-z0-9-]{1,20}$'),

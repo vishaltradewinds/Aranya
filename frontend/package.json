@@ -8,7 +8,8 @@
     "build": "next build",
     "test:build-profile": "node --test tests/build-profile.test.mjs",
     "start": "next start",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:spatial": "node --test tests/spatial-validation.test.mjs"
   },
   "dependencies": {
     "next": "16.5.0",

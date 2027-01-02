@@ -2,23 +2,14 @@
 
 import {useState} from "react"
 import styles from "./workspace.module.css"
+import type {PreparednessPreviewRequest,PreparednessPreviewResponse as Preview} from "../../lib/aranya-contracts"
 
-type Preview={
-  contract:string;unit_id:string;profile:string;budget_inr:number;
-  fixture_sha256:string;input_sha256:string;result_sha256:string;
-  source_basis:string;independently_verified:boolean;simulated:boolean;
-  persisted:boolean;engineering_approval:boolean;procurement_authorized_inr:number;
-  physical_activation_authorized:boolean;
-  result:{status:string;synthetic:boolean;planning_only:boolean;authorises_dispatch:boolean;
-    authorises_operations:boolean;authorises_procurement:boolean;authorises_conservation_claims:boolean;
-    selected?:string[];cost_inr?:number;scenario_assessment?:{worst_case_basis_points:number;
-    scenarios:{scenario:string;ready:string[];unserved:string[];coverage_basis_points:number}[]}}
-}
+
 const digest=(s:string)=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)
 const percent=(n:number)=>(n/100).toFixed(2)+"%"
 
-export default function PreparednessPanel({unit,request,busy}:{unit:string;request:(body:object)=>Promise<Preview>;busy:boolean}){
-  const [profile,setProfile]=useState("central-dry")
+export default function PreparednessPanel({unit,request,busy}:{unit:string;request:(body:PreparednessPreviewRequest)=>Promise<Preview>;busy:boolean}){
+  const [profile,setProfile]=useState<PreparednessPreviewRequest["profile"]>("central-dry")
   const [budget,setBudget]=useState("2200000")
   const [result,setResult]=useState<Preview|null>(null)
   const [loading,setLoading]=useState(false)
@@ -49,7 +40,7 @@ export default function PreparednessPanel({unit,request,busy}:{unit:string;reque
     <p>Fictional planning fixtures only. No actual reserve data, equipment quotes, fire prediction, deployment or dispatch authority. Model coverage is not measured detection performance.</p>
     <form onSubmit={e=>{e.preventDefault();void calculate()}}>
       <fieldset disabled={busy||loading}>
-        <label>Fictional landscape<select value={profile} onChange={e=>{setProfile(e.target.value);setResult(null);setError("")}}>
+        <label>Fictional landscape<select value={profile} onChange={e=>{const value=e.target.value;if(value==="central-dry"||value==="steep-remote"||value==="community-mosaic")setProfile(value);setResult(null);setError("")}}>
           <option value="central-dry">Central dry forest</option><option value="steep-remote">Steep remote terrain</option><option value="community-mosaic">Community mosaic</option>
         </select></label>
         <label>Fictional budget (INR)<input type="number" required min={0} max={3000000} step={1} value={budget} onChange={e=>{setBudget(e.target.value);setResult(null);setError("")}}/></label>

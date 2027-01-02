@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY app ./app
+COPY lib ./lib
+COPY components ./components
 COPY public ./public
 COPY tsconfig.json ./tsconfig.json
 COPY next.config.mjs ./next.config.mjs

@@ -3,16 +3,19 @@
 set -euo pipefail
 test -d qualification
 docker image inspect aranya-web-qualification >/dev/null
-base=gcr.io/distroless/nodejs22-debian13:nonroot@sha256:c73ddeb03e1dc2d579aa111c83d6699c6b8b487e35c0c631d4a3a20229fc25ee
-docker pull "$base"
-pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$base")
+tag=gcr.io/distroless/nodejs22-debian13:nonroot
+docker pull --platform linux/amd64 "$tag"
+pinned=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+printf '%s\n' "$pinned" | grep -E '^gcr\.io/distroless/nodejs22-debian13@sha256:[0-9a-f]{64}$' >/dev/null
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tag")" = linux/amd64
 printf '%s\n' "$pinned" > qualification/web-candidate-base.txt
-docker build --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
+docker build --platform linux/amd64 --build-arg BASE="$pinned" -t aranya-web-candidate -f - . <<'DOCKERFILE'
 ARG BASE
 FROM aranya-web-qualification AS source
-FROM $BASE
+FROM ${BASE}
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=source /usr/local/bin/node /nodejs/bin/node
 COPY --from=source --chown=65532:65532 /app /app
 USER 65532:65532
 EXPOSE 3000
@@ -25,7 +28,7 @@ cid=$(docker run -d --network none aranya-web-candidate)
 trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
 ready=0
 for i in $(seq 1 30); do
-  if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/forest").then(async r=>{if(!r.ok||!(await r.text()).includes("Virtual Operations Centre"))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
+  if docker exec "$cid" /nodejs/bin/node -e 'fetch("http://127.0.0.1:3000/").then(async r=>{if(!r.ok||!(await r.text()).includes("One living ecosystem."))process.exit(1)}).catch(()=>process.exit(1))'; then ready=1; break; fi
   sleep 1
 done
 test "$ready" = 1

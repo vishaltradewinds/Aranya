@@ -6,16 +6,53 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from .auth import Principal, current_forest_principal
 from .forest_rbac import role_permits
+from .forest_authorization import lock_forest_action_context
 
-_AUTHORITY = '''SELECT 1 FROM forest_review_grants r
-JOIN forest_context_grants g ON g.organization_id=r.organization_id AND g.unit_id=r.unit_id AND g.user_id=r.user_id
-JOIN forest_units f ON f.organization_id=r.organization_id AND f.id=r.unit_id
-JOIN organizations o ON o.id=r.organization_id
-JOIN users u ON u.id=r.user_id AND u.organization_id=r.organization_id
-WHERE r.organization_id=:org AND r.unit_id=:unit AND r.user_id=:actor
-AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'
-AND r.active=true AND g.active=true AND f.active=true AND u.active=true'''
 _ELIGIBLE = "o.organization_id=:org AND o.unit_id=:unit AND o.simulated=true AND o.kind IN ('SMOKE','FLAME','HEAT') AND o.submitted_by<>:actor"
+
+
+class ReviewQueueItemResponse(BaseModel):
+    id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    note: str
+    payload_sha256: str
+
+
+class ReviewQueueResponse(BaseModel):
+    simulated: Literal[True]
+    items: list[ReviewQueueItemResponse]
+    has_more: bool
+
+
+class ReviewedCandidateItemResponse(BaseModel):
+    observation_id: str
+    kind: Literal['SMOKE', 'FLAME', 'HEAT']
+    observed_at: datetime
+    reviewed_at: datetime
+    source_digest: str
+    reason: str
+    status: Literal['REVIEWED_SYNTHETIC_CANDIDATE']
+
+
+class ReviewedCandidateResponse(BaseModel):
+    unit_id: str
+    items: list[ReviewedCandidateItemResponse]
+    has_more: bool
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+
+
+class ReviewReceiptResponse(BaseModel):
+    observation_id: str
+    reviewed_by: str
+    decision: Literal['SIMULATED_FIRE_SUPPORTED', 'DISMISSED']
+    reason: str
+    source_digest: str
+    reviewed_at: datetime
+    simulated: Literal[True]
+    operational_incident: Literal[False]
 
 
 class ReviewIn(BaseModel):
@@ -33,29 +70,26 @@ def make_review_router(engine, *, simulation: bool):
             raise HTTPException(403, 'Simulated review not permitted')
         return dict(org=principal.organization_id, unit=unit, actor=principal.user_id, role=principal.role.value)
 
-    def authorize(c, p, write=False):
-        if c.dialect.name not in {'sqlite', 'postgresql'}:
-            raise HTTPException(503, 'Unsupported database')
-        lock = ''
-        if write and c.dialect.name == 'sqlite':
+    def authorize(c, p, principal, write=False):
+        if c.dialect.name == 'sqlite' and write:
             c.exec_driver_sql('BEGIN IMMEDIATE')
-        elif write:
-            lock = ' FOR SHARE OF r,g,f,o,u'
-        if not c.execute(text(_AUTHORITY + lock), p).first():
+        elif c.dialect.name not in {'sqlite', 'postgresql'}:
+            raise HTTPException(503, 'Unsupported database')
+        if not lock_forest_action_context(c, principal, p['unit'], 'wildfire:review'):
             raise HTTPException(404, 'Review context not found')
 
-    @router.get('/units/{unit_id}/review-queue')
+    @router.get('/units/{unit_id}/review-queue', response_model=ReviewQueueResponse)
     def queue(unit_id: str = Path(min_length=1, max_length=40),
               principal: Principal = Depends(current_forest_principal)):
         p = params(principal, unit_id)
         with engine.begin() as c:
-            authorize(c, p, write=True)
+            authorize(c, p, principal, write=True)
             rows = c.execute(text('SELECT o.id, o.kind, o.observed_at, o.note, o.payload_sha256 FROM wildfire_observations o '
                 'LEFT JOIN wildfire_review_decisions d ON d.observation_id=o.id WHERE ' + _ELIGIBLE +
                 ' AND d.observation_id IS NULL ORDER BY o.observed_at,o.id LIMIT 101'), p).mappings().all()
         return {'simulated': True, 'items': [dict(row) for row in rows[:100]], 'has_more': len(rows) > 100}
 
-    @router.get('/units/{unit_id}/reviewed-candidates')
+    @router.get('/units/{unit_id}/reviewed-candidates', response_model=ReviewedCandidateResponse)
     def reviewed_candidates(response: Response, unit_id: str = Path(min_length=1,max_length=40),
                             principal: Principal = Depends(current_forest_principal)):
         """Read only the caller's supported synthetic reviews for a later handoff.
@@ -67,7 +101,7 @@ def make_review_router(engine, *, simulation: bool):
         response.headers['Cache-Control']='no-store'
         p=params(principal,unit_id)
         with engine.begin() as c:
-            authorize(c,p,write=True)
+            authorize(c,p,principal,write=True)
             lock=' FOR SHARE OF o,d' if c.dialect.name=='postgresql' else ''
             rows=c.execute(text('''SELECT o.id AS observation_id,o.kind,o.observed_at,
                 o.payload_sha256,d.source_digest,d.reviewed_at,d.reason
@@ -84,7 +118,7 @@ def make_review_router(engine, *, simulation: bool):
         return dict(unit_id=unit_id,items=items,has_more=len(rows)>100,
                     simulated=True,operational_incident=False,response_authorized=False)
 
-    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201)
+    @router.post('/units/{unit_id}/observations/{observation_id}/review', status_code=201, response_model=ReviewReceiptResponse)
     def review(payload: ReviewIn, response: Response,
                unit_id: str = Path(min_length=1, max_length=40),
                observation_id: str = Path(min_length=1, max_length=36),
@@ -93,7 +127,7 @@ def make_review_router(engine, *, simulation: bool):
         p.update(id=observation_id, decision=payload.decision, reason=payload.reason,
                  now=datetime.now(timezone.utc).isoformat())
         with engine.begin() as c:
-            authorize(c, p, write=True)
+            authorize(c, p, principal, write=True)
             lock = ' FOR UPDATE OF o' if c.dialect.name == 'postgresql' else ''
             source = c.execute(text('SELECT o.payload_sha256 FROM wildfire_observations o WHERE o.id=:id AND ' + _ELIGIBLE + lock), p).scalar_one_or_none()
             if source is None:

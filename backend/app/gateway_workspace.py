@@ -9,6 +9,53 @@ from .gateway_diagnostics import Unit,ACTIONS,binding_digest,AUTH
 from .signed_oem_diagnostics import verify_signed_capture
 from .device_health import reception_status
 
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
+class GatewayReceiptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run: str
+    sequence: int
+    received_at: datetime
+    payload_sha256: str
+    capture_sha256: str
+
+
+class GatewayKeyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key_id: str
+    gateway_id: str
+    operator_id: str
+    status: Literal["REVOKED", "APPROVED", "PENDING"]
+    can_approve: bool
+    can_revoke: bool
+    binding_sha256: str | None
+    latest_verified_receipt: GatewayReceiptResponse | None
+    reception_status: Literal["KEY_INACTIVE", "HISTORICAL_TIME_UNKNOWN", "NO_RECEIPTS", "TIME_UNKNOWN", "RECENT_RECEIPT", "STALE_RECEIPT"]
+    physical_connectivity: None
+    edge_queue_depth: None
+    physical_health_verified: Literal[False]
+
+
+class GatewaySetResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+    can_register: bool
+    keys: list[GatewayKeyResponse]
+    keys_has_more: bool
+
+
+class GatewayWorkspaceResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    unit_id: str
+    items: list[GatewaySetResponse]
+    has_more: bool
+    as_of: datetime
+    simulated: Literal[True]
+    physical_activation_authorized: Literal[False]
+    physical_health_verified: Literal[False]
+
+
 SCOPE="""SELECT s.id,s.label FROM forest_gateway_read_grants r
 JOIN forest_asu_set_grants g ON (g.organization_id,g.unit_id,g.set_id,g.user_id)=(r.organization_id,r.unit_id,r.set_id,r.user_id)
 JOIN forest_context_grants x ON (x.organization_id,x.unit_id,x.user_id)=(r.organization_id,r.unit_id,r.user_id)
@@ -39,7 +86,7 @@ def verify_latest(row,key):
 
 def make_gateway_workspace_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/forest/units/{unit_id}/gateway-workspace',tags=['synthetic-gateway-workspace'])
-    @router.get('')
+    @router.get('', response_model=GatewayWorkspaceResponse)
     def listing(unit_id:Unit,response:Response,principal:Principal=Depends(current_forest_principal)):
         response.headers['Cache-Control']='no-store'
         if not simulation or not role_permits(principal.role,'gateway:diagnostic-read'):

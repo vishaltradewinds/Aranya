@@ -375,7 +375,8 @@ def main():
         try:
             page.goto(WEB,wait_until="load")
             disconnected(page)
-            require(not requests,"Unauthenticated API request");checks+=1
+            require(all(method=="GET" and url==API+"/api/v1/platform/capabilities" for method,url in requests),
+                "Unexpected unauthenticated protected API request");checks+=1
             stage="invalid token"
             page.get_by_label("Commercial access token").fill("invalid")
             page.get_by_role("button",name="Connect",exact=True).click()

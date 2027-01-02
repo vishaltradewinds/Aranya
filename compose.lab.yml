@@ -31,7 +31,9 @@ services:
       timeout: 5s
       retries: 20
   migrate:
-    build: .
+    build:
+      context: .
+      target: legacy
     environment: *api-environment
     depends_on:
       db:
@@ -39,7 +41,9 @@ services:
     command: [alembic, upgrade, head]
     restart: 'no'
   api:
-    build: .
+    build:
+      context: .
+      target: legacy
     environment: *api-environment
     depends_on:
       migrate:

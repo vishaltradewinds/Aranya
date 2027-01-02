@@ -8,9 +8,8 @@ from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
-from .wildfire_incident import _AUTHORITY
+from .forest_authorization import lock_forest_action_context
 
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_response_grants')
 _ASSIGNEE="""SELECT 1 FROM forest_context_grants g JOIN users u
  ON (u.organization_id,u.id)=(g.organization_id,g.user_id)
  WHERE g.organization_id=:org AND g.unit_id=:unit AND g.user_id=:assignee
@@ -37,10 +36,46 @@ _EXECUTOR="""SELECT 1 FROM forest_context_grants g
  AND g.active=true AND u.active=true AND f.active=true
  AND u.role=:role AND o.org_type='FOREST_DEPARTMENT'"""
 
+class SyntheticResponseAssignmentReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    assigned_by: str
+    assigned_to: str
+    assignment_kind: Literal['SYNTHETIC_FIELD_CHECK','SYNTHETIC_RESOURCE_REVIEW','SYNTHETIC_RECOVERY_REVIEW']
+    reason: str
+    assigned_at: str
+    status: Literal['ASSIGNED_SYNTHETIC']
+    simulated: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
+class SyntheticExecutionReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    executed_by: str
+    outcome: Literal['EXERCISE_COMPLETED','EXERCISE_UNABLE_TO_COMPLETE']
+    note: str
+    execution_digest: str
+    recorded_at: str
+    status: Literal['EXECUTION_DECLARED_SYNTHETIC']
+    simulated: Literal[True]
+    independently_verified: Literal[False]
+    closure_authorized: Literal[False]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+
+
 def make_response_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-response-assignment'])
 
-    @router.post('/incidents/{observation_id}/assign-synthetic-response',status_code=201)
+    @router.post('/incidents/{observation_id}/assign-synthetic-response',status_code=201,response_model=SyntheticResponseAssignmentReceiptResponse)
     def assign(payload:AssignIn,response:Response,
                unit_id:str=Path(min_length=1,max_length=40),
                observation_id:str=Path(min_length=1,max_length=36),
@@ -59,7 +94,7 @@ def make_response_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:response-assign-test'):
                 raise HTTPException(404,'Response context not found')
             incident=c.execute(text("""SELECT source_digest FROM wildfire_synthetic_incidents
               WHERE observation_id=:id AND organization_id=:org AND unit_id=:unit AND simulated=true"""
@@ -82,7 +117,7 @@ def make_response_router(engine,*,simulation:bool):
         return {**row,'status':'ASSIGNED_SYNTHETIC','simulated':True,'operational_incident':False,
                 'response_authorized':False,'physical_activation_authorized':False}
 
-    @router.post('/incidents/{observation_id}/record-synthetic-execution',status_code=201)
+    @router.post('/incidents/{observation_id}/record-synthetic-execution',status_code=201,response_model=SyntheticExecutionReceiptResponse)
     def execute(payload:ExecutionIn,response:Response,
                 unit_id:str=Path(min_length=1,max_length=40),
                 observation_id:str=Path(min_length=1,max_length=36),

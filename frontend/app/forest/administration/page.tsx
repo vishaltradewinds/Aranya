@@ -2,13 +2,13 @@
 
 import {useEffect,useRef,useState} from "react"
 import styles from "../workspace.module.css"
+import {apiFetch} from "../../../lib/aranya-api"
 
 const ORG="synthetic-fi-org", TARGET="synthetic-fi-target"
 const ACTIONS={ "synthetic-fi-auth-login-enroll":"ENROLL", "synthetic-fi-auth-login-revoke":"REVOKE", "synthetic-fi-auth-login-reactivate":"REACTIVATE" } as const
 type Id=keyof typeof ACTIONS
 type Receipt={request_id:Id;action:string;request_digest:string;result_digest:string;before_epoch:number|null;after_epoch:number;executed_at:number}
 type Status={request_id:Id;request_digest:string;organization_id:string;target_id:string;target_role:string;action:string;expected_epoch:number|null;current_epoch:number|null;active:boolean;state:string;history:Receipt[];mutation_enabled:boolean;access_profile?:string;actor_id?:string;stage?:string;session_expires?:number;can_record?:boolean;can_approve?:boolean;can_execute?:boolean;execution_authorized:false;synthetic:true;production_authorized:false}
-const API=process.env.NEXT_PUBLIC_ARANYA_API_URL||"http://localhost:8000"
 const hex=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v)
 const own=(v:unknown):v is Id=>typeof v==="string"&&Object.prototype.hasOwnProperty.call(ACTIONS,v)
 const expected=(id:Id)=>ACTIONS[id]==="ENROLL"?null:ACTIONS[id]==="REVOKE"?0:1
@@ -60,12 +60,8 @@ export default function ForestIdentityAdministration(){
     const c=new AbortController();controller.current=c
     setStatus(null);setError("");setBusy(true);setInput("");setConfirmation("");setNotice("")
     try{
-      const u=new URL(API)
-      if(!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname)))||
-        u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Untrusted origin")
       const query=new URLSearchParams({organization:ORG,target:TARGET})
-      const response=await fetch(u.origin+"/fixture/forest/administration/"+selected+"/status?"+query,{
-        headers:{Authorization:"Bearer "+credential},cache:"no-store",redirect:"error",credentials:"omit",signal:c.signal})
+      const response=await apiFetch("/fixture/forest/administration/"+selected+"/status?"+query,{token:credential,signal:c.signal})
       if(!response.ok)throw new Error("Unavailable")
       const data=validate(await response.json(),selected)
       if(seq.current!==n)return
@@ -93,12 +89,8 @@ export default function ForestIdentityAdministration(){
     actionPending.current=true
     setBusy(true);setConfirmation("");setNotice("");setError("")
     try{
-      const u=new URL(API)
-      if(!(u.protocol==="https:"||(u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname)))||
-        u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Untrusted origin")
       const query=new URLSearchParams({organization:ORG,target:TARGET,digest:current.request_digest})
-      const response=await fetch(u.origin+"/fixture/forest/administration/"+selected+"/"+(stage==="REQUEST"?"request":"approve")+"?"+query,{
-        method:"POST",headers:{Authorization:"Bearer "+credential},cache:"no-store",redirect:"error",credentials:"omit",signal:c.signal})
+      const response=await apiFetch("/fixture/forest/administration/"+selected+"/"+(stage==="REQUEST"?"request":"approve")+"?"+query,{token:credential,method:"POST",signal:c.signal})
       if(response.status!==201)throw new Error("Recording denied")
       const receipt=await response.json()
       if(!receipt||receipt.request_id!==selected||receipt.request_digest!==current.request_digest||receipt.stage!==stage||

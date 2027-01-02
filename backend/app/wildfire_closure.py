@@ -1,5 +1,6 @@
 """Independent closure of a completed synthetic exercise, never a real fire."""
 from datetime import datetime,timezone
+from typing import Literal
 from hashlib import sha256
 import json
 from fastapi import APIRouter,Depends,HTTPException,Path,Response
@@ -8,8 +9,8 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
+from .forest_authorization import lock_forest_action_context
 
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_closure_grants')
 _SOURCE="""SELECT e.source_digest,e.execution_digest,e.executed_by,e.outcome,e.note,
  r.assigned_by,r.assigned_to,r.assignment_kind,r.reason,r.assigned_at,i.opened_by
  FROM wildfire_synthetic_executions e
@@ -25,10 +26,29 @@ class CloseIn(BaseModel):
     execution_digest:str=Field(pattern=r'^[0-9a-f]{64}$')
     reason:str=Field(min_length=1,max_length=1000)
 
+class SyntheticClosureReceiptResponse(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    observation_id: str
+    unit_id: str
+    source_digest: str
+    execution_digest: str
+    closed_by: str
+    reason: str
+    closed_at: str
+    status: Literal['CLOSED_SYNTHETIC']
+    simulated: Literal[True]
+    execution_digest_verified: Literal[True]
+    operational_incident: Literal[False]
+    response_authorized: Literal[False]
+    physical_activation_authorized: Literal[False]
+    actual_fire_extinguished: Literal[False]
+    recovery_verified: Literal[False]
+
+
 def make_closure_router(engine,*,simulation:bool):
     router=APIRouter(prefix='/api/v1/wildfire/units/{unit_id}',tags=['synthetic-incident-closure'])
 
-    @router.post('/incidents/{observation_id}/close-synthetic-incident',status_code=201)
+    @router.post('/incidents/{observation_id}/close-synthetic-incident',status_code=201,response_model=SyntheticClosureReceiptResponse)
     def close(payload:CloseIn,response:Response,
               unit_id:str=Path(min_length=1,max_length=40),
               observation_id:str=Path(min_length=1,max_length=36),
@@ -47,7 +67,7 @@ def make_closure_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:incident-close-test'):
                 raise HTTPException(404,'Closure context not found')
             source=c.execute(text(_SOURCE+(' FOR UPDATE OF e FOR SHARE OF r,i' if pg else '')),p).mappings().one_or_none()
             if source is None:

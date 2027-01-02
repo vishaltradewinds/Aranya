@@ -1,9 +1,16 @@
 **
 !Dockerfile.lab
+!Dockerfile.wolfi-node22
+!.aranya-node-runtime/
+!.aranya-node-runtime/**
 !package.json
 !package-lock.json
 !app/
 !app/**
+!lib/
+!lib/**
+!components/
+!components/**
 !public/
 !public/**
 !tsconfig.json
