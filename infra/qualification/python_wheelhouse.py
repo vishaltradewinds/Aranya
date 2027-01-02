@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture and verify an exact, hash-locked offline Python wheelhouse."""
 from __future__ import annotations
-import argparse, hashlib, json, re, subprocess, zipfile
+import argparse, hashlib, json, re, zipfile
 from pathlib import Path
 
 HEX=re.compile(r"^[0-9a-f]{64}$")
@@ -83,7 +83,6 @@ def main():
     v=s.add_parser("verify"); v.add_argument("--lock",required=True); v.add_argument("--wheels",required=True); v.add_argument("--manifest",required=True)
     a=p.parse_args()
     if a.command=="capture":
-        subprocess.run(["python3","-m","pip","download","--require-hashes","--only-binary=:all:","--no-deps","-r",a.lock,"-d",a.wheels],check=True)
         records=validate(Path(a.wheels),Path(a.lock),Path(a.manifest))
         print(f"Captured {len(records)} hash-locked wheels; not authoritative until signed snapshot publication")
     else:
