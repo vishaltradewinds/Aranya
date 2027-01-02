@@ -1,9 +1,10 @@
 """Read-only canonical account resolution for managed forest and commercial identities.
 
 A signed epoch is accepted only when it matches the current canonical identity
-history and an active, unrevoked enrollment/reactivation proof. This is a
-pre-request snapshot; callers still need transaction-bound authorization for
-writes. No grants, credential exchange, migration, or production authority.
+history and an active, unrevoked enrollment/reactivation proof. Default calls
+are pre-request snapshots; lock=True revalidates and row-locks the Forest
+identity chain on the caller's transaction connection. No grants, credential
+exchange, migration, or production authority.
 """
 import time
 from sqlalchemy import text
