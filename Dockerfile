@@ -32,7 +32,9 @@ COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.l
 COPY snapshot-input /opt/aranya-wolfi-snapshot
 RUN set -eux; \
     test -s /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
-    python3 -c 'import json,pathlib; r=json.loads(pathlib.Path("/opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json").read_text()); assert r.get("schema")=="aranya.wolfi-snapshot-consumer-receipt.v1" and r.get("cosign_verified_before_pull") is True and r.get("network_package_fallback") is False'; \
+    grep -Fq '"schema": "aranya.wolfi-snapshot-consumer-receipt.v1"' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
+    grep -Fq '"cosign_verified_before_pull": true' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
+    grep -Fq '"network_package_fallback": false' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
     for key in /opt/aranya-wolfi-snapshot/keys/*; do \
       test -f "$key"; name="$(basename "$key")"; \
       if test -e "/etc/apk/keys/$name"; then cmp "$key" "/etc/apk/keys/$name"; \
@@ -45,7 +47,7 @@ RUN set -eux; \
     python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
     rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual
 FROM os AS build
-RUN apk add --no-cache py3.11-pip
+RUN apk add --no-network --no-cache /opt/aranya-wolfi-snapshot/packages/py3.11-pip-*.apk
 WORKDIR /app
 COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
 COPY backend/app ./app
