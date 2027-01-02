@@ -40,10 +40,21 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     if receipt.get("fetch_command") != "apk fetch --recursive with exact locked package specifications": fail("Unexpected APK fetch command")
     expected_keys={k["filename"]:k["sha256"] for k in keys}
     if receipt.get("repository_keys_sha256") != expected_keys: fail("Fetch receipt repository-key digest mismatch")
+    repository_lock=read_json(root/"metadata"/"repository-lock.json")
+    if not isinstance(repository_lock,dict) or repository_lock.get("schema")!="aranya.wolfi-apk-repository-lock.v1" or repository_lock.get("approved") is not True: fail("Snapshot lacks an approved repository-state lock")
+    approval=repository_lock.get("approval")
+    if not isinstance(approval,dict) or not all(isinstance(approval.get(k),str) and approval[k].strip() for k in ("authority","reference","approved_at")): fail("Repository lock approval record is incomplete")
     repository=read_json(root/"metadata"/"repository-metadata.json")
     if not isinstance(repository,dict): fail("Invalid repository metadata")
     if repository.get("capture_is_authoritative") is not False: fail("Unsafe repository metadata authority flag")
     if repository.get("architecture") != architecture or repository.get("base_image_digest") != base_digest: fail("Repository metadata target mismatch")
+    if repository_lock.get("repository_id") != repository.get("repository_id") or repository_lock.get("architecture") != architecture: fail("Approved repository lock target mismatch")
+    if repository_lock.get("base_image_digest") != base_digest or repository_lock.get("tool_image_digest") != repository.get("tool_image_digest"): fail("Approved repository lock image mismatch")
+    if repository_lock.get("apk_version") != repository.get("apk_version"): fail("APK tool version differs from approved repository lock")
+    if repository_lock.get("repositories") != repository.get("repositories"): fail("Repository list differs from approved repository lock")
+    if repository_lock.get("repository_config_sha256") != repository.get("repository_config_sha256"): fail("Repository config differs from approved repository lock")
+    if repository_lock.get("index_archive_sha256") != repository.get("index_sha256"): fail("Repository index digest differs from approved repository lock")
+    if repository_lock.get("repository_keys_sha256") != {k["filename"]:k["sha256"] for k in keys}: fail("Repository signing keys differ from approved repository lock")
     if repository.get("tool_image_digest") != base_digest: fail("APK tool image digest mismatch")
     if repository.get("index_sha256") != metadata.get("APKINDEXES.tar.gz"): fail("Repository metadata index digest mismatch")
     if repository.get("package_count") != len(records): fail("Repository metadata package count mismatch")
@@ -84,7 +95,7 @@ def create(args):
     actual={f"{r['name']}-{r['version']}" for r in records}
     if actual != lock: fail("Snapshot package inventory differs from the governed lock")
     metadata={}
-    for name in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json"):
+    for name in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json"):
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink(): fail(f"Missing repository metadata: {name}")
         metadata[name]=sha(p)
