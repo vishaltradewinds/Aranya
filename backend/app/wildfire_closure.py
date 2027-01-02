@@ -9,8 +9,8 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
+from .forest_authorization import lock_forest_action_context
 
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_closure_grants')
 _SOURCE="""SELECT e.source_digest,e.execution_digest,e.executed_by,e.outcome,e.note,
  r.assigned_by,r.assigned_to,r.assignment_kind,r.reason,r.assigned_at,i.opened_by
  FROM wildfire_synthetic_executions e
@@ -67,7 +67,7 @@ def make_closure_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:incident-close-test'):
                 raise HTTPException(404,'Closure context not found')
             source=c.execute(text(_SOURCE+(' FOR UPDATE OF e FOR SHARE OF r,i' if pg else '')),p).mappings().one_or_none()
             if source is None:
