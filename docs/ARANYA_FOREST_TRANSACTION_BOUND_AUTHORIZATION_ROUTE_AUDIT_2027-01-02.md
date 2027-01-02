@@ -144,3 +144,14 @@ The shared helper is now also used by the following simulation-only routes/proje
 The legacy per-router grant SQL was removed from review, incident, closure and recovery. The response assignment query was removed as well; its executor-context query remains because execution authority is the specific active assignment rather than a separate action-grant table.
 
 **Remaining limitations:** the shared helper currently serializes membership/grant checks only for the grant-table-backed actions listed in its allow-list. It does not yet bind managed identity/session revocation state to this transaction, provide a generic actor-context guard for assignment execution, or implement statutory authority instruments. Dossier, device, gateway, spatial, measurement and equipment simulation routes are not yet migrated. Worker/CLI/script and database-role paths remain outside this route-focused pass. No tests, builds, typechecks or runtime validation were performed.
+
+
+## 11. Transaction-local managed identity epoch revalidation
+
+Source implementation now adds `lock_forest_identity(connection, principal)` to `backend/app/forest_authorization.py` and invokes it before action-role/grant checks in `lock_forest_action_context`.
+
+For managed principals, the helper requires signed `identity_epoch` and `session_expires`, rejects expired sessions, then calls `resolve_current(..., lock=True)` using the exact same SQLAlchemy connection/transaction as the protected action. The locked resolver rechecks the current user, Forest Department organization, role, canonical identity epoch, latest enrollment/reactivation receipt and unrevoked/unexpired proof; PostgreSQL applies `FOR SHARE` locks to the identity-chain rows. This makes a concurrent epoch/proof revocation serialize against the protected action, subject to the database transaction isolation and all revocation writers using the same canonical rows.
+
+The legacy principal path remains accepted only for `ARANYA_ENV=test` and `ARANYA_SIMULATION=true`; it has no managed epoch and is not an operational identity profile. SQLite lock semantics remain qualification-only and are not evidence of production concurrency safety.
+
+**Residuals:** this is an identity-epoch/session-expiry revalidation, not a separate per-device/per-session revocation registry. Any future independent session revocation mechanism must be added to the same transaction and lock set. The proof validity timestamp is evaluated at the transaction query; very long-running actions must keep transaction duration bounded. Current row-lock behavior and all caller transaction boundaries remain unvalidated. No tests, builds, typechecks, CI or database operations were run.
