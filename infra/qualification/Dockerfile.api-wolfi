@@ -4,7 +4,7 @@ FROM $BASE AS os
 USER 0
 COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
 RUN set -eux; \
-    apk add --no-cache python-3.11=3.11.18-r2 ca-certificates=20261118-r0; \
+    apk add --no-cache python-3.11=3.11.18-r2 ca-certificates=20261118-r0 libstdc++=16.2.0-r6 ncurses=6.6.20261226-r0 ncurses-terminfo-base=6.6.20261226-r0; \
     apk info -v | sort > /tmp/wolfi-api-os-packages.actual; \
     diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual; \
     python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
