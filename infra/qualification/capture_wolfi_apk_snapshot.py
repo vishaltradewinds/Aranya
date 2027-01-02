@@ -117,7 +117,7 @@ def main():
       "repository_id":a.repository_id,"base_image_digest":a.base_digest,
       "architecture":a.architecture,"repositories":repos.read_text().splitlines(),
       "tool_image_digest":a.tool_image,"apk_version":apk_version,
-      "index_file":"APKINDEX.tar.gz","index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
+      "index_archive":"APKINDEXES.tar.gz","index_files":[x.name for x in indexes],"index_sha256":sha(root/"metadata"/"APKINDEXES.tar.gz"),
       "repository_config_sha256":hashlib.sha256(repos.read_bytes()).hexdigest(),
       "package_count":len(inventory),"capture_is_authoritative":False
     }
