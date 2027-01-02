@@ -34,6 +34,25 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+      - name: Verify source capture run provenance
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$ARTIFACT_NAME" = "aranya-wolfi-apk-snapshot-candidate-$SOURCE_RUN_ID"
+          gh run view "$SOURCE_RUN_ID" --json workflowName,event,headBranch,status,conclusion,headSha > "$RUNNER_TEMP/source-run.json"
+          python3 - "$RUNNER_TEMP/source-run.json" "$GITHUB_REF_NAME" <<'PY'
+          import json,sys
+          from pathlib import Path
+          run=json.loads(Path(sys.argv[1]).read_text())
+          assert run.get("workflowName")=="ARANYA Wolfi APK snapshot capture"
+          assert run.get("event")=="workflow_dispatch"
+          assert run.get("status")=="completed" and run.get("conclusion")=="success"
+          assert run.get("headSha") and run.get("headBranch")==sys.argv[2]
+          PY
       - name: Download exact reviewed capture artifact
         uses: actions/download-artifact@v4
         with:
