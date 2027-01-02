@@ -9,6 +9,7 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
+from .forest_authorization import lock_forest_action_context
 
 _AUTH=_AUTHORITY.replace('forest_incident_grants','forest_response_grants')
 _ASSIGNEE="""SELECT 1 FROM forest_context_grants g JOIN users u
@@ -95,7 +96,7 @@ def make_response_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:response-assign-test'):
                 raise HTTPException(404,'Response context not found')
             incident=c.execute(text("""SELECT source_digest FROM wildfire_synthetic_incidents
               WHERE observation_id=:id AND organization_id=:org AND unit_id=:unit AND simulated=true"""
