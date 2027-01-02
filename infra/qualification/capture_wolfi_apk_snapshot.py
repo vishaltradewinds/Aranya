@@ -46,7 +46,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--lock",required=True); p.add_argument("--repository-lock",required=True); p.add_argument("--base-digest",required=True)
     p.add_argument("--architecture",required=True); p.add_argument("--repository-id",required=True)
-    p.add_argument("--output",required=True); p.add_argument("--tool-image",required=True)
+    p.add_argument("--output",required=True); p.add_argument("--tool-image",required=True); p.add_argument("--python-wheel-lock",required=True)
     a=p.parse_args()
     repository_lock=json.loads(Path(a.repository_lock).read_text(encoding="utf-8"))
     if not isinstance(repository_lock,dict) or repository_lock.get("schema")!="aranya.wolfi-apk-repository-lock.v1" or repository_lock.get("approved") is not True:
@@ -60,11 +60,11 @@ def main():
         raise SystemExit("Repository snapshot lock image digest mismatch")
     if not a.base_digest.startswith("cgr.dev/chainguard/wolfi-base@sha256:") or len(a.base_digest.rsplit(":",1)[-1])!=64:
         raise SystemExit("An immutable approved Wolfi base digest is required")
-    if a.architecture not in ("x86_64","aarch64"): raise SystemExit("Unsupported architecture")
+    if a.architecture != "x86_64": raise SystemExit("The governed Python wheel lock currently supports x86_64 only")
     if not a.tool_image.startswith("cgr.dev/chainguard/wolfi-base@sha256:") or len(a.tool_image.rsplit(":",1)[-1])!=64: raise SystemExit("Immutable approved APK tool image digest required")
     root=Path(a.output).resolve()
     if root.exists() and any(root.iterdir()): raise SystemExit("Output directory must be empty")
-    for d in ("packages","metadata","keys"): (root/d).mkdir(parents=True,exist_ok=True)
+    for d in ("packages","metadata","keys","wheels"): (root/d).mkdir(parents=True,exist_ok=True)
     lock={x.strip() for x in Path(a.lock).read_text().splitlines() if x.strip() and not x.lstrip().startswith("#")}
     if not lock: raise SystemExit("Empty package lock")
     cache=root/"apk-cache"; cache.mkdir()
@@ -145,10 +145,13 @@ def main():
     }
     (root/"metadata"/"repository-metadata.json").write_text(json.dumps(metadata,sort_keys=True,indent=2)+"\n")
     (root/"package-inventory.json").write_text(json.dumps({"packages":inventory},sort_keys=True,indent=2)+"\n")
+    run(["python3","infra/qualification/python_wheelhouse.py","capture",
+      "--lock",a.python_wheel_lock,"--wheels",str(root/"wheels"),
+      "--manifest",str(root/"metadata"/"python-wheelhouse-manifest.json")])
     run(["python3","infra/qualification/wolfi_apk_snapshot.py","create",
       "--input",str(root),"--output",str(root/"manifest.json"),"--lock",a.lock,
       "--base-digest",a.base_digest,"--architecture",a.architecture,
-      "--repository-id",a.repository_id])
+      "--repository-id",a.repository_id,"--python-wheel-lock",a.python_wheel_lock])
     print(f"Captured candidate bundle at {root}; not published or authorized")
 
 if __name__=="__main__": main()
