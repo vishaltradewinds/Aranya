@@ -204,3 +204,6 @@ After an engineering freeze, validation requires a separate explicit authorizati
 - Synthetic wildfire/spatial/device workflows remain synthetic.
 - Institutional authority, production identity, complete DB isolation, authoritative GIS, physical device commissioning, offline field acceptance, statutory decisions and ecological outcomes remain open.
 - PR #3 remains draft/open/unmerged; production and release remain HOLD / NO-GO.
+
+
+**F-TRUST-02 design artifact:** `docs/ARANYA_FOREST_INSTITUTIONAL_AUTHORITY_CONTRACT_2027-01-02.md` defines the proposed authority-instrument, jurisdiction, delegation, lifecycle, decision-evidence and acceptance gates. It is explicitly non-authoritative pending competent Department/legal approval; it does not create an operational authority register.
