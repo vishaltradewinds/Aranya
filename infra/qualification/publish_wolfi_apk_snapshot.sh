@@ -13,8 +13,9 @@ command -v oras >/dev/null
 command -v cosign >/dev/null
 bundle="${1:?Usage: publish_wolfi_apk_snapshot.sh BUNDLE_DIR}"
 lock="${2:-infra/qualification/wolfi-api-os-packages.lock}"
+wheel_lock="${3:-backend/requirements-qualified-linux-x86_64.txt}"
 test -d "$bundle"
-python3 infra/qualification/wolfi_apk_snapshot.py verify --input "$bundle" --lock "$lock"
+python3 infra/qualification/wolfi_apk_snapshot.py verify --input "$bundle" --lock "$lock" --python-wheel-lock "$wheel_lock"
 # The tag is unique per workflow attempt. The immutable digest, not the tag,
 # is the canonical reference and is emitted for downstream pinning.
 owner="${GITHUB_REPOSITORY%%/*}"
@@ -33,8 +34,10 @@ test -s "$bundle/metadata/APKINDEXES.tar.gz"
 test -s "$bundle/metadata/repository-metadata.json"
 test -d "$bundle/keys" && find "$bundle/keys" -maxdepth 1 -type f -print -quit | grep -q .
 test -d "$bundle/packages" && find "$bundle/packages" -maxdepth 1 -type f -name '*.apk' -print -quit | grep -q .
+test -d "$bundle/wheels" && find "$bundle/wheels" -maxdepth 1 -type f -name '*.whl' -print -quit | grep -q .
+test -s "$bundle/metadata/python-wheelhouse-manifest.json"
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-  -cf - -C "$bundle" manifest.json package-inventory.json metadata keys packages | gzip -n > "$archive"
+  -cf - -C "$bundle" manifest.json package-inventory.json metadata keys packages wheels | gzip -n > "$archive"
 test -s "$archive"
 oras push "$image:$tag" \
   "$archive:application/vnd.aranya.wolfi-apk-snapshot.bundle.v1+gzip"
