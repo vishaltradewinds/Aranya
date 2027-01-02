@@ -24,6 +24,27 @@ def read_json(path: Path):
 def lock_entries(path: Path) -> set[str]:
     return {line.strip() for line in path.read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")}
 
+def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: str, base_digest: str) -> None:
+    receipt=read_json(root/"metadata"/"package-fetch-verification.json")
+    if not isinstance(receipt,dict): fail("Invalid package-fetch verification receipt")
+    if receipt.get("verification_boundary") != "apk-fetch-exit-zero-with-system-trust-store": fail("Missing package-fetch verification boundary")
+    if receipt.get("capture_is_authoritative") is not False: fail("Unsafe capture authority flag")
+    if not isinstance(receipt.get("apk_version"),str) or not receipt["apk_version"].strip(): fail("Missing APK tooling version in fetch receipt")
+    if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
+    if receipt.get("repository_index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Fetch receipt index digest mismatch")
+    if set(receipt.get("package_filenames",[])) != {r["filename"] for r in records}: fail("Fetch receipt package list mismatch")
+    expected_keys={k["filename"]:k["sha256"] for k in keys}
+    if receipt.get("repository_keys_sha256") != expected_keys: fail("Fetch receipt repository-key digest mismatch")
+    repository=read_json(root/"metadata"/"repository-metadata.json")
+    if not isinstance(repository,dict): fail("Invalid repository metadata")
+    if repository.get("capture_is_authoritative") is not False: fail("Unsafe repository metadata authority flag")
+    if repository.get("architecture") != architecture or repository.get("base_image_digest") != base_digest: fail("Repository metadata target mismatch")
+    if repository.get("index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Repository metadata index digest mismatch")
+    if repository.get("package_count") != len(records): fail("Repository metadata package count mismatch")
+    if repository.get("apk_version") != receipt.get("apk_version"): fail("APK tooling version mismatch between receipts")
+    if not isinstance(repository.get("repositories"),list) or not repository["repositories"]: fail("Missing captured repository configuration")
+    if not isinstance(repository.get("repository_config_sha256"),str) or not HEX.fullmatch(repository["repository_config_sha256"]): fail("Invalid repository configuration digest")
+
 def create(args):
     root=Path(args.input).resolve()
     inventory=read_json(root/"package-inventory.json")
@@ -58,13 +79,7 @@ def create(args):
         if p.is_file() and not p.is_symlink():
             keys.append(dict(filename=p.name,sha256=sha(p)))
     if not keys: fail("No repository signing keys captured")
-    receipt=read_json(root/"metadata"/"package-fetch-verification.json")
-    if receipt.get("verification_boundary") != "apk-fetch-exit-zero-with-system-trust-store": fail("Missing package-fetch verification receipt")
-    if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
-    if receipt.get("repository_index_sha256") != metadata["APKINDEX.tar.gz"]: fail("Fetch receipt index digest mismatch")
-    if set(receipt.get("package_filenames",[])) != {r["filename"] for r in records}: fail("Fetch receipt package list mismatch")
-    expected_keys={k["filename"]:k["sha256"] for k in keys}
-    if receipt.get("repository_keys_sha256") != expected_keys: fail("Fetch receipt repository-key digest mismatch")
+    validate_fetch_receipt(root,records,metadata,keys,args.architecture,args.base_digest)
     manifest=dict(schema=SCHEMA,repository_id=args.repository_id,architecture=args.architecture,
       base_image_digest=args.base_digest,metadata=metadata,repository_keys=keys,packages=sorted(records,key=lambda x:(x["name"],x["version"])),
       package_count=len(records),production_authorized=False,release_authorized=False)
@@ -108,13 +123,14 @@ def verify(args):
     for key in keys:
         filename=key.get("filename") if isinstance(key,dict) else None
         digest=key.get("sha256") if isinstance(key,dict) else None
-        if not isinstance(filename,str) or not filename or "/" in filename or "\\\\" in filename or filename in seen_keys or not isinstance(digest,str) or not HEX.fullmatch(digest): fail("Invalid repository key record")
+        if not isinstance(filename,str) or not filename or "/" in filename or "\\" in filename or filename in seen_keys or not isinstance(digest,str) or not HEX.fullmatch(digest): fail("Invalid repository key record")
         seen_keys.add(filename)
         p=root/"keys"/filename
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail("Repository key fingerprint mismatch")
     key_dir=root/"keys"
     if not key_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in key_dir.iterdir()): fail("Unsafe key directory entry")
     if {x.name for x in key_dir.iterdir()} != seen_keys: fail("Unmanifested or missing repository key files")
+    validate_fetch_receipt(root,records,metadata,keys,manifest["architecture"],manifest["base_image_digest"])
     print(f"Snapshot verified structurally: {len(records)} APKs; signature identity must be verified separately")
     
 if __name__=="__main__":
