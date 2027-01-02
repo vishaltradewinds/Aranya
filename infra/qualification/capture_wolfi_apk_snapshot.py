@@ -44,10 +44,20 @@ def pkginfo(path):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--lock",required=True); p.add_argument("--base-digest",required=True)
+    p.add_argument("--lock",required=True); p.add_argument("--repository-lock",required=True); p.add_argument("--base-digest",required=True)
     p.add_argument("--architecture",required=True); p.add_argument("--repository-id",required=True)
     p.add_argument("--output",required=True); p.add_argument("--tool-image",required=True)
     a=p.parse_args()
+    repository_lock=json.loads(Path(a.repository_lock).read_text(encoding="utf-8"))
+    if not isinstance(repository_lock,dict) or repository_lock.get("schema")!="aranya.wolfi-apk-repository-lock.v1" or repository_lock.get("approved") is not True:
+        raise SystemExit("Repository snapshot lock is not explicitly approved; capture is blocked")
+    approval=repository_lock.get("approval")
+    if not isinstance(approval,dict) or not all(isinstance(approval.get(k),str) and approval[k].strip() for k in ("authority","reference","approved_at")):
+        raise SystemExit("Repository snapshot lock lacks an attributable approval record")
+    if repository_lock.get("repository_id")!=a.repository_id or repository_lock.get("architecture")!=a.architecture:
+        raise SystemExit("Repository snapshot lock target mismatch")
+    if repository_lock.get("base_image_digest")!=a.base_digest or repository_lock.get("tool_image_digest")!=a.tool_image:
+        raise SystemExit("Repository snapshot lock image digest mismatch")
     if not a.base_digest.startswith("cgr.dev/chainguard/wolfi-base@sha256:") or len(a.base_digest.rsplit(":",1)[-1])!=64:
         raise SystemExit("An immutable approved Wolfi base digest is required")
     if a.architecture not in ("x86_64","aarch64"): raise SystemExit("Unsupported architecture")
@@ -64,6 +74,12 @@ def main():
           "-v",f"{cache}:/var/cache/apk","-v",f"{root}:/snapshot",
           a.tool_image,"/bin/sh","-ec",command])
     apk_container("apk update && cp /etc/apk/repositories /snapshot/metadata/repositories.txt && cp -a /etc/apk/keys/. /snapshot/keys/")
+    repos=root/"metadata"/"repositories.txt"
+    repository_lines=repos.read_text().splitlines()
+    if repository_lines!=repository_lock.get("repositories"): raise SystemExit("Repository list differs from approved repository snapshot lock")
+    if hashlib.sha256(repos.read_bytes()).hexdigest()!=repository_lock.get("repository_config_sha256"): raise SystemExit("Repository configuration digest differs from approved lock")
+    actual_key_hashes={x.name:sha(x) for x in sorted((root/"keys").iterdir()) if x.is_file()}
+    if actual_key_hashes!=repository_lock.get("repository_keys_sha256"): raise SystemExit("Repository signing-key set differs from approved lock")
     indexes=sorted(cache.glob("APKINDEX*.tar.gz"))
     if not indexes: raise SystemExit("No cached repository APK indexes were produced")
     by_identity={}
@@ -81,6 +97,7 @@ def main():
     with tarfile.open(aggregate,"w:gz") as bundle:
         for index in indexes:
             bundle.add(index,arcname=index.name,recursive=False)
+    if sha(aggregate)!=repository_lock.get("index_archive_sha256"): raise SystemExit("Repository index archive digest differs from approved lock")
     specs=[f"{by_identity[x]['P']}={by_identity[x]['V']}" for x in sorted(lock)]
     spec_args=" ".join("'" + x.replace("'","'\\''") + "'" for x in specs)
     apk_container("apk fetch --recursive --output /snapshot/packages "+spec_args+" && "
@@ -99,7 +116,9 @@ def main():
     if not repos.is_file(): raise SystemExit("Repository configuration unavailable")
     if not any((root/"keys").iterdir()): raise SystemExit("No repository signing keys captured")
     apk_version=subprocess.check_output(["docker","run","--rm","--platform",platform,a.tool_image,"apk","--version"],text=True).strip()
+    if apk_version!=repository_lock.get("apk_version"): raise SystemExit("APK tooling version differs from approved repository lock")
     shutil.rmtree(cache)
+    shutil.copyfile(a.repository_lock,root/"metadata"/"repository-lock.json")
     fetch_receipt={
       "verification_boundary":"apk-verify-exit-zero-with-system-trust-store",
       "repository_index_update_boundary":"apk-update-exit-zero-with-pinned-image-trust-store",
