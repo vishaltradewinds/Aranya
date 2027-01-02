@@ -147,3 +147,17 @@ The Wolfi APK repository is still a mutable external package index. Explicit dir
 ## Current decision
 
 **Engineering status: exact Wolfi API package drift diagnosed and minimal source patch committed; validation not yet authorized or performed.** Source edits and validation remain gated by explicit authorization. PR #3 stays open/draft/unmerged; production remains HOLD / NO-GO.
+
+
+## Follow-up source wiring review — 2 January 2027
+
+Reviewed the current PR source at `2c03925f0f4b673dd6eed6f64bad7ccbfca007b5` without executing a build, test, scanner, package resolver, CI run or external provider operation.
+
+- **Mandatory frontend route confirmed:** the blocking `wolfi-api-qualification` job invokes `infra/qualification/build_wolfi_node22_candidate.sh`, then runs the exact scanned Wolfi API + official Node 22 frontend paired Chromium and departmental/dossier/gateway acceptance. The script verifies the pinned official Node release-keys commit, signed Node 22.23.5 archive and SHA-256, npm 10.9.9, exact lockfile, installed-module parity, non-root runtime, strict exact-image scan, CycloneDX SBOM and scan-archive receipt.
+- **The failed package matrix is diagnostic-only:** `wolfi-web-qualification` has job-level `continue-on-error: true`; its Node 22/24 APK package resolution is not the mandatory selected frontend path. Do not change the Node 22.23.5 signed-binary candidate or accept the nearest APK package version to clear that diagnostic.
+- **API pin alignment confirmed in source:** root `Dockerfile` and `infra/qualification/Dockerfile.api-wolfi` both pin the same Python, CA, libstdc++, ncurses and ncurses-terminfo-base versions and compare the complete installed inventory with `infra/qualification/wolfi-api-os-packages.lock`.
+- **No additional source patch justified by this review.** The remaining API reproducibility limitation is the mutable APK repository/index; a fully immutable, provenance-verified repository snapshot or archived signed APK inputs are still required before claiming hermetic reproducibility. No guessed snapshot URL or package mirror was introduced.
+
+### Current engineering boundary
+
+The exact Wolfi API package drift has a source-level correction, and the selected official Node 22 frontend route is already wired into the mandatory qualification job. Neither fact proves that the current PR head builds or passes qualification. Validation remains unperformed and requires the separate explicit validation authorization after engineering freeze. PR #3 remains open/draft/unmerged; production and release remain HOLD / NO-GO.
