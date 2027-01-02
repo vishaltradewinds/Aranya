@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Create/verify a deterministic Wolfi APK snapshot manifest; never resolves packages."""
+"""Create/verify a deterministic Wolfi APK and Python wheel snapshot manifest."""
 from __future__ import annotations
 import argparse, hashlib, json, re, tarfile
 from pathlib import Path
+from python_wheelhouse import verify as verify_python_wheelhouse
 
-SCHEMA = "aranya.wolfi-apk-snapshot.v2"
+SCHEMA = "aranya.wolfi-apk-snapshot.v3"
 HEX = re.compile(r"^[0-9a-f]{64}$")
 BASE = re.compile(r"^cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}$")
 
@@ -96,8 +97,9 @@ def create(args):
         records.append(dict(name=name,version=version,architecture=arch,filename=filename,sha256=sha(package)))
     actual={f"{r['name']}-{r['version']}" for r in records}
     if actual != lock: fail("Snapshot package inventory differs from the governed lock")
+    verify_python_wheelhouse(root/"wheels",Path(args.python_wheel_lock),root/"metadata"/"python-wheelhouse-manifest.json")
     metadata={}
-    for name in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json"):
+    for name in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json","python-wheelhouse-manifest.json"):
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink(): fail(f"Missing repository metadata: {name}")
         metadata[name]=sha(p)
@@ -140,10 +142,11 @@ def verify(args):
     package_dir=root/"packages"
     if not package_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in package_dir.iterdir()): fail("Unsafe package directory entry")
     if {x.name for x in package_dir.iterdir()} != listed_packages: fail("Unmanifested or missing package files")
+    verify_python_wheelhouse(root/"wheels",Path(args.python_wheel_lock),root/"metadata"/"python-wheelhouse-manifest.json")
     metadata=manifest.get("metadata")
-    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json"}: fail("Incomplete repository metadata set")
+    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json","python-wheelhouse-manifest.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
-        if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
+        if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json","python-wheelhouse-manifest.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
     keys=manifest.get("repository_keys")
@@ -170,8 +173,8 @@ def verify(args):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     sub=parser.add_subparsers(dest="command",required=True)
-    c=sub.add_parser("create"); c.add_argument("--input",required=True); c.add_argument("--output",required=True); c.add_argument("--lock",required=True); c.add_argument("--base-digest",required=True); c.add_argument("--architecture",required=True); c.add_argument("--repository-id",required=True); c.set_defaults(func=create)
-    v=sub.add_parser("verify"); v.add_argument("--input",required=True); v.add_argument("--lock",required=True); v.set_defaults(func=verify)
+    c=sub.add_parser("create"); c.add_argument("--input",required=True); c.add_argument("--output",required=True); c.add_argument("--lock",required=True); c.add_argument("--base-digest",required=True); c.add_argument("--architecture",required=True); c.add_argument("--repository-id",required=True); c.add_argument("--python-wheel-lock",required=True); c.set_defaults(func=create)
+    v=sub.add_parser("verify"); v.add_argument("--input",required=True); v.add_argument("--lock",required=True); v.add_argument("--python-wheel-lock",required=True); v.set_defaults(func=verify)
     a=parser.parse_args()
     try: a.func(a)
     except (OSError,ValueError) as e: fail(str(e))
