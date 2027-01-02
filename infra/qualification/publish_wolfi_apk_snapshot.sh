@@ -27,7 +27,7 @@ printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "${GITHUB_ACTOR:?}" --
 archive="${RUNNER_TEMP:-/tmp}/aranya-wolfi-snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
 test -s "$bundle/manifest.json"
 test -s "$bundle/package-inventory.json"
-test -s "$bundle/metadata/APKINDEX.tar.gz"
+test -s "$bundle/metadata/APKINDEXES.tar.gz"
 test -s "$bundle/metadata/repository-metadata.json"
 test -d "$bundle/keys" && find "$bundle/keys" -maxdepth 1 -type f -print -quit | grep -q .
 test -d "$bundle/packages" && find "$bundle/packages" -maxdepth 1 -type f -name '*.apk' -print -quit | grep -q .
