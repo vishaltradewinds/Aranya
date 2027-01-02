@@ -65,13 +65,22 @@ def main():
           a.tool_image,"/bin/sh","-ec",command])
     apk_container("apk update && cp /etc/apk/repositories /snapshot/metadata/repositories.txt && cp -a /etc/apk/keys/. /snapshot/keys/")
     indexes=sorted(cache.glob("APKINDEX*.tar.gz"))
-    if len(indexes)!=1: raise SystemExit(f"Expected exactly one cached repository index; found {len(indexes)}")
-    index=indexes[0]
-    shutil.copy2(index,root/"metadata"/"APKINDEX.tar.gz")
-    rows=fields_from_index(index)
-    by_identity={f"{r['P']}-{r['V']}":r for r in rows}
+    if not indexes: raise SystemExit("No cached repository APK indexes were produced")
+    by_identity={}
+    for index in indexes:
+        if index.is_symlink() or not index.is_file(): raise SystemExit("Unsafe repository index entry")
+        for row in fields_from_index(index):
+            identity=f"{row['P']}-{row['V']}"
+            previous=by_identity.get(identity)
+            if previous is not None and previous != row:
+                raise SystemExit(f"Conflicting repository metadata for exact package identity: {identity}")
+            by_identity[identity]=row
     missing=sorted(lock-set(by_identity))
-    if missing: raise SystemExit("Exact locked packages absent from signed index: "+", ".join(missing))
+    if missing: raise SystemExit("Exact locked packages absent from all signed indexes: "+", ".join(missing))
+    aggregate=root/"metadata"/"APKINDEXES.tar.gz"
+    with tarfile.open(aggregate,"w:gz") as bundle:
+        for index in indexes:
+            bundle.add(index,arcname=index.name,recursive=False)
     specs=[f"{by_identity[x]['P']}={by_identity[x]['V']}" for x in sorted(lock)]
     spec_args=" ".join("'" + x.replace("'","'\\''") + "'" for x in specs)
     apk_container("apk fetch --recursive --output /snapshot/packages "+spec_args+" && "
@@ -97,7 +106,7 @@ def main():
       "fetch_command":"apk fetch --recursive with exact locked package specifications",
       "verified_package_filenames":sorted(x["filename"] for x in inventory),
       "apk_version":apk_version,
-      "repository_index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
+      "repository_index_sha256":sha(root/"metadata"/"APKINDEXES.tar.gz"),
       "package_count":len(inventory),
       "package_filenames":sorted(x["filename"] for x in inventory),
       "repository_keys_sha256":{x.name:sha(x) for x in sorted((root/"keys").iterdir()) if x.is_file()},
