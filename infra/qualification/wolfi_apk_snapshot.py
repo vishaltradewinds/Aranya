@@ -160,6 +160,11 @@ def verify(args):
     if not key_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in key_dir.iterdir()): fail("Unsafe key directory entry")
     if {x.name for x in key_dir.iterdir()} != seen_keys: fail("Unmanifested or missing repository key files")
     validate_fetch_receipt(root,records,metadata,keys,manifest["architecture"],manifest["base_image_digest"])
+    repository=read_json(root/"metadata"/"repository-metadata.json")
+    if manifest.get("repository_id") != repository.get("repository_id"): fail("Manifest repository identifier mismatch")
+    metadata_dir=root/"metadata"
+    expected_metadata=set(metadata)
+    if not metadata_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in metadata_dir.iterdir()) or {x.name for x in metadata_dir.iterdir()} != expected_metadata: fail("Unmanifested or missing repository metadata files")
     print(f"Snapshot verified structurally: {len(records)} APKs; signature identity must be verified separately")
     
 if __name__=="__main__":
