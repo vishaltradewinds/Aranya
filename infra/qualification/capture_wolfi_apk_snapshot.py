@@ -97,7 +97,8 @@ def main():
     with tarfile.open(aggregate,"w:gz") as bundle:
         for index in indexes:
             bundle.add(index,arcname=index.name,recursive=False)
-    if sha(aggregate)!=repository_lock.get("index_archive_sha256"): raise SystemExit("Repository index archive digest differs from approved lock")
+    index_hashes={x.name:sha(x) for x in indexes}
+    if index_hashes!=repository_lock.get("index_files_sha256"): raise SystemExit("Repository index member digests differ from approved lock")
     specs=[f"{by_identity[x]['P']}={by_identity[x]['V']}" for x in sorted(lock)]
     spec_args=" ".join("'" + x.replace("'","'\\''") + "'" for x in specs)
     apk_container("apk fetch --recursive --output /snapshot/packages "+spec_args+" && "
@@ -138,7 +139,7 @@ def main():
       "repository_id":a.repository_id,"base_image_digest":a.base_digest,
       "architecture":a.architecture,"repositories":repos.read_text().splitlines(),
       "tool_image_digest":a.tool_image,"apk_version":apk_version,
-      "index_archive":"APKINDEXES.tar.gz","index_files":[x.name for x in indexes],"index_sha256":sha(root/"metadata"/"APKINDEXES.tar.gz"),
+      "index_archive":"APKINDEXES.tar.gz","index_files":[x.name for x in indexes],"index_files_sha256":index_hashes,"index_sha256":sha(root/"metadata"/"APKINDEXES.tar.gz"),
       "repository_config_sha256":hashlib.sha256(repos.read_bytes()).hexdigest(),
       "package_count":len(inventory),"capture_is_authoritative":False
     }
