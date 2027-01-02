@@ -28,6 +28,8 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     receipt=read_json(root/"metadata"/"package-fetch-verification.json")
     if not isinstance(receipt,dict): fail("Invalid package-fetch verification receipt")
     if receipt.get("verification_boundary") != "apk-verify-exit-zero-with-system-trust-store": fail("Missing package-fetch verification boundary")
+    if receipt.get("repository_index_update_boundary") != "apk-update-exit-zero-with-pinned-image-trust-store": fail("Missing repository index update boundary")
+    if receipt.get("repository_index_update_command") != "apk update using the pinned image repository trust store": fail("Unexpected repository index update command")
     if receipt.get("capture_is_authoritative") is not False: fail("Unsafe capture authority flag")
     if not isinstance(receipt.get("apk_version"),str) or not receipt["apk_version"].strip(): fail("Missing APK tooling version in fetch receipt")
     if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
