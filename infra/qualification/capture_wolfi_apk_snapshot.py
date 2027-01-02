@@ -84,6 +84,17 @@ def main():
     for key in keys.iterdir():
         if key.is_file() and not key.is_symlink(): shutil.copy2(key,root/"keys"/key.name)
     if not any((root/"keys").iterdir()): raise SystemExit("No repository signing keys captured")
+    fetch_receipt={
+      "verification_boundary":"apk-fetch-exit-zero-with-system-trust-store",
+      "command":"apk fetch --recursive with exact locked package specifications",
+      "apk_version":subprocess.check_output(["apk","--version"],text=True).strip(),
+      "repository_index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
+      "package_count":len(inventory),
+      "package_filenames":sorted(x["filename"] for x in inventory),
+      "repository_keys_sha256":{x.name:sha(x) for x in sorted((root/"keys").iterdir()) if x.is_file()},
+      "capture_is_authoritative":False
+    }
+    (root/"metadata"/"package-fetch-verification.json").write_text(json.dumps(fetch_receipt,sort_keys=True,indent=2)+"\n")
     metadata={
       "repository_id":a.repository_id,"base_image_digest":a.base_digest,
       "architecture":a.architecture,"repositories":repos.read_text().splitlines(),
