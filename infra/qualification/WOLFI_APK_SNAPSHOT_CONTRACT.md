@@ -96,3 +96,8 @@ This is source implementation only. The capture workflow has not run, no PyPI wh
 ### Wheel capture execution boundary clarification
 
 The Python wheel download itself is executed inside the same immutable Wolfi tool image, using its already-locked `py3-pip-wheel` archive and Python 3.11 interpreter. The Ubuntu runner only orchestrates Docker and performs the offline wheelhouse metadata/hash verification; it does not select wheels using its own Python version. This avoids accidental CPython 3.12 or host-platform wheel selection for the CPython 3.11 x86_64 lock. The download remains networked during the separately gated capture operation, but every resulting wheel must match the committed SHA-256 lock before it can enter the signed snapshot. No capture has been run.
+
+
+## Repository-state approval evidence packet
+
+The formal evidence requirements and decision record are maintained in `docs/ARANYA_WOLFI_APK_REPOSITORY_STATE_APPROVAL_PACKET_2027-01-02.md`. It defines the raw observation artifacts, exact lock-field mapping, independent digest/key review, approval authority requirements, and prohibited actions. The repository lock remains `approved: false` with missing observed values. This packet does not authorize the observation workflow, package capture, signing, GHCR publication or release.
