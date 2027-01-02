@@ -97,7 +97,7 @@ def main():
     run(["python3","infra/qualification/wolfi_apk_snapshot.py","create",
       "--input",str(root),"--output",str(root/"manifest.json"),"--lock",a.lock,
       "--base-digest",a.base_digest,"--architecture",a.architecture,
-      "--repository-id",a.repository_id,"--apk-tool","/sbin/apk"])
+      "--repository-id",a.repository_id])
     print(f"Captured candidate bundle at {root}; not published or authorized")
 
 if __name__=="__main__": main()
