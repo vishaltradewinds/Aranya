@@ -6,7 +6,7 @@ only exact package versions present in the committed lock and fails closed if
 the captured APK bytes do not equal that lock.
 """
 from __future__ import annotations
-import argparse, hashlib, json, shutil, subprocess, tarfile
+import argparse, hashlib, json, shutil, subprocess, sys, tarfile
 from pathlib import Path
 
 def run(args):
@@ -105,7 +105,7 @@ def main():
     }
     (root/"metadata"/"repository-metadata.json").write_text(json.dumps(metadata,sort_keys=True,indent=2)+"\n")
     (root/"package-inventory.json").write_text(json.dumps({"packages":inventory},sort_keys=True,indent=2)+"\n")
-    run(["python3","infra/qualification/wolfi_apk_snapshot.py","create",
+    run([sys.executable,"infra/qualification/wolfi_apk_snapshot.py","create",
       "--input",str(root),"--output",str(root/"manifest.json"),"--lock",a.lock,
       "--base-digest",a.base_digest,"--architecture",a.architecture,
       "--repository-id",a.repository_id])
