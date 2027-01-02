@@ -632,7 +632,7 @@ jobs:
           set -euo pipefail
           mkdir -p wolfi-web/paired-api
           base=$(cat wolfi-web/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" --build-arg WOLFI_APK_SNAPSHOT_REF="$SNAPSHOT_REF" -t aranya-api-wolfi-diagnostic .
+          docker build --network none --platform linux/amd64 --build-arg BASE="$base" --build-arg WOLFI_APK_SNAPSHOT_REF="$SNAPSHOT_REF" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-web/paired-api/image.txt
           cp wolfi-web/source-commit.txt wolfi-web/paired-api/source-commit.txt
           cp wolfi-web/base.txt wolfi-web/paired-api/base.txt
