@@ -1,0 +1,18 @@
+{
+  "schema": "aranya.wolfi-apk-repository-lock.v1",
+  "approved": false,
+  "repository_id": "wolfi-api-runtime",
+  "architecture": null,
+  "base_image_digest": "cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464",
+  "tool_image_digest": "cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464",
+  "apk_version": null,
+  "repositories": [],
+  "repository_config_sha256": null,
+  "index_archive_sha256": null,
+  "repository_keys_sha256": {},
+  "approval": {
+    "authority": null,
+    "reference": null,
+    "approved_at": null
+  }
+}
