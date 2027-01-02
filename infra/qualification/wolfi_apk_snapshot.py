@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create/verify a deterministic Wolfi APK snapshot manifest; never resolves packages."""
 from __future__ import annotations
-import argparse, hashlib, json, re
+import argparse, hashlib, json, re, tarfile
 from pathlib import Path
 
 SCHEMA = "aranya.wolfi-apk-snapshot.v1"
@@ -31,7 +31,7 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     if receipt.get("capture_is_authoritative") is not False: fail("Unsafe capture authority flag")
     if not isinstance(receipt.get("apk_version"),str) or not receipt["apk_version"].strip(): fail("Missing APK tooling version in fetch receipt")
     if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
-    if receipt.get("repository_index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Fetch receipt index digest mismatch")
+    if receipt.get("repository_index_sha256") != metadata.get("APKINDEXES.tar.gz"): fail("Fetch receipt index digest mismatch")
     if set(receipt.get("package_filenames",[])) != {r["filename"] for r in records}: fail("Fetch receipt package list mismatch")
     if set(receipt.get("verified_package_filenames",[])) != {r["filename"] for r in records}: fail("APK signature-verification inventory mismatch")
     if receipt.get("command") != "apk verify on every fetched APK archive using the pinned image trusted-key directory": fail("Unexpected APK signature-verification command")
@@ -43,11 +43,21 @@ def validate_fetch_receipt(root: Path, records, metadata, keys, architecture: st
     if repository.get("capture_is_authoritative") is not False: fail("Unsafe repository metadata authority flag")
     if repository.get("architecture") != architecture or repository.get("base_image_digest") != base_digest: fail("Repository metadata target mismatch")
     if repository.get("tool_image_digest") != base_digest: fail("APK tool image digest mismatch")
-    if repository.get("index_sha256") != metadata.get("APKINDEX.tar.gz"): fail("Repository metadata index digest mismatch")
+    if repository.get("index_sha256") != metadata.get("APKINDEXES.tar.gz"): fail("Repository metadata index digest mismatch")
     if repository.get("package_count") != len(records): fail("Repository metadata package count mismatch")
     if repository.get("apk_version") != receipt.get("apk_version"): fail("APK tooling version mismatch between receipts")
     if not isinstance(repository.get("repositories"),list) or not repository["repositories"]: fail("Missing captured repository configuration")
     if not isinstance(repository.get("repository_config_sha256"),str) or not HEX.fullmatch(repository["repository_config_sha256"]): fail("Invalid repository configuration digest")
+    if repository.get("repository_config_sha256") != metadata.get("repositories.txt"): fail("Repository configuration byte digest mismatch")
+    index_files=repository.get("index_files")
+    if not isinstance(index_files,list) or not index_files or any(not isinstance(x,str) or not x or "/" in x or chr(92) in x for x in index_files) or len(index_files)!=len(set(index_files)): fail("Invalid repository index inventory")
+    try:
+        with tarfile.open(root/"metadata"/"APKINDEXES.tar.gz","r:gz") as bundle:
+            members=bundle.getmembers()
+            if any(not m.isfile() or m.name.startswith("/") or ".." in Path(m.name).parts for m in members): fail("Unsafe repository index archive member")
+            if {m.name for m in members} != set(index_files): fail("Repository index archive inventory mismatch")
+    except (OSError,tarfile.TarError) as e:
+        fail(f"Invalid repository index archive: {e}")
 
 def create(args):
     root=Path(args.input).resolve()
@@ -72,7 +82,7 @@ def create(args):
     actual={f"{r['name']}-{r['version']}" for r in records}
     if actual != lock: fail("Snapshot package inventory differs from the governed lock")
     metadata={}
-    for name in ("APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json"):
+    for name in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json"):
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink(): fail(f"Missing repository metadata: {name}")
         metadata[name]=sha(p)
@@ -116,9 +126,9 @@ def verify(args):
     if not package_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in package_dir.iterdir()): fail("Unsafe package directory entry")
     if {x.name for x in package_dir.iterdir()} != listed_packages: fail("Unmanifested or missing package files")
     metadata=manifest.get("metadata")
-    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json"}: fail("Incomplete repository metadata set")
+    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
-        if name not in ("APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
+        if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
     keys=manifest.get("repository_keys")
