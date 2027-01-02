@@ -1,7 +1,9 @@
 # Local single-service development convenience only; not a production topology.
 services:
   api:
-    build: .
+    build:
+      context: .
+      target: legacy
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
