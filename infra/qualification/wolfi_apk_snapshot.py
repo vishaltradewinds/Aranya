@@ -139,7 +139,7 @@ def verify(args):
     if not package_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in package_dir.iterdir()): fail("Unsafe package directory entry")
     if {x.name for x in package_dir.iterdir()} != listed_packages: fail("Unmanifested or missing package files")
     metadata=manifest.get("metadata")
-    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json"}: fail("Incomplete repository metadata set")
+    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
         if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
