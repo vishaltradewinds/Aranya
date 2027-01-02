@@ -22,11 +22,20 @@ repo_name="${GITHUB_REPOSITORY##*/}"
 image="ghcr.io/$owner/$repo_name-wolfi-apk-snapshot"
 tag="capture-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
+# Publish one complete bundle layer so keys, metadata, inventory and every APK
+# are retained together. GNU tar/gzip produce a stable archive representation.
+archive="${RUNNER_TEMP:-/tmp}/aranya-wolfi-snapshot-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
+test -s "$bundle/manifest.json"
+test -s "$bundle/package-inventory.json"
+test -s "$bundle/metadata/APKINDEX.tar.gz"
+test -s "$bundle/metadata/repository-metadata.json"
+test -d "$bundle/keys" && find "$bundle/keys" -maxdepth 1 -type f -print -quit | grep -q .
+test -d "$bundle/packages" && find "$bundle/packages" -maxdepth 1 -type f -name '*.apk' -print -quit | grep -q .
+tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+  -cf - -C "$bundle" manifest.json package-inventory.json metadata keys packages | gzip -n > "$archive"
+test -s "$archive"
 oras push "$image:$tag" \
-  "$bundle/manifest.json:application/vnd.aranya.wolfi-apk-snapshot.manifest.v1+json" \
-  "$bundle/metadata/APKINDEX.tar.gz:application/vnd.wolfi.apkindex.v1+gzip" \
-  "$bundle/metadata/repository-metadata.json:application/vnd.aranya.wolfi-repository-metadata.v1+json" \
-  "$bundle/packages/:application/vnd.aranya.wolfi-apk-package.v1"
+  "$archive:application/vnd.aranya.wolfi-apk-snapshot.bundle.v1+gzip"
 digest=$(oras manifest fetch "$image:$tag" --descriptor | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["digest"])')
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
 ref="$image@$digest"
