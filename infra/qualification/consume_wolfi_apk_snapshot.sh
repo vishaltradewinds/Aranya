@@ -11,6 +11,9 @@ test ! -e "$SNAPSHOT_OUTPUT_DIR" || { test -d "$SNAPSHOT_OUTPUT_DIR" && test -z 
 command -v cosign >/dev/null
 command -v oras >/dev/null
 command -v python3 >/dev/null
+if [[ -n "${GHCR_TOKEN:-}" ]]; then
+  printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "${GITHUB_ACTOR:?GitHub actor required}" --password-stdin
+fi
 identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/wolfi-apk-snapshot-publish.yml@$EXPECTED_WORKFLOW_REF"
 # Verify the exact digest and the dedicated workflow identity before pulling bytes.
 cosign verify "$SNAPSHOT_REF" \
