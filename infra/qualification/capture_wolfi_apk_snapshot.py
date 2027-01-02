@@ -73,6 +73,9 @@ def main():
         name,version,arch=(info.get(k) for k in ("pkgname","pkgver","arch"))
         if not name or not version or not arch: raise SystemExit(f"Incomplete APK metadata: {package.name}")
         inventory.append({"name":name,"version":version,"architecture":arch,"filename":package.name})
+    # Independently verify every fetched APK archive against the pinned image trust store.
+    for package in sorted((root/"packages").glob("*.apk")):
+        run(["apk","verify",str(package)])
     actual={f"{x['name']}-{x['version']}" for x in inventory}
     if actual!=lock: raise SystemExit("Fetched recursive APK closure differs from exact lock; refusing snapshot")
     if any(x["architecture"]!=a.architecture for x in inventory): raise SystemExit("Fetched package architecture mismatch")
@@ -85,8 +88,10 @@ def main():
         if key.is_file() and not key.is_symlink(): shutil.copy2(key,root/"keys"/key.name)
     if not any((root/"keys").iterdir()): raise SystemExit("No repository signing keys captured")
     fetch_receipt={
-      "verification_boundary":"apk-fetch-exit-zero-with-system-trust-store",
-      "command":"apk fetch --recursive with exact locked package specifications",
+      "verification_boundary":"apk-verify-exit-zero-with-system-trust-store",
+      "command":"apk verify on every fetched APK archive using the pinned image trusted-key directory",
+      "fetch_command":"apk fetch --recursive with exact locked package specifications",
+      "verified_package_filenames":sorted(x["filename"] for x in inventory),
       "apk_version":subprocess.check_output(["apk","--version"],text=True).strip(),
       "repository_index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
       "package_count":len(inventory),
