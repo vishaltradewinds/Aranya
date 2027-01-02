@@ -28,10 +28,13 @@ CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
 # Selected API runtime: immutable Wolfi base and evidence-locked OS package inventory.
 FROM ${BASE} AS os
 USER 0
+ARG WOLFI_APK_SNAPSHOT_REF
 COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
 COPY snapshot-input /opt/aranya-wolfi-snapshot
 RUN set -eux; \
     test -s /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
+    test -n "$WOLFI_APK_SNAPSHOT_REF"; \
+    grep -Fq "\"snapshot_ref\": \"$WOLFI_APK_SNAPSHOT_REF\"" /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
     grep -Fq '"schema": "aranya.wolfi-snapshot-consumer-receipt.v1"' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
     grep -Fq '"cosign_verified_before_pull": true' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
     grep -Fq '"network_package_fallback": false' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
