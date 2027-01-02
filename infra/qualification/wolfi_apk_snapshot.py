@@ -143,7 +143,7 @@ def verify(args):
     metadata=manifest.get("metadata")
     if not isinstance(metadata,dict) or set(metadata)!={"APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
-        if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
+        if name not in ("APKINDEXES.tar.gz","repositories.txt","repository-metadata.json","package-fetch-verification.json","repository-lock.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
     keys=manifest.get("repository_keys")
