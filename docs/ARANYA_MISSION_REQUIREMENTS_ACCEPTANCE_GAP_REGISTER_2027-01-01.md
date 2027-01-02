@@ -135,3 +135,8 @@ This recommendation does not authorize implementation of the transaction boundar
 - Runtime validation intentionally not performed.
 - PR #3 remains the sole integration path; keep open, draft and unmerged.
 - **Overall: REQUIREMENTS_REGISTER_CREATED — SOURCE_LEVEL_BASELINE — IMPLEMENTATION_NOT_AUTHORIZED — VALIDATION_NOT_AUTHORIZED — PRODUCTION_HOLD.**
+
+
+## 4. Subsequent source crosswalk (2 Jan 2027)
+
+The source-level Forest Department delivery review is recorded in [`ARANYA_FOREST_DEPARTMENT_MISSION_DELIVERY_SOURCE_CROSSWALK_2027-01-02.md`](ARANYA_FOREST_DEPARTMENT_MISSION_DELIVERY_SOURCE_CROSSWALK_2027-01-02.md). It adds explicit closure tracks for managed Forest identity fallback prevention, institutional authority instruments, transaction/DB enforcement, wildfire workflow separation, authoritative GIS, physical device commissioning, evidence-object reconciliation, offline field operations, mission portfolio breadth, ecological outcome assurance and Forest/economy trust separation. It does not change any requirement to ACCEPTED and does not authorize validation or operational activity.
