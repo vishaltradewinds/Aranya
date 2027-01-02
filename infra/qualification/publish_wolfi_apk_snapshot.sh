@@ -19,6 +19,8 @@ python3 infra/qualification/wolfi_apk_snapshot.py verify --input "$bundle" --loc
 # is the canonical reference and is emitted for downstream pinning.
 owner="${GITHUB_REPOSITORY%%/*}"
 repo_name="${GITHUB_REPOSITORY##*/}"
+owner="${owner,,}"
+repo_name="${repo_name,,}"
 image="ghcr.io/$owner/$repo_name-wolfi-apk-snapshot"
 tag="capture-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
