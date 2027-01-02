@@ -89,12 +89,14 @@ def main():
     repos=root/"metadata"/"repositories.txt"
     if not repos.is_file(): raise SystemExit("Repository configuration unavailable")
     if not any((root/"keys").iterdir()): raise SystemExit("No repository signing keys captured")
+    apk_version=subprocess.check_output(["docker","run","--rm","--platform",platform,a.tool_image,"apk","--version"],text=True).strip()
+    shutil.rmtree(cache)
     fetch_receipt={
       "verification_boundary":"apk-verify-exit-zero-with-system-trust-store",
       "command":"apk verify on every fetched APK archive using the pinned image trusted-key directory",
       "fetch_command":"apk fetch --recursive with exact locked package specifications",
       "verified_package_filenames":sorted(x["filename"] for x in inventory),
-      "apk_version":subprocess.check_output(["docker","run","--rm","--platform",platform,a.tool_image,"apk","--version"],text=True).strip(),
+      "apk_version":apk_version,
       "repository_index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
       "package_count":len(inventory),
       "package_filenames":sorted(x["filename"] for x in inventory),
@@ -105,7 +107,7 @@ def main():
     metadata={
       "repository_id":a.repository_id,"base_image_digest":a.base_digest,
       "architecture":a.architecture,"repositories":repos.read_text().splitlines(),
-      "apk_version":subprocess.check_output(["apk","--version"],text=True).strip(),
+      "tool_image_digest":a.tool_image,"apk_version":apk_version,
       "index_file":"APKINDEX.tar.gz","index_sha256":sha(root/"metadata"/"APKINDEX.tar.gz"),
       "repository_config_sha256":hashlib.sha256(repos.read_bytes()).hexdigest(),
       "package_count":len(inventory),"capture_is_authoritative":False
