@@ -4,6 +4,7 @@ FROM $BASE AS os
 USER 0
 ARG WOLFI_APK_SNAPSHOT_REF
 COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
+COPY backend/requirements-qualified-linux-x86_64.txt /tmp/aranya-python-wheel-lock.txt
 COPY snapshot-input /opt/aranya-wolfi-snapshot
 RUN set -eux; \
     test -s /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
@@ -21,8 +22,8 @@ RUN set -eux; \
     apk add --no-network --no-cache /opt/aranya-wolfi-snapshot/packages/*.apk; \
     apk info -v | sort > /tmp/wolfi-api-os-packages.actual; \
     diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual; \
-    python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
-    rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual
+    python3.11 -c 'import sys,os,hashlib,json; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc "); m=json.load(open("/opt/aranya-wolfi-snapshot/metadata/python-wheelhouse-manifest.json")); assert m["requirements_lock_sha256"]==hashlib.sha256(open("/tmp/aranya-python-wheel-lock.txt","rb").read()).hexdigest()'; \
+    rm -f /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual /tmp/aranya-python-wheel-lock.txt
 FROM os AS build
 WORKDIR /app
 COPY backend/pyproject.toml backend/constraints-qualified.txt backend/requirements-qualified-linux-x86_64.txt backend/alembic.ini ./
@@ -33,8 +34,7 @@ RUN set -eux; \
     test -n "$pip_wheel"; \
     PYTHONPATH="$pip_wheel" python3.11 -m pip --version; \
     python3.11 -m venv --without-pip /opt/aranya; \
-    PYTHONPATH="$pip_wheel" python3.11 -m pip download --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r requirements-qualified-linux-x86_64.txt -d /tmp/wheels; \
-    PYTHONPATH="$pip_wheel" python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/tmp/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt; \
+    PYTHONPATH="$pip_wheel" python3.11 -m pip --python /opt/aranya/bin/python install --no-index --find-links=/opt/aranya-wolfi-snapshot/wheels --require-hashes --no-deps -r requirements-qualified-linux-x86_64.txt; \
     /opt/aranya/bin/python -m pip install --no-index --no-build-isolation --no-deps .; \
     /opt/aranya/bin/python -m pip check; \
     /opt/aranya/bin/python -m pip uninstall -y setuptools wheel; \
