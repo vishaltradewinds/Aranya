@@ -207,3 +207,6 @@ After an engineering freeze, validation requires a separate explicit authorizati
 
 
 **F-TRUST-02 design artifact:** `docs/ARANYA_FOREST_INSTITUTIONAL_AUTHORITY_CONTRACT_2027-01-02.md` defines the proposed authority-instrument, jurisdiction, delegation, lifecycle, decision-evidence and acceptance gates. It is explicitly non-authoritative pending competent Department/legal approval; it does not create an operational authority register.
+
+
+**F-TRUST-03 / F-TXN-01 progress:** `backend/app/forest_authorization.py` provides the first shared transaction-local Forest action guard, now consumed by synthetic observation history and submission. The route audit is `docs/ARANYA_FOREST_TRANSACTION_BOUND_AUTHORIZATION_ROUTE_AUDIT_2027-01-02.md`. This is partial source implementation only; other simulation routers, transaction-local managed identity/session revocation and worker/script entrypoints remain open.
