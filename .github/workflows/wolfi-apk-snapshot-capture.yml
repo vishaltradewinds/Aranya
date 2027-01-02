@@ -10,14 +10,6 @@ on:
         required: true
         type: boolean
         default: false
-      architecture:
-        description: 'Target architecture'
-        required: true
-        type: choice
-        options:
-          - x86_64
-          - aarch64
-        default: x86_64
 
 permissions:
   contents: read
@@ -31,7 +23,7 @@ jobs:
       contents: read
     env:
       WOLFI_BASE: cgr.dev/chainguard/wolfi-base@sha256:349d1adbd25aa286f696c7b98fecf82e61949dffb6bc10f408958125ef678464
-      TARGET_ARCH: ${{ inputs.architecture }}
+      TARGET_ARCH: x86_64
     steps:
       - uses: actions/checkout@v4
       - name: Prepare isolated capture workspace
@@ -49,7 +41,8 @@ jobs:
             --repository-lock infra/qualification/wolfi-apk-repository.lock.json \
             --base-digest "$WOLFI_BASE" --architecture "$TARGET_ARCH" \
             --tool-image "$WOLFI_BASE" \
-            --repository-id wolfi-api-runtime --output "$RUNNER_TEMP/wolfi-snapshot"
+            --repository-id wolfi-api-runtime --output "$RUNNER_TEMP/wolfi-snapshot" \
+            --python-wheel-lock backend/requirements-qualified-linux-x86_64.txt
       - name: Upload temporary review artifact (not authoritative retention)
         uses: actions/upload-artifact@v4
         with:
