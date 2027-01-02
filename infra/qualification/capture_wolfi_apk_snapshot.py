@@ -102,6 +102,8 @@ def main():
     shutil.rmtree(cache)
     fetch_receipt={
       "verification_boundary":"apk-verify-exit-zero-with-system-trust-store",
+      "repository_index_update_boundary":"apk-update-exit-zero-with-pinned-image-trust-store",
+      "repository_index_update_command":"apk update using the pinned image repository trust store",
       "command":"apk verify on every fetched APK archive using the pinned image trusted-key directory",
       "fetch_command":"apk fetch --recursive with exact locked package specifications",
       "verified_package_filenames":sorted(x["filename"] for x in inventory),
