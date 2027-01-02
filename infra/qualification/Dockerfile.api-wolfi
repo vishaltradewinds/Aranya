@@ -6,13 +6,13 @@ COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.l
 COPY snapshot-input /opt/aranya-wolfi-snapshot
 RUN set -eux; \
     test -s /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
-    grep -Fq '"schema": "aranya.wolfi-snapshot-consumer-receipt.v1"' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
-    grep -Fq '"cosign_verified_before_pull": true' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
-    grep -Fq '"network_package_fallback": false' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \\
+    grep -Fq '"schema": "aranya.wolfi-snapshot-consumer-receipt.v1"' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
+    grep -Fq '"cosign_verified_before_pull": true' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
+    grep -Fq '"network_package_fallback": false' /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
     for key in /opt/aranya-wolfi-snapshot/keys/*; do \
       test -f "$key"; name="$(basename "$key")"; \
       if test -e "/etc/apk/keys/$name"; then cmp "$key" "/etc/apk/keys/$name"; \
-      else cp "$key" "/etc/apk/keys/$name"; done; \
+      else cp "$key" "/etc/apk/keys/$name"; fi; \
     done; \
     for package in /opt/aranya-wolfi-snapshot/packages/*.apk; do test -f "$package"; apk verify "$package"; done; \
     apk add --no-network --no-cache /opt/aranya-wolfi-snapshot/packages/*.apk; \
