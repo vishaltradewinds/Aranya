@@ -29,8 +29,17 @@ CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]
 FROM ${BASE} AS os
 USER 0
 COPY infra/qualification/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.lock
+COPY snapshot-input /opt/aranya-wolfi-snapshot
 RUN set -eux; \
-    apk add --no-cache python-3.11=3.11.18-r2 ca-certificates=20261118-r0 libstdc++=16.2.0-r6 ncurses=6.6.20261226-r0 ncurses-terminfo-base=6.6.20261226-r0; \
+    test -s /opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json; \
+    python3 -c 'import json,pathlib; r=json.loads(pathlib.Path("/opt/aranya-wolfi-snapshot/.aranya-snapshot-verification.json").read_text()); assert r.get("schema")=="aranya.wolfi-snapshot-consumer-receipt.v1" and r.get("cosign_verified_before_pull") is True and r.get("network_package_fallback") is False'; \
+    for key in /opt/aranya-wolfi-snapshot/keys/*; do \
+      test -f "$key"; name="$(basename "$key")"; \
+      if test -e "/etc/apk/keys/$name"; then cmp "$key" "/etc/apk/keys/$name"; \
+      else cp "$key" "/etc/apk/keys/$name"; done; \
+    done; \
+    for package in /opt/aranya-wolfi-snapshot/packages/*.apk; do test -f "$package"; apk verify "$package"; done; \
+    apk add --no-network --no-cache /opt/aranya-wolfi-snapshot/packages/*.apk; \
     apk info -v | sort > /tmp/wolfi-api-os-packages.actual; \
     diff -u /tmp/wolfi-api-os-packages.lock /tmp/wolfi-api-os-packages.actual; \
     python3.11 -c 'import sys,os; assert sys.version_info[:2]==(3,11); assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")'; \
