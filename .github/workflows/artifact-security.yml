@@ -1050,7 +1050,9 @@ jobs:
           EXPECTED_WORKFLOW_REF: ${{ vars.ARANYA_WOLFI_APK_SNAPSHOT_WORKFLOW_REF }}
           SNAPSHOT_OUTPUT_DIR: snapshot-input
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash infra/qualification/consume_wolfi_apk_snapshot.sh
+        run: |
+          bash infra/qualification/consume_wolfi_apk_snapshot.sh
+          printf 'SNAPSHOT_REF=%s\n' "$SNAPSHOT_REF" >> "$GITHUB_ENV"
       - name: Resolve locked Wolfi base and record source identity
         run: |
           set -euo pipefail
