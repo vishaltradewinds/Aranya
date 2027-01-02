@@ -31,7 +31,7 @@ No workflow currently publishes or signs a snapshot. No GHCR package, credential
 
 ## Manual GHCR publication workflow
 
-`.github/workflows/wolfi-apk-snapshot-publish.yml` and `publish_wolfi_apk_snapshot.sh` provide a manual, explicit-confirmation publication path for a previously captured and reviewed artifact. It downloads a named artifact from a specified workflow run, runs structural manifest/hash/lock verification, pushes it to GHCR under a run-unique tag, signs the resulting digest with GitHub Actions OIDC keyless Cosign, and immediately verifies the signature against this repository's workflow identity and dispatch ref. The digest-addressed reference is emitted in a receipt.
+`.github/workflows/wolfi-apk-snapshot-publish.yml` and `publish_wolfi_apk_snapshot.sh` provide a manual, explicit-confirmation publication path for a previously captured and reviewed artifact. It downloads a named artifact from a specified workflow run, runs structural manifest/hash/lock verification, packages the complete bundle (including repository keys and inventory) into one deterministic archive layer, pushes it to GHCR under a run-unique tag, signs the resulting digest with GitHub Actions OIDC keyless Cosign, and immediately verifies the signature against this repository's workflow identity and dispatch ref. The digest-addressed reference is emitted in a receipt.
 
 The publication workflow does not capture or resolve packages. A separate trusted capture producer is still required to produce the artifact. GHCR tag immutability and long-term retention are not configured by this workflow; the digest is canonical, but registry retention policy and immutable-tag enforcement remain an administrative control to be reviewed. The workflow is intentionally not invoked here. It requires a manual dispatch with `confirm_publish=true`, an existing reviewed artifact, and GitHub package permissions.
 
@@ -45,3 +45,10 @@ The capture producer has not been executed or validated. In particular, the live
 ## Current implementation status
 
 Source scaffolding now exists for manual capture and manual GHCR publication, but the supply chain is not operational or proven reproducible. Remaining work includes independent review of APK verification semantics, publisher/ORAS directory handling and digest extraction, a signed-manifest consumer in both API Dockerfile paths, offline-only package installation, provenance/SBOM digest binding, GHCR retention/immutability controls, and full exact-image qualification. No package bytes have been captured or published.
+
+
+## Complete publication payload
+
+The publisher now archives and publishes the complete bundle as one OCI layer: manifest, package inventory, repository index/configuration, public keys and all APK files. The archive is normalized for stable ordering, timestamps and ownership. The earlier multi-file publication omitted the key directory and was not a complete consumer input; that gap is corrected in source. Structural verification also rejects unmanifested or missing package files and unsafe package/key directory entries.
+
+This remains unvalidated. ORAS archive round-trip, digest extraction, Cosign certificate identity matching, APK verification behavior and exact package installation have not been exercised. The Dockerfiles still use live APK package installation; they have deliberately not been changed until the complete verified bundle can be consumed without network access and the build-stage pip dependency is included in the same reproducibility boundary.
