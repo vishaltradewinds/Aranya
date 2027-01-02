@@ -7,7 +7,7 @@ This directory defines the source-side contract for the approved GHCR + GitHub A
 A separately controlled capture job must populate:
 
 - `packages/*.apk`: complete, exact package closure for the target architecture.
-- `metadata/APKINDEXES.tar.gz`, `metadata/repositories.txt` and `metadata/repository-metadata.json`: all original repository indexes, the exact configured repository list, and provenance metadata.
+- `metadata/APKINDEXES.tar.gz`, `metadata/repositories.txt`, `metadata/repository-metadata.json` and `metadata/repository-lock.json`: all original repository indexes, the exact configured repository list, provenance metadata, and the approved repository-state lock.
 - `keys/*`: repository public signing keys, preserved byte-for-byte.
 - `package-inventory.json`: JSON object with a `packages` array. Each record has `name`, `version`, `architecture`, and `filename`.
 
@@ -52,3 +52,10 @@ Source scaffolding now exists for manual capture and manual GHCR publication, bu
 The publisher now archives and publishes the complete bundle as one OCI layer: manifest, package inventory, repository index/configuration, public keys and all APK files. The archive is normalized for stable ordering, timestamps and ownership. The earlier multi-file publication omitted the key directory and was not a complete consumer input; that gap is corrected in source. Structural verification also rejects unmanifested or missing package files and unsafe package/key directory entries.
 
 This remains unvalidated. ORAS archive round-trip, digest extraction, Cosign certificate identity matching, APK verification behavior and exact package installation have not been exercised. The Dockerfiles still use live APK package installation; they have deliberately not been changed until the complete verified bundle can be consumed without network access and the build-stage pip dependency is included in the same reproducibility boundary.
+
+
+## Upstream repository state lock (2027-01-02)
+
+`infra/qualification/wolfi-apk-repository.lock.json` is the required authority-controlled input to capture. It binds repository identifier, architecture, immutable base/tool image digests, exact APK tool version, exact ordered repository configuration, byte digest of that configuration, per-file APKINDEX byte digests, and the complete repository public-key filename-to-SHA-256 map. The producer refuses to run unless the lock is explicitly approved and contains an attributable authority, reference and timestamp. It compares every captured value with the approved lock before fetching packages. The snapshot embeds the lock and the structural verifier rechecks all bindings.
+
+The committed lock is deliberately unapproved and unpopulated: actual repository URLs, APKINDEX bytes, signing-key fingerprints and APK tool version have not been captured and independently reviewed. No values have been fabricated. Therefore the manual capture workflow is blocked until a controlled, separately approved process populates and reviews the lock. This closes the prior silent-drift path at source level; it does not freeze the upstream repository or prove the trustworthiness of a future lock. Index and key changes require an explicit reviewed lock update. The lock is a governance control, not a substitute for apk-tools signature validation or immutable artifact custody.
