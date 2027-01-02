@@ -119,3 +119,12 @@ The current user instruction authorizes source engineering and documentation onl
 - Institutional authority enforcement: NOT IMPLEMENTED / NOT ACCEPTED.
 - Worker/script/database entrypoint closure: OPEN.
 - Production: HOLD / NO-GO.
+
+
+## 9. Source implementation added after audit
+
+Commits `df2d37a86504cf8326ebba74bea92e41a8d95b12` and `f1b2f0d2cc9769eb7b3ccf34dc6c7bec812cc3d7` introduce `backend/app/forest_authorization.py` and migrate the synthetic observation history/submit routes to its `lock_forest_action_context` helper.
+
+The helper uses a fixed allow-list of grant-table identifiers, default-deny action-to-role evaluation, and rechecks active user, organization type, Forest unit, context grant and action grant. PostgreSQL locks the authorization rows with `FOR SHARE`; SQLite behavior remains explicitly lab-only and caller-transaction-owned. The helper never commits and expressly does not establish statutory authority.
+
+**Scope limitation:** this is the first migrated consumer, not completion of the shared UoW programme. Review/incident/response/closure/recovery and other simulation routers still have local authorization SQL. Managed identity/session resolution still occurs in a separate dependency session before the route transaction. Worker/CLI/script/database entrypoints remain unmapped. No tests or validation were run.
