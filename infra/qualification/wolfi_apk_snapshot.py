@@ -77,6 +77,7 @@ def verify(args):
     lock=lock_entries(Path(args.lock)); records=manifest.get("packages")
     if not isinstance(records,list) or not records: fail("Empty package closure")
     identities=set()
+    listed_packages=set()
     for r in records:
         if not isinstance(r,dict): fail("Invalid package record")
         name,version,arch,filename,digest=(r.get(k) for k in ("name","version","architecture","filename","sha256"))
@@ -85,9 +86,13 @@ def verify(args):
         identity=f"{name}-{version}"
         if identity in identities: fail("Duplicate package identity")
         identities.add(identity)
+        listed_packages.add(filename)
         p=(root/"packages"/filename).resolve()
         if root/"packages" not in p.parents or not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"APK byte digest mismatch: {filename}")
     if identities != lock: fail("Manifest package closure differs from governed lock")
+    package_dir=root/"packages"
+    if not package_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in package_dir.iterdir()): fail("Unsafe package directory entry")
+    if {x.name for x in package_dir.iterdir()} != listed_packages: fail("Unmanifested or missing package files")
     metadata=manifest.get("metadata")
     if not isinstance(metadata,dict) or set(metadata)!={"APKINDEX.tar.gz","repository-metadata.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
@@ -104,6 +109,9 @@ def verify(args):
         seen_keys.add(filename)
         p=root/"keys"/filename
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail("Repository key fingerprint mismatch")
+    key_dir=root/"keys"
+    if not key_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in key_dir.iterdir()): fail("Unsafe key directory entry")
+    if {x.name for x in key_dir.iterdir()} != seen_keys: fail("Unmanifested or missing repository key files")
     print(f"Snapshot verified structurally: {len(records)} APKs; signature identity must be verified separately")
     
 if __name__=="__main__":
