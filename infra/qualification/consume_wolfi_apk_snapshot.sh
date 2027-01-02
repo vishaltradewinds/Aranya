@@ -54,7 +54,8 @@ PY
 rm -rf "$SNAPSHOT_OUTPUT_DIR/.download"
 python3 infra/qualification/wolfi_apk_snapshot.py verify \
   --input "$SNAPSHOT_OUTPUT_DIR" \
-  --lock infra/qualification/wolfi-api-os-packages.lock
+  --lock infra/qualification/wolfi-api-os-packages.lock \
+  --python-wheel-lock backend/requirements-qualified-linux-x86_64.txt
 python3 - "$SNAPSHOT_OUTPUT_DIR/.aranya-snapshot-verification.json" "$SNAPSHOT_REF" "$identity" <<'PY'
 import json,sys
 from pathlib import Path
