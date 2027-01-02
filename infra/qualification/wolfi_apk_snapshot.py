@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create/verify a deterministic Wolfi APK snapshot manifest; never resolves packages."""
 from __future__ import annotations
-import argparse, hashlib, json, re, subprocess, sys
+import argparse, hashlib, json, re
 from pathlib import Path
 
 SCHEMA = "aranya.wolfi-apk-snapshot.v1"
@@ -47,7 +47,7 @@ def create(args):
     actual={f"{r['name']}-{r['version']}" for r in records}
     if actual != lock: fail("Snapshot package inventory differs from the governed lock")
     metadata={}
-    for name in ("APKINDEX.tar.gz","repository-metadata.json"):
+    for name in ("APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json"):
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink(): fail(f"Missing repository metadata: {name}")
         metadata[name]=sha(p)
@@ -94,9 +94,9 @@ def verify(args):
     if not package_dir.is_dir() or any(x.is_symlink() or not x.is_file() for x in package_dir.iterdir()): fail("Unsafe package directory entry")
     if {x.name for x in package_dir.iterdir()} != listed_packages: fail("Unmanifested or missing package files")
     metadata=manifest.get("metadata")
-    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEX.tar.gz","repository-metadata.json"}: fail("Incomplete repository metadata set")
+    if not isinstance(metadata,dict) or set(metadata)!={"APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json"}: fail("Incomplete repository metadata set")
     for name,digest in metadata.items():
-        if name not in ("APKINDEX.tar.gz","repository-metadata.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
+        if name not in ("APKINDEX.tar.gz","repository-metadata.json","package-fetch-verification.json") or not HEX.fullmatch(str(digest)): fail("Invalid metadata record")
         p=root/"metadata"/name
         if not p.is_file() or p.is_symlink() or sha(p)!=digest: fail(f"Repository metadata mismatch: {name}")
     keys=manifest.get("repository_keys")
@@ -117,7 +117,7 @@ def verify(args):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     sub=parser.add_subparsers(dest="command",required=True)
-    c=sub.add_parser("create"); c.add_argument("--input",required=True); c.add_argument("--output",required=True); c.add_argument("--lock",required=True); c.add_argument("--base-digest",required=True); c.add_argument("--architecture",required=True); c.add_argument("--repository-id",required=True); c.add_argument("--apk-tool",required=True); c.set_defaults(func=create)
+    c=sub.add_parser("create"); c.add_argument("--input",required=True); c.add_argument("--output",required=True); c.add_argument("--lock",required=True); c.add_argument("--base-digest",required=True); c.add_argument("--architecture",required=True); c.add_argument("--repository-id",required=True); c.set_defaults(func=create)
     v=sub.add_parser("verify"); v.add_argument("--input",required=True); v.add_argument("--lock",required=True); v.set_defaults(func=verify)
     a=parser.parse_args()
     try: a.func(a)
