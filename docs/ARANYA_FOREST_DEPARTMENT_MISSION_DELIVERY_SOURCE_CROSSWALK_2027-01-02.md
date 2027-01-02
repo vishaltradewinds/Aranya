@@ -34,6 +34,14 @@ The following source files were inspected at the current PR branch head:
 | `backend/app/evidence_objects_api.py` | Writes pending metadata, commits, uploads object to S3, then finalizes metadata in a separate commit; failure paths retain pending/failed states. | Honest partial-failure handling exists, but database/object storage are not atomic. Needs an idempotent reconciliation worker, orphan detection, retries, custody/retention controls and independent authorization of object access. |
 | `backend/app/db.py` | Shared SQLAlchemy Engine/session infrastructure and ORM models exist. | Not proof that every route, worker, script and object store operation shares one trusted request transaction or that DB privileges/RLS enforce all boundaries. |
 
+## 2A. Source change delivered after review
+
+**F-TRUST-01 — legacy Forest identity fallback restricted**
+
+Commit `e2545a9e0993e72212f3fde03ac201c8578bb2e4` changes `current_forest_principal` so the legacy HS256 token path is reachable only when both `ARANYA_ENV=test` and `ARANYA_SIMULATION=true`. Any other runtime without managed Forest identity configuration now returns an availability error; partial managed configuration continues to fail closed. The managed path remains issuer/key based and resolves the current account through the database-backed resolver.
+
+This is a source-level guard only. It has not been tested, deployed, or validated against every workflow/environment configuration. It does not provision identities, approve issuers or keys, establish statutory authority, or replace transaction-bound authorization. The test-only fallback is not production identity.
+
 ## 3. Priority engineering closure tracks
 
 ### P0 — Institutional trust, identity and authority
