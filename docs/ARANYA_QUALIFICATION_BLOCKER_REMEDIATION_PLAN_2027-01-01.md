@@ -115,6 +115,35 @@ The following observations come from read-only retrieval of GitHub job status an
 6. **Independent governance blocker — dual-control readiness and durable revocation.** This remains outside CI and must be evidenced independently.
 
 
+
+## Source remediation applied — exact Wolfi API inventory drift
+
+The retained log for job `164526080550` (run `53130620182`, source commit `3f06ba968e4cfbb9f8c2796bedeef105ab3f472e`) exposes the exact three package differences. The base image digest was signature-verified and matched the committed immutable base. The build installed the pinned Python 3.11 and CA package versions successfully. The inventory diff was:
+
+- `libstdc++`: expected `16.2.0-r5`, installed `16.2.0-r6`
+- `ncurses`: expected `6.6.20261219-r0`, installed `6.6.20261226-r0`
+- `ncurses-terminfo-base`: expected `6.6.20261219-r0`, installed `6.6.20261226-r0`
+
+No other inventory differences appeared in the logged diff. The package index had moved those three transitive runtime packages while the Dockerfile only pinned Python and CA certificates.
+
+### Minimal source patch committed
+
+At PR head `f7bea3690303fc78ebc082a6085903ca2717bf91`, the following source changes are committed:
+
+1. `infra/qualification/wolfi-api-os-packages.lock`: updated only the three package versions to the exact versions observed in the failed build.
+2. Root `Dockerfile`: explicitly pins `libstdc++=16.2.0-r6`, `ncurses=6.6.20261226-r0`, and `ncurses-terminfo-base=6.6.20261226-r0` alongside the existing Python and CA pins.
+3. `infra/qualification/Dockerfile.api-wolfi`: applies the identical explicit package pins so the standalone candidate and root selected-runtime build share the same OS package contract.
+
+This preserves the immutable Wolfi base digest, exact package inventory comparison, Python 3.11 ABI assertion, OpenSSL/glibc runtime contract, non-root runtime and strict scan gates. It does not suppress or downgrade a vulnerability finding.
+
+### Residual reproducibility limitation
+
+The Wolfi APK repository is still a mutable external package index. Explicit direct package pins plus the complete inventory lock make the build fail closed if the selected versions disappear or any transitive package drifts, but they do not provide a fully immutable repository snapshot. Full reproducibility would require a trusted immutable package-repository snapshot or archived signed APK inputs with independently verified checksums/provenance. Do not claim reproducibility is solved until that is implemented and evidenced.
+
+### Validation status
+
+**Not validated.** No Docker build, package resolver, test, scanner, CI run or external provider operation was started after this patch. The exact package diff is source evidence from the previous failed run; it is not evidence that the updated build passes. The next step requires an explicitly authorized validation run on the current head. All downstream scan, SBOM, PostgreSQL/PostGIS, TLS/MQTT, browser and departmental acceptance gates remain mandatory.
+
 ## Current decision
 
-**Engineering status: remediation planning recorded; source fixes not yet applied.** The next authorized action is to inspect the retained failed-job evidence and produce a line-level minimal source patch proposal. Source edits and validation remain gated by explicit authorization. PR #3 stays open/draft/unmerged; production remains HOLD / NO-GO.
+**Engineering status: exact Wolfi API package drift diagnosed and minimal source patch committed; validation not yet authorized or performed.** Source edits and validation remain gated by explicit authorization. PR #3 stays open/draft/unmerged; production remains HOLD / NO-GO.
