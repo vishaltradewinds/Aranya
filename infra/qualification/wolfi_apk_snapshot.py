@@ -58,11 +58,13 @@ def create(args):
         if p.is_file() and not p.is_symlink():
             keys.append(dict(filename=p.name,sha256=sha(p)))
     if not keys: fail("No repository signing keys captured")
-    # Signature verification is mandatory and delegated to the pinned/approved apk tool.
     receipt=read_json(root/"metadata"/"package-fetch-verification.json")
     if receipt.get("verification_boundary") != "apk-fetch-exit-zero-with-system-trust-store": fail("Missing package-fetch verification receipt")
     if receipt.get("package_count") != len(records): fail("Package-fetch receipt count mismatch")
     if receipt.get("repository_index_sha256") != metadata["APKINDEX.tar.gz"]: fail("Fetch receipt index digest mismatch")
+    if set(receipt.get("package_filenames",[])) != {r["filename"] for r in records}: fail("Fetch receipt package list mismatch")
+    expected_keys={k["filename"]:k["sha256"] for k in keys}
+    if receipt.get("repository_keys_sha256") != expected_keys: fail("Fetch receipt repository-key digest mismatch")
     manifest=dict(schema=SCHEMA,repository_id=args.repository_id,architecture=args.architecture,
       base_image_digest=args.base_digest,metadata=metadata,repository_keys=keys,packages=sorted(records,key=lambda x:(x["name"],x["version"])),
       package_count=len(records),production_authorized=False,release_authorized=False)
