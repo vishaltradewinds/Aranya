@@ -26,7 +26,7 @@ No workflow currently publishes or signs a snapshot. No GHCR package, credential
 - Never accept a floating tag, missing digest, unknown signing identity, unsigned package, package hash mismatch, missing key, wrong architecture, extra/missing package or lock drift.
 - Never fall back to a live APK repository or network package installation.
 - Keep `production_authorized=false` and `release_authorized=false`.
-- This contract alone does not make either Dockerfile reproducible. Both selected API Dockerfile paths still require a separately reviewed offline-consumer integration and exact-image qualification.
+- This contract alone does not make either Dockerfile reproducible. Both API Dockerfile paths now contain source-level digest-bound snapshot consumption, local APK signature verification, no-network APK installation, and hash-locked offline wheel installation. Those paths remain unvalidated and require an approved repository lock, a real signed snapshot, exact-image qualification, and independent provenance review.
 
 
 ## Manual GHCR publication workflow
@@ -100,4 +100,4 @@ The Python wheel download itself is executed inside the same immutable Wolfi too
 
 ## Repository-state approval evidence packet
 
-The formal evidence requirements and decision record are maintained in `docs/ARANYA_WOLFI_APK_REPOSITORY_STATE_APPROVAL_PACKET_2027-01-02.md`. It defines the raw observation artifacts, exact lock-field mapping, independent digest/key review, approval authority requirements, and prohibited actions. The repository lock remains `approved: false` with missing observed values. This packet does not authorize the observation workflow, package capture, signing, GHCR publication or release.
+The formal evidence requirements and decision record are maintained in `docs/ARANYA_WOLFI_REPOSITORY_LOCK_REVIEW_PACKAGE_2027-01-02.md`. It defines the raw observation artifacts, exact lock-field mapping, independent digest/key review, approval authority requirements, and prohibited actions. The repository lock remains `approved: false` with missing observed values. This packet does not authorize the observation workflow, package capture, signing, GHCR publication or release.
