@@ -47,6 +47,7 @@ jobs:
           docker run --rm --platform "linux/$TARGET_ARCH" \
             -v "$GITHUB_WORKSPACE:/workspace:ro" \
             -v "$RUNNER_TEMP/wolfi-snapshot:/snapshot" \
+            -e WOLFI_BASE="$WOLFI_BASE" -e TARGET_ARCH="$TARGET_ARCH" \
             -w /workspace --entrypoint /bin/sh "$WOLFI_BASE" -ec \
             'apk add --no-cache python-3.11=3.11.18-r2 && \
              python3.11 infra/qualification/capture_wolfi_apk_snapshot.py \
