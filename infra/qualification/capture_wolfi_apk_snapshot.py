@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Capture the exact locked Wolfi APK closure using host Python and pinned APK tooling.
 
-Python orchestrates capture on the runner; all APK operations execute inside the
-immutable Wolfi tool image. This avoids bootstrapping Python from a mutable APK repository.
+Python orchestrates capture on the runner; APK operations and Python wheel downloads
+execute inside the immutable Wolfi tool image after installing the captured local APK closure.
 """
 from __future__ import annotations
 import argparse, hashlib, json, shutil, subprocess, tarfile
@@ -74,9 +74,10 @@ def main():
           "-v",f"{cache}:/var/cache/apk","-v",f"{root}:/snapshot",
           a.tool_image,"/bin/sh","-ec",command])
     def wheel_container():
-        command='pip_wheel="$(find /usr/share/python-wheels -maxdepth 1 -type f -name "pip-*.whl" -print -quit)" && test -n "$pip_wheel" && PYTHONPATH="$pip_wheel" python3.11 -m pip download --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.lock -d /snapshot/wheels'
+        command='apk add --no-network --no-cache /snapshot/packages/*.apk && apk info -v | sort > /tmp/os-packages.actual && diff -u /tmp/os-packages.lock /tmp/os-packages.actual && pip_wheel="$(find /usr/share/python-wheels -maxdepth 1 -type f -name "pip-*.whl" -print -quit)" && test -n "$pip_wheel" && PYTHONPATH="$pip_wheel" python3.11 -m pip download --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.lock -d /snapshot/wheels'
         run(["docker","run","--rm","--platform",platform,
           "-v",f"{root}:/snapshot",
+          "-v",f"{Path(a.lock).resolve()}:/tmp/os-packages.lock:ro",
           "-v",f"{Path(a.python_wheel_lock).resolve()}:/tmp/requirements.lock:ro",
           a.tool_image,"/bin/sh","-ec",command])
     apk_container("apk update && cp /etc/apk/repositories /snapshot/metadata/repositories.txt && cp -a /etc/apk/keys/. /snapshot/keys/")
