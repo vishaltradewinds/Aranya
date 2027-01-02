@@ -1071,7 +1071,7 @@ jobs:
       - name: Build isolated alternative with exact existing Python wheel lock
         run: |
           base=$(cat wolfi-qualification/base.txt)
-          docker build --platform linux/amd64 --build-arg BASE="$base" --build-arg WOLFI_APK_SNAPSHOT_REF="$SNAPSHOT_REF" -t aranya-api-wolfi-diagnostic .
+          docker build --network=none --platform linux/amd64 --build-arg BASE="$base" --build-arg WOLFI_APK_SNAPSHOT_REF="$SNAPSHOT_REF" -t aranya-api-wolfi-diagnostic .
           docker image inspect --format '{{.Id}} {{.Config.User}}' aranya-api-wolfi-diagnostic > wolfi-qualification/image.txt
           docker run --rm --network none --entrypoint cat aranya-api-wolfi-diagnostic /etc/os-release > wolfi-qualification/os-release.txt
           docker run --rm --network none --entrypoint apk aranya-api-wolfi-diagnostic info -v > wolfi-qualification/os-packages.txt
