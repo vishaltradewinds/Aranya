@@ -9,8 +9,7 @@ from sqlalchemy import text
 from .auth import Principal,current_forest_principal
 from .forest_rbac import role_permits
 from .wildfire_incident import _AUTHORITY
-
-_AUTH=_AUTHORITY.replace('forest_incident_grants','forest_recovery_grants')
+from .forest_authorization import lock_forest_action_context
 
 class AssessmentIn(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
@@ -62,7 +61,7 @@ def make_recovery_router(engine,*,simulation:bool):
                 pg=True
             else:
                 raise HTTPException(503,'Unsupported database')
-            if not c.execute(text(_AUTH+(' FOR SHARE OF a,g,f,o,u' if pg else '')),p).first():
+            if not lock_forest_action_context(c, principal, unit_id, 'wildfire:recovery-assess-test'):
                 raise HTTPException(404,'Recovery context not found')
             source=c.execute(text("""SELECT source_digest,execution_digest,closed_by,closed_at,reason
                 FROM wildfire_synthetic_closures WHERE observation_id=:id
